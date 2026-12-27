@@ -123,6 +123,12 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   ([ChecksInside](Percolator/Audit/ChecksInside.lean)). Not: address checks, loops after the checks, matcher quotes,
   calls, compiled code ([lean-svm#136](https://github.com/aeyakovenko/lean-svm/issues/136)); `TestMatcher` alone has a
   compiled certificate, for a call with at least one account and none passed twice.
+* **Writes to accounts of others.** Solana fails an instruction whose program changes the data of an account it does not
+  own, takes lamports from one, or changes an account passed read-only. The model checks only the rules for owners and
+  lengths, so there such a run can succeed ([lean-svm#267](https://github.com/aeyakovenko/lean-svm/issues/267)).
+  Percolator's programs do none of this: they change owner, length and data only in accounts they have checked to own or
+  have just created, and the one write to another account is the lamport credit of a close, which Solana allows. This
+  was checked by reading the programs; it is not a theorem.
 * **Frozen token accounts.** WARNING: whoever holds the freeze authority of the mint (Circle, for USDC) can stop all
   payments for as long as it wants. The promises that money arrives assume that the vault is not frozen now; that the
   vault covers what is owed needs no such premise. A DEX says at setup whether it takes such a mint
@@ -149,10 +155,6 @@ lake build --wfail Percolator
 lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 # a second, fresh kernel on the Core theorems
 ./scripts/check-kernel.sh
-# for each program of programs.json but the core, the kernel checks that its .so does what its Lean entry does
-# (success means the same accounts and calls; where the entry refuses, no success). About an hour a program,
-# up to 30 GB a process; a program starts only with 150 GB free
-./scripts/certify-programs.sh
 # no file left out, the lean-svm pin, the links, the list of operations in OPS.md
 python3 -B scripts/check_orphans.py && python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py && python3 -B scripts/ops_table.py
