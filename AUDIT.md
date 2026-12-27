@@ -149,6 +149,10 @@ lake build --wfail Percolator
 lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 # a second, fresh kernel on the Core theorems
 ./scripts/check-kernel.sh
+# for each program of programs.json but the core, the kernel checks that its .so does what its Lean entry does
+# (success means the same accounts and calls; where the entry refuses, no success). About an hour a program,
+# up to 30 GB a process; a program starts only with 150 GB free
+./scripts/certify-programs.sh
 # no file left out, the lean-svm pin, the links, the list of operations in OPS.md
 python3 -B scripts/check_orphans.py && python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py && python3 -B scripts/ops_table.py
