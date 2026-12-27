@@ -141,8 +141,9 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   any program as their Core: read it in the account before you deposit or bid.
   The pool's pages take Core's acceptance of a deposit or payout as a condition. What a share is worth over time
   ([ShareValue](Percolator/Insurance/Audit/ShareValue.lean)) is proved for pools whose Core is the real one.
-* **Only tested.** That Core's call of the limit order book goes through
-  ([lean-svm#217](https://github.com/aeyakovenko/lean-svm/issues/217)), and compute units: the model does not count them.
+* **Only tested.** That a trade through Core with the limit order book or with our PropAMM goes through: tests and
+  examples show it, it is not proved in general. What a successful trade does is proved for any matcher
+  ([TradeOp23](Percolator/Core/Audit/TradeOp23.lean)). And compute units: the model does not count them.
 
 ## 6. How to check
 
