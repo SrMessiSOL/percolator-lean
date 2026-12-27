@@ -113,7 +113,9 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   runs its checks on each compile (`--certify`), as native code, and Lean's kernel checks nothing about that one
   program. The sizes and hashes in [programs.json](programs.json) are reproducible. There is at the moment no theorem
   here that ties a promise to the bytes: that is
-  [lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173) ([more](README.md#programs-and-bytes)).
+  [lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173) ([more](README.md#programs-and-bytes)). For the
+  programs named under [How to check](#6-how-to-check), Lean's kernel can check that the `.so` does what its Lean entry
+  does; no theorem here yet carries a promise over to the `.so`.
 * A failed transaction changes no account, except the fee that Solana takes. This is how Solana works, and the model
   defines it so (`committed`), so no program has a theorem for it. No code controls which transactions reach a block.
 
@@ -164,6 +166,14 @@ python3 -B scripts/check_docs.py && python3 -B scripts/ops_table.py
 ./scripts/build-and-test.sh
 python3 -B scripts/check_certified_artifacts.py --check-build-dir build
 ```
+
+The kernel check of the compiled bytes takes long and is run apart. With `./scripts/certify-programs.sh`, Lean's kernel
+checks that a program's `.so` does what its Lean entry does: where the `.so` succeeds, the entry succeeds with the same
+account memory and calls, and where the entry succeeds, so does the `.so`, given enough compute units (they are not
+counted), on lean-svm's model of the runtime and of the programs it calls. PropAMM, the limit order book, Governance,
+Insurance, Reward and Incentives have passed it; the others are open work
+([lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173)). It takes about an hour a program and up to 30 GB
+a process.
 
 ## 7. Warnings
 

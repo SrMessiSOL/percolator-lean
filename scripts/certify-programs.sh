@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `lean-svm certify --kernel-proof` for the programs of programs.json, one line per program.
 # Run from the repository root.
-#   scripts/certify-programs.sh [--core] [entry...]
+#   scripts/certify-programs.sh [--core] [entry...]      (run in the order given)
 # Without entries: every program but the core. `--core` adds the core, which always runs last.
 # The module of an entry is read from the `build` lines of scripts/build-and-test.sh.
 # At most PARALLEL programs run at a time, and one starts only with MIN_GB of memory available.
@@ -29,7 +29,8 @@ if unknown:
     sys.exit("not in programs.json: " + " ".join(unknown))
 chosen = [p for p in programs
           if (p["entry"] in wanted if wanted else not is_core(p["entry"])) or (core and is_core(p["entry"]))]
-for p in sorted(chosen, key=lambda p: is_core(p["entry"])):
+# in the order of the arguments, else of programs.json; the core last
+for p in sorted(chosen, key=lambda p: (is_core(p["entry"]), wanted.index(p["entry"]) if p["entry"] in wanted else 0)):
     if p["entry"] not in modules:
         sys.exit("no build line for " + p["entry"])
     print(modules[p["entry"]], p["entry"], p["sha256"])
@@ -55,7 +56,8 @@ one() {
   if [ "$status" = 0 ] && grep -q '^kernel-proof PASS: [^ ]*\.certifiedElf_so ' "$log"; then
     result="PASS"
   else
-    result="$(grep -m1 ': error:' "$log" || grep -m1 -E 'FAIL|rror' "$log" || echo "no certifiedElf_so, exit status $status")"
+    result="$(grep -m1 ': error:' "$log" || grep -m1 -E 'FAIL|rror' "$log" ||
+      echo "no certifiedElf_so, exit status $status")"
     result="FAIL ${result:0:200}"
   fi
   # GNU time writes a line of its own first when the command fails
