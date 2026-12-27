@@ -42,7 +42,7 @@ theorem pays (b : TxSlotBundle c ms sg ix pid ms.length) {dirty : List (Fin ms.l
     (memory : MemStackOr b.sPre s (b.inDirtyDataSlots (dirty.map Fin.val)))
     (caller : s.callerProgramId = pubkeyToBytes pid)
     (privileges : s.callerSlotPrivileges = b.sPre.callerSlotPrivileges)
-    (lens : s.callerSlotOrigDataLens = b.sPre.callerSlotOrigDataLens)
+    (lens : s.callerSlots = b.sPre.callerSlots)
     (allocated : s.txDataAllocated ≤ MAX_TX_DATA_ALLOC) (baseline : s.cpiBaselineMem = none)
     (unlinked : pubkeyToBytes splTokenProgId ∉ s.linkedCalleeProgs)
     (low : 449 ≤ s.stackSp.toNat) (high : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
