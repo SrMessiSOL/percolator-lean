@@ -25,7 +25,7 @@ def GenesisInstalled : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64)
   (installHandler sig slot).read.eval a = .ok v →
     (elected (l := 25) book plan pool).eval a = .ok () ∧
     b.dao = a.key dao ∧ b.mint = a.key baseMint ∧ b.quote = a.key quoteMint ∧
-    b.lpVault = a.key baseVault ∧ b.lpAuthority = a.key authority ∧
+    b.lpVault = a.key baseVault ∧ p.quoteVault = a.key quoteVault ∧ b.lpAuthority = a.key authority ∧
     e.plan = a.key plan ∧ e.recipient = a.key baseVault ∧ e.lp = 1 ∧ e.claimed = 1 ∧
     p.lpCoin ≤ v.x ∧ p.quoteTarget ≤ v.y ∧ v.rate = p.feeBps
 

@@ -50,7 +50,7 @@ def word(t, account, offset):
     return unpack_from("<Q", t.data(account), offset)[0]
 
 
-def setup(t, build, *, cooldown=0, delay=0):
+def setup(t, build, *, cooldown=0, delay=0, trade_fee_bps=0, recipient=None):
     """Initialize one real DEX, market, insurance pool and buffer pool."""
     ins, core = Pubkey.new_unique(), Pubkey.new_unique()
     manifest = json.loads((gov.ROOT / "programs.json").read_text(encoding="utf-8"))
@@ -73,11 +73,14 @@ def setup(t, build, *, cooldown=0, delay=0):
     market = t.create(456, core)
     seeds = [bytes(market), pack("<Q", cooldown), pack("<Q", delay)]
     insurance, buffer = [Pubkey.find_program_address([tag, *seeds], ins)[0] for tag in (b"insp", b"bufp")]
-    terms = pack("<B10Q", 2, 1000, 500, 50, 0, 75, 10**12, 50, 1, 0, 10_000)
-    terms += bytes(t.payer) + bytes(insurance) + bytes(buffer) + bytes(t.payer)
+    recipient = t.payer if recipient is None else recipient
+    terms = pack("<B10Q", 2, 1000, 500, 50, trade_fee_bps, 75, 10**12, 50, 1, 0, 10_000)
+    terms += bytes(recipient) + bytes(insurance) + bytes(buffer) + bytes(t.payer)
     t.send(Instruction(core, terms, [meta(dex, "w"), meta(market, "sw"), meta(quote), meta(t.payer)]))
     t.assertEqual(t.data(market)[:5], b"MKTP\0")
     t.assertEqual(t.data(market)[16:48], bytes(dex))
+    t.assertEqual(t.data(market)[80:112], bytes(recipient))
+    t.assertEqual(word(t, market, 232), trade_fee_bps)
     t.assertEqual(t.data(market)[112:176], bytes(insurance) + bytes(buffer))
     t.assertEqual((word(t, market, 8), word(t, dex, 72)), (1, 2))
 
@@ -163,6 +166,62 @@ def exit(t, bank, p, op=37, minimum=1):
     return paid
 
 
+def _fund_traders(t, bank, collateral):
+    owners = t.key(), t.key()
+    portfolios = []
+    for owner in owners:
+        portfolio = t.create(136 + 8 * 96, bank.core)
+        portfolios.append(portfolio)
+        wallet = t.wallet(bank.quote, owner, collateral)
+        t.send(Instruction(bank.core, bytes([5]), [
+            meta(bank.dex), meta(portfolio, "sw"), meta(owner, "s")]))
+        t.send(Instruction(bank.core, pack("<BQ", 6, collateral), [
+            meta(bank.dex), meta(portfolio, "w"), meta(owner, "s"), meta(wallet, "w"),
+            meta(bank.quote), meta(bank.vault, "w"), meta(TOKEN)]))
+        t.assertEqual(t.balance(wallet), 0)
+        t.assertEqual(word(t, portfolio, 104), collateral)
+    return owners, portfolios
+
+
+def _mark(t, bank, price):
+    t.vm.warp_to_slot(t.vm.get_clock().slot + 2)
+    t.send(Instruction(bank.core, pack("<BQ", 4, price), [meta(bank.market, "w"), meta(t.payer, "s")]))
+    t.assertEqual(word(t, bank.market, 280), price)
+
+
+def _trade(t, bank, owners, portfolios, quantity):
+    t.send(Instruction(bank.core, pack("<BBBQQ", 11, 0, 0, quantity, 0), [
+        meta(bank.dex), *(meta(p, "w") for p in portfolios),
+        *(meta(k, "s") for k in owners), meta(bank.market, "w")]))
+
+
+def trade_round_trip(t, bank, quantity=501_000_000):
+    """Accrue real Core fees without claiming them or drawing on either reserve."""
+    m = bank.market
+    t.assertEqual(word(t, m, 352), 0)
+    before, cash = word(t, m, 400), t.balance(bank.vault)
+    reserves = t.data(m)[360:400], t.data(bank.insurance), t.data(bank.buffer)
+    # At a 1:1 mark the notional in quote atoms equals quantity. Fees round
+    # up per opening trader. Closing the same position carries no extra fee.
+    fee = (quantity * word(t, m, 232) + 9_999) // 10_000
+    collateral = max(100_000_000, (quantity + 3) // 4)
+    owners, portfolios = _fund_traders(t, bank, collateral)
+    _mark(t, bank, 1_000_000)
+    _trade(t, bank, owners, portfolios, quantity)
+    t.assertEqual(word(t, m, 352), 2)
+    t.assertEqual(word(t, m, 400), before + 2 * fee)
+    _trade(t, bank, owners[::-1], portfolios[::-1], quantity)
+    t.assertEqual((word(t, m, 320), word(t, m, 328), word(t, m, 352)), (0, 0, 0))
+    accrued = word(t, m, 400) - before
+    t.assertEqual(accrued, 2 * fee)
+    for portfolio in portfolios:
+        t.assertEqual(unpack_from("<4Q", t.data(portfolio), 104), (collateral - fee, 0, 0, 0))
+    remaining = sum(word(t, portfolio, 104) for portfolio in portfolios)
+    t.assertEqual(t.balance(bank.vault) - cash, remaining + accrued)
+    t.assertEqual((t.data(m)[360:400], t.data(bank.insurance), t.data(bank.buffer)), reserves)
+    return accrued
+
+
 def liquidate_short(t, bank, loss):
     """Real Core trade and liquidation. No changes to account data outside the programs.
 
@@ -175,31 +234,12 @@ def liquidate_short(t, bank, loss):
     m = bank.market
     t.assertEqual(word(t, m, 392), 100_000)
     cash, insured = t.balance(bank.vault), word(t, m, 368)
-    owners = t.key(), t.key()
-    portfolios = []
-    for owner in owners:
-        portfolio = t.create(136 + 8 * 96, bank.core)
-        portfolios.append(portfolio)
-        wallet = t.wallet(bank.quote, owner, 100_000)
-        t.send(Instruction(bank.core, bytes([5]), [
-            meta(bank.dex), meta(portfolio, "sw"), meta(owner, "s")]))
-        t.send(Instruction(bank.core, pack("<BQ", 6, 100_000), [
-            meta(bank.dex), meta(portfolio, "w"), meta(owner, "s"), meta(wallet, "w"),
-            meta(bank.quote), meta(bank.vault, "w"), meta(TOKEN)]))
-        t.assertEqual(t.balance(wallet), 0)
-
-    def mark(price):
-        t.vm.warp_to_slot(t.vm.get_clock().slot + 2)
-        t.send(Instruction(bank.core, pack("<BQ", 4, price), [meta(m, "w"), meta(t.payer, "s")]))
-        t.assertEqual(word(t, m, 280), price)
-
-    long, short = portfolios
-    mark(1_000_000)
-    t.send(Instruction(bank.core, pack("<BBBQQ", 11, 0, 0, 1_000_000, 0), [
-        meta(bank.dex), meta(long, "w"), meta(short, "w"), *[meta(k, "s") for k in owners], meta(m, "w")]))
+    owners, (long, short) = _fund_traders(t, bank, 100_000)
+    _mark(t, bank, 1_000_000)
+    _trade(t, bank, owners, (long, short), 1_000_000)
     t.assertEqual(word(t, m, 352), 2)
     for price in range(1_005_000, 1_100_000 + loss + 1, 5_000):
-        mark(price)
+        _mark(t, bank, price)
     t.send(Instruction(bank.core, bytes([12]), [meta(bank.dex), meta(short, "w"), meta(m, "w")]))
     t.assertEqual(word(t, m, 352), 1)
     t.assertEqual((word(t, short, 104), word(t, short, 112)), (0, 0))

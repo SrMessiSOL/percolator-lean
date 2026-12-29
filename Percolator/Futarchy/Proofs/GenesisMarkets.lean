@@ -22,13 +22,13 @@ theorem genesisInstalled : GenesisInstalled := by
   dsimp only
   intro h
   svm_query_ok [installHandler, Book.q.dao, Book.q.mint, Book.q.quote, Book.q.lpVault,
-    Book.q.lpAuthority, Entry.q.plan, Entry.q.recipient, Entry.q.lp, Entry.q.claimed,
+    Plan.q.quoteVault, Book.q.lpAuthority, Entry.q.plan, Entry.q.recipient, Entry.q.lp, Entry.q.claimed,
     Plan.q.lpCoin, Plan.q.quoteTarget, Plan.q.feeBps] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
-  obtain ⟨_, _, electedOk, dao, m, q, lp, auth, plan, addr, kind, paid, x, y, fee, rfl⟩ := h
+  obtain ⟨_, _, electedOk, dao, m, q, lp, cash, auth, plan, addr, kind, paid, x, y, fee, rfl⟩ := h
   exact ⟨electedOk, of_decide_eq_true dao, of_decide_eq_true m, of_decide_eq_true q,
-    of_decide_eq_true lp, of_decide_eq_true auth, of_decide_eq_true plan, of_decide_eq_true addr,
-    kind, paid, x, y, fee⟩
+    of_decide_eq_true lp, of_decide_eq_true cash, of_decide_eq_true auth,
+    of_decide_eq_true plan, of_decide_eq_true addr, kind, paid, x, y, fee⟩
 
 theorem genesisLaunchInputs : GenesisLaunchInputs := by
   intro slot a v
