@@ -15,6 +15,9 @@ import Percolator.GovernanceModule
 import Percolator.FutarchyModule
 import Percolator.Futarchy.Proofs.Resolve
 import Percolator.Verify.ImplCheck.Futarchy
+import Percolator.FutarchySpotModule
+import Percolator.Futarchy.Proofs.Spot
+import Percolator.Verify.ImplCheck.FutarchySpot
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget
