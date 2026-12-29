@@ -4,8 +4,8 @@
 python3 -B scripts/test_futarchy_genesis.py --build build -v
 
 All accounts come from signed transactions. The chosen terms and quantities
-are test inputs. The fixture funds the spot quote leg separately, and hands
-the COIN mint to the Incentives PDA without activating future emissions.
+are test inputs. The fixture funds the spot quote leg separately, and assigns
+the COIN mint to the Incentives PDA before Genesis opens.
 """
 import argparse
 from hashlib import sha256
@@ -17,7 +17,7 @@ import unittest
 from solders.instruction import Instruction
 from solders.litesvm import LiteSVM
 from solders.pubkey import Pubkey
-from solders.system_program import ID as SYSTEM
+from solders.system_program import ID as SYSTEM, TransferParams, transfer
 from solders.token import ID as TOKEN
 from solders.token.state import Mint
 from solders.transaction_metadata import TransactionMetadata
@@ -68,7 +68,7 @@ class Genesis:
         t.vaults = [self.lp_vault, t.wallet(self.quote, t.lp, TARGET)]
         t.treasury = [t.wallet(mint, t.dao) for mint in t.mints]
 
-        self.distributor = t.create(208, gov.INCENTIVES)
+        self.distributor = pda(b"ginc", self.book)
         self.mint_authority = pda(b"incm", self.distributor, program=gov.INCENTIVES)
         t.send(Instruction(TOKEN, bytes([6, 0, 1]) + bytes(self.mint_authority),
                            [meta(self.coin, "w"), meta(t.dao, "s")]))
@@ -188,6 +188,20 @@ class Genesis:
         return Instruction(PROGRAM, bytes([32]), [meta(self.book, "w"), meta(self.vault, "w"),
                                                   meta(self.coin, "w"), meta(self.authority), meta(TOKEN)])
 
+    def activate_emissions_ix(self, lp_entry, plan=None):
+        targets = [pda(b"inct", self.distributor, pool, program=gov.INCENTIVES)
+                   for pool in (self.ctx.insurance, self.ctx.buffer)]
+        return Instruction(PROGRAM, bytes([40]), [
+            meta(self.book), meta(plan or self.plan), meta(lp_entry), meta(self.ctx.insurance),
+            meta(self.ctx.buffer), meta(self.coin), meta(self.distributor, "w"), meta(self.mint_authority),
+            meta(targets[0], "w"), meta(targets[1], "w"), meta(self.t.bob, "sw"), meta(SYSTEM),
+            meta(gov.INCENTIVES)])
+
+    def emission_rent(self):
+        cost = self.t.vm.minimum_balance_for_rent_exemption(208)
+        need = max(0, cost - (self.t.vm.get_balance(self.distributor) or 0))
+        return transfer(TransferParams(from_pubkey=self.t.bob, to_pubkey=self.distributor, lamports=need))
+
     def install_ix(self, entry, plan=None, fee=FEE):
         t = self.t
         return Instruction(PROGRAM, pack("<BQQQ", 6, fee, 0, 0), [
@@ -250,6 +264,103 @@ class Genesis:
 
 
 class Cycle(unittest.TestCase):
+    def _activate_rewards(self):
+        g = Genesis()
+        t, (alice, bob) = g.t, g.voters
+        # Use a second plan with a non-divisible ramp, a cap and some weight left free.
+        terms = (STAKE, FEE, TARGET, 10_003, 137, 10_240, 10, 2, 3, 2_500, 7_000)
+        plan = g.new_plan(bob, terms)
+        g.deposit(alice, 0, 100_000)
+        lost = g.append(g.lp_vault, SUPPLY)
+        entry = g.append(g.lp_vault, LP_COIN, plan)
+        g.append(alice, SUPPLY - LP_COIN, plan)
+        g.vote(alice, plan)
+        g.seal(plan)
+        self.assertEqual(g.distributor, pda(b"ginc", g.book))
+        activate = g.activate_emissions_ix(entry, plan)
+        t.reject(activate)
+        g.claim(entry)
+        t.reject(g.activate_emissions_ix(lost, g.plan))
+        t.reject(g.activate_emissions_ix(lost, plan))
+        t.vm.warp_to_slot(VOTE_END + 1)
+        bad = timed.replace(activate, 9, meta(t.key(), "w"))
+        t.reject(g.emission_rent(), bad)
+        self.assertIsNone(t.vm.get_account(g.distributor))
+        self.assertIsNone(t.vm.get_account(activate.accounts[8].pubkey))
+        t.send(g.emission_rent(), activate)
+        t.reject(activate)
+        return g, terms[3:]
+
+    def _reward_pool(self, g, target, epoch, cap):
+        t, inc = g.t, gov.INCENTIVES
+        pool = pda(b"incp", target, pack("<Q", epoch), program=inc)
+        t.send(Instruction(inc, pack("<BQ", 1, epoch), [
+            meta(g.distributor, "w"), meta(target, "w"), meta(pool, "w"),
+            meta(t.bob, "sw"), meta(SYSTEM)]))
+        self.assertEqual(t.data(pool), pack("<4s4x32s4Q32s", b"INCP", bytes(g.distributor),
+                                            epoch, cap, 0, 0, bytes(target)))
+        return pool
+
+    def test_elected_curve_weights_and_epoch_caps(self):
+        g, (initial, step, terminal, length, delay, limit, ins, buf) = self._activate_rewards()
+        t, cfg, inc = g.t, g.distributor, gov.INCENTIVES
+        start = t.vm.get_clock().slot
+        self.assertEqual(t.vm.get_account(cfg).owner, inc)
+        self.assertEqual(t.data(cfg), pack("<4sB3x32s32s32s13Q", b"INCG", 1, bytes(g.coin),
+                                           bytes(PROGRAM), bytes(g.dao), initial, step, terminal, length,
+                                           start, delay, limit, 10_000, 0, 0, 2, 0, ins + buf))
+        targets = []
+        for kind, reserve, weight in ((1, g.ctx.insurance, ins), (2, g.ctx.buffer, buf)):
+            target = pda(b"inct", cfg, reserve, program=inc)
+            self.assertEqual(t.vm.get_account(target).owner, inc)
+            self.assertEqual(t.data(target)[:136], pack("<4sB3x32s32s32s4Q", b"INCT", kind,
+                             bytes(cfg), bytes(reserve), bytes(g.ctx.ins), weight, 0, 0, 0))
+            targets.append((target, weight))
+        for epoch in range(4):
+            t.vm.warp_to_slot(start + epoch * length)
+            budget = min(terminal, initial + step * epoch)
+            for target, weight in targets:
+                self._reward_pool(g, target, epoch, budget * weight // 10_000)
+        self.assertEqual(Mint.from_bytes(t.data(g.coin)).supply, SUPPLY)
+
+    def test_direct_insurance_receipt_mints_from_elected_schedule(self):
+        g, (initial, _, _, length, _, _, weight, _) = self._activate_rewards()
+        t, ctx, cfg, inc = g.t, g.ctx, g.distributor, gov.INCENTIVES
+        start = t.vm.get_clock().slot
+        target = pda(b"inct", cfg, ctx.insurance, program=inc)
+        cap = initial * weight // 10_000
+        pool = self._reward_pool(g, target, 0, cap)
+
+        # Bob deposits directly in Insurance after the election. His wallet
+        # owns this receipt. The earlier Genesis deposit belongs to a ballot.
+        receipt = t.create(128, ctx.ins)
+        source = t.wallet(g.quote, t.bob, 25_000)
+        dest = t.wallet(g.coin, t.bob)
+        t.send(Instruction(ctx.ins, pack("<BQQ", 1, 25_000, 25_000), [
+            meta(ctx.insurance, "w"), meta(receipt, "sw"), meta(t.bob, "s"),
+            meta(ctx.dex, "w"), meta(ctx.market, "w"), meta(source, "w"),
+            meta(g.quote), meta(ctx.vault, "w"), meta(TOKEN), meta(ctx.core)]))
+        self.assertEqual(t.data(receipt)[16:80], bytes(ctx.insurance) + bytes(t.bob))
+        self.assertEqual(word(t, receipt, 8), 25_000)
+        chk = pda(b"incc", cfg, receipt, program=inc)
+        t.send(Instruction(inc, bytes([13]), [meta(cfg), meta(target), meta(chk, "w"),
+                                               meta(receipt), meta(t.bob, "sw"), meta(SYSTEM)]))
+        t.vm.warp_to_slot(start + length)
+        t.send(Instruction(inc, bytes([2, 0]), [meta(cfg), meta(target), meta(pool, "w"),
+                                                 meta(chk, "w"), meta(receipt), meta(t.bob, "s")]))
+        self.assertEqual(word(t, pool, 56), 25_000)
+        self.assertEqual(word(t, chk, 152), 25_000)
+        t.vm.warp_to_slot(start + length + length // 2)
+        t.send(Instruction(inc, bytes([3]), [meta(cfg), meta(pool, "w"), meta(chk, "w"),
+                                             meta(t.bob, "s"), meta(g.coin, "w"), meta(dest, "w"),
+                                             meta(g.mint_authority), meta(TOKEN)]))
+        self.assertEqual(t.data(chk)[4], 1)
+        self.assertEqual(word(t, pool, 64), cap)
+        self.assertEqual(t.balance(dest), cap)
+        self.assertEqual(Mint.from_bytes(t.data(g.coin)).supply, SUPPLY + cap)
+        self.assertEqual(word(t, g.book, 16), SUPPLY - LP_COIN)
+        self.assertEqual(t.balance(g.vault), SUPPLY - LP_COIN)
+
     def test_two_reserves_distribution_and_expired_proposal(self):
         g = Genesis(check_addresses=True)
         t, (alice, bob) = g.t, g.voters

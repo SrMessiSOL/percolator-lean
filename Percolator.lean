@@ -44,6 +44,7 @@ import Percolator.Futarchy.Proofs.GenesisPayout
 import Percolator.Futarchy.Proofs.GenesisVote
 import Percolator.Futarchy.Proofs.GenesisMarkets
 import Percolator.Futarchy.Proofs.GenesisHistory
+import Percolator.Futarchy.Proofs.GenesisEmissions
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget
