@@ -41,6 +41,7 @@ Provide a local clone containing commit `9736d016` of metaDAOproject/programs.
 
 ```powershell
 ./scripts/futarchy/compare.ps1 -Programs ../programs
+./scripts/futarchy/compare.ps1 -Programs ../programs -Oracle
 ```
 
 The script reads the pinned objects directly from Git. It compiles the
@@ -49,6 +50,12 @@ output and all twelve fee and reserve balances over 200 states, three
 venues and both directions. The comparison replaces Anchor checks with
 assertions and stubs time and observation updates. It excludes the oracle,
 settlement, token custody, overflow cases and transaction costs.
+
+The second command runs the original Rust oracle separately. It compares
+100 histories of 32 observation attempts, including delayed starts, the
+one-minute gate, empty reserves, capped price movement and accumulator
+wraparound. Each attempt checks both the immediate TWAP and the TWAP after
+a final interval. An unavailable price must agree on both sides.
 
 Run `python3 -B scripts/replay_markets.py build/futarchy.so` with solders
 0.29.0 to replay 72 model histories with four fee rates through the
