@@ -138,6 +138,12 @@ specify [trading invariants](../Percolator/Futarchy/Audit/CoupledMath.lean),
 and [clock handling](../Percolator/Futarchy/Audit/Clock.lean).
 These promises do not establish end-to-end governance or proposal history.
 
+The handler bounds proofs apply to the Lean DSL. The compiler's independent
+`read-bounds` check on optimized IR remains unproven. The pinned version
+[searches up to 16 account slots](https://github.com/aeyakovenko/lean-svm/blob/8393f43f591e5caf7a0b4e68725d0d231bc7bc44/LeanSVM/Compiler/DataLenBoundsInfer.lean#L127)
+by default. A live swap uses 26 accounts. `--certify` checks compiler
+refinement separately. Preserve both results when reporting a build.
+
 ## Reproduce locally
 
 Use the pinned Lean toolchain and lean-svm revision, Python 3.10+ and
