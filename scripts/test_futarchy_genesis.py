@@ -661,7 +661,13 @@ class Cycle(unittest.TestCase):
         self.assertEqual(t.balance(g.vault), SUPPLY - LP_COIN)
 
     def test_ballot_rewards_for_both_receipts_after_exit(self):
-        g = Genesis()
+        self._ballot_rewards_after_exit(delay=0)
+
+    def test_submit_score_and_queue_exit_atomically_in_grace_window(self):
+        self._ballot_rewards_after_exit(delay=2)
+
+    def _ballot_rewards_after_exit(self, delay):
+        g = Genesis(delay=delay)
         t, (alice, bob) = g.t, g.voters
         insured = g.deposit(alice, 0, 100_000)
         buffer = g.deposit(alice, 1, 100_000)
@@ -698,10 +704,24 @@ class Cycle(unittest.TestCase):
         t.vm.warp_to_slot(opened + length)
         for p, cap, epoch, checkpoint, submit, claim in routes:
             t.reject(timed.replace(submit, 2, meta(bob, "s")))
-            t.send(submit)
+            if delay:
+                # A queued balance is excluded at submission time. Record the
+                # completed epoch first, in the same transaction as the request.
+                request = bank.exit_ix(g.ctx, p, op=36)
+                t.reject(submit, timed.replace(request, 2, meta(bob, "s")))
+                self.assertEqual(word(t, epoch, 56), 0)
+                self.assertEqual(word(t, p.receipt, 88), 0)
+                t.send(submit, request)
+                self.assertEqual(word(t, p.receipt, 88), 99_000)
+                t.reject(bank.exit_ix(g.ctx, p))
+            else:
+                t.send(submit)
             self.assertEqual(word(t, checkpoint, 152), 99_000)
             self.assertEqual(word(t, epoch, 56), 99_000)
             t.reject(claim)
+        if delay:
+            t.vm.warp_to_slot(opened + length + delay)
+        for p, *_ in routes:
             self.assertEqual(bank.exit(t, g.ctx, p), 99_000)
         self.assertEqual(word(t, insured.ballot, 8), 0)
         t.vm.warp_to_slot(opened + length + length // 2)

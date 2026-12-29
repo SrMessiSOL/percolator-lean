@@ -65,9 +65,10 @@ Unsolicited transfers cannot increase recorded reserves.
   binding, backing, updates, bounds and the requested signed CPI. Signed
   LiteSVM tests exercise the token program and transaction rollback.
 - The standalone LP tests supply pending GVRP and FDEC records and
-  observations. Timed creates the records on chain. Genesis configuration
-  and stake admission remain separate work. Until admission selects a
-  canonical pair, launch accepts the first valid pair for a pending decision.
+  observations. Timed creates the records on chain. Genesis checks the
+  elected plan and bonded COIN at admission. Launch accepts the first valid
+  pair for a pending decision and pins it for later trading and redemption.
+  A canonical pair before launch remains [open](futarchy-integration.md).
 - Direct spot trades and fee collection remain blocked during a live decision.
   [Live and Timed](futarchy-live.md) add opcode 15 for trading across all
   three markets. Timed also computes the observations. Do not use with

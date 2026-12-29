@@ -8,6 +8,9 @@ this layout. Opening now takes 20 accounts. Older 192-byte and
 240-byte plans are incompatible with the 224-byte layout. No migration
 or on-chain upgrade is included.
 
+See [the integration review](futarchy-integration.md) for current bounds
+evidence, the limits of the history proof and remaining release work.
+
 ## What participants sign
 
 Before the first deposit, inspect the realm, program IDs, mints, both reserve
@@ -107,6 +110,14 @@ The ballot PDA signs the calls to Incentives on the voter's behalf.
 3. At or after that boundary, op 44 pays into the owner's COIN account.
    A voter can exit after submitting a score and collect it later. A
    withdrawn receipt alone does not establish a score retroactively.
+
+When requesting a queued exit during the grace period, submit the completed
+epoch's score **before** requesting withdrawal. Send op 43 and then op 36
+in one transaction for the receipt. Queued shares are excluded when the
+score is computed. The [upstream issue](https://github.com/aeyakovenko/percolator-lean/issues/459)
+explains the ordering. If submission fails, the atomic request also fails.
+The holder can still choose to exit separately. The signed tests cover
+both reserves and rollback when the second instruction fails.
 
 ### Core fees and COIN auctions
 

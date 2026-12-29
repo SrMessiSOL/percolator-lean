@@ -8,8 +8,9 @@ and Incentives have no new instructions or privileges.
 in LiteSVM. The [timed entry](futarchy-live.md) opens a realm and proposal,
 creates its own decision record, trades on three markets and seals the
 observations. The [Genesis entry](futarchy-genesis.md) adds insurance-backed
-voting, COIN distribution and the activation threshold. The proof for the
-full governance history remains open.
+voting, COIN distribution and the activation threshold. The [integration review](futarchy-integration.md)
+separates the proved proposal transitions from remaining transaction-level
+obligations.
 
 ## What to review
 
@@ -57,11 +58,17 @@ pending rate in a single signed transaction. The full repository audit
 still uses `lake build --wfail Percolator` and
 `lake env lean -DwarningAsError=true scripts/AxiomAudit.lean`.
 
-## Still open
+## Governance history
 
-Prove unique proposal creation and persistence of decisions across
-reachable histories (`OneProposalPerNumber`, `WhatPassedStays`). Connect
-the producer's history to `GovernanceKeeps` in Incentives. Check that
-every permitted decision has a reachable witness from initialization.
-Include the certified program in the release manifest only after those
-paths and the producer's coverage guarantees have been verified.
+The [proposal history](../Percolator/Futarchy/Audit/GovernanceHistory.lean)
+tracks each realm's next number and the status of each proposal. Its
+[proofs](../Percolator/Futarchy/Proofs/GovernanceHistory.lean) establish
+`OneProposalPerNumber`, `WhatPassedStays` and `WhatFailedStays` for this
+model. The [Incentives bridge](../Percolator/Verify/FutarchyGovernanceBridge.lean)
+derives the original `GovernanceKeeps` if the two chains project to a
+reachable state and a sequence of these transitions.
+
+It remains to derive that projection from the integrated program's
+transaction history, including calls and transactions by other programs,
+and to construct the corresponding Lean witnesses from initialization.
+Release evidence is tracked [separately](futarchy-integration.md).

@@ -9,8 +9,9 @@ record. Each test loads one entry in a fresh LiteSVM bank.
 **Development only.** Timed reuses the original governance handlers for
 realm and proposal creation. The [Genesis entry](futarchy-genesis.md)
 adds the election and checks locked COIN when opening PASS/FAIL. Selection
-of the canonical claim pair and later governance changes to the fee
-remain separate work.
+of canonical claim records before launch remains open. The available
+proposal actions cover Incentives and vetoes. A spot fee change would
+require an additional governance policy.
 
 ## Running a timed decision
 
@@ -144,7 +145,9 @@ The handler bounds proofs apply to the Lean DSL. The compiler's independent
 `read-bounds` check on optimized IR remains unproven. The pinned version
 [searches up to 16 account slots](https://github.com/aeyakovenko/lean-svm/blob/8393f43f591e5caf7a0b4e68725d0d231bc7bc44/LeanSVM/Compiler/DataLenBoundsInfer.lean#L127)
 by default. A live swap uses 26 accounts. `--certify` checks compiler
-refinement separately. Preserve both results when reporting a build.
+refinement separately. The [integration review](futarchy-integration.md)
+explains the checked Genesis dispatch, the search through 32 slots and
+the remaining limitations of the optimized IR checker.
 
 ## Reproduce locally
 

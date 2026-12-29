@@ -1,0 +1,118 @@
+import Lean
+import LeanSVM.Compiler.CertifyDriver
+import LeanSVM.Compiler.DataLenBoundsCertify
+
+/-!
+Check the exact optimized program from the strict compiler. Search up to 32
+account slots, then replay the original VC. Keep the checker's minimum slot
+precondition separate from the search limit. No synthetic helper contracts,
+IR substitutions, compiler patches or alternative entry points.
+-/
+set_option autoImplicit false
+open Lean LeanSVM.Compiler LeanSVM.Compiler.DataLenBounds
+
+namespace FutarchyReadBounds
+
+def findCert (p : Program) (arity : Nat) : Option DataLenBoundsCert :=
+  (inferDataLenBoundsCert p 32).filter fun c =>
+    checkDataLenBounds c p && decide (c.minSlots ≤ arity)
+
+/-- The wider search is untrusted. Only the pinned checker can give a pass. -/
+theorem accepted {p : Program} {arity : Nat} {c : DataLenBoundsCert}
+    (h : findCert p arity = some c) :
+    checkDataLenBounds c p = true ∧ c.minSlots ≤ arity := by
+  have ok := (Option.filter_eq_some_iff.mp h).2
+  simpa only [Bool.and_eq_true, decide_eq_true_eq] using ok
+
+/-- A CPI in a helper disqualifies its contract at every search depth.
+    This says nothing about whether a particular call site is reachable. -/
+theorem helperContract {p : Program} {c : DataLenBoundsCert} {f : Func}
+    {label : String} {hc : FuncDataLenCert}
+    (h : checkDataLenBounds c p = true)
+    (member : (label, hc) ∈ c.helpers)
+    (lookup : p.helpers.toList.find? (fun g => g.labelPrefix == label) = some f) :
+    funcHasNoCpi f = true := by
+  simp only [checkDataLenBounds, Bool.and_eq_true, List.all_eq_true] at h
+  have checked := h.2 (label, hc) member
+  simp only [lookup, Bool.and_eq_true] at checked
+  exact checked.1
+
+/-- Independent of the slot count, rank, register facts and helper contracts. -/
+theorem unsupportedSyscall (slots rank : Nat) (helpers : List Func) (contracts : HelperCerts)
+    (env : DataLenEnv) (dest : Option VReg) (sym : String) (args : Array VReg)
+    (a : isPureSyscall sym = false) (b : isMemReadSyscall sym = false)
+    (c : isStackOutSyscall sym = false) (d : isCpiSyscall sym = false) :
+    checkAndStepStmt slots rank helpers contracts env (.syscall dest sym args) = none := by
+  simp [checkAndStepStmt, checkAndStepStmtCore, a, b, c, d]
+
+/-- Counts describe the optimized IR, including potentially unreachable blocks.
+    They are not a claim that every site is reached or unsafe. -/
+def describe (p : Program) : IO Unit := do
+  let mut unknown : List (String × Nat) := []
+  let mut allocations := 0
+  let mut cpiHelpers := 0
+  for f in p.helpers do
+    if !funcHasNoCpi f then cpiHelpers := cpiHelpers + 1
+  for f in p.helpers.push p.entry do
+    for block in f.blocks do
+      for stmt in block.stmts do
+        match stmt with
+        | .syscall _ name _ =>
+          unless isPureSyscall name || isMemReadSyscall name ||
+              isStackOutSyscall name || isCpiSyscall name do
+            let seen := (assocGet unknown name).getD 0
+            if seen == 0 then IO.println s!"Unmodelled syscall {name} at {f.name} bb{block.id}"
+            unknown := assocSet unknown name (seen + 1)
+        | .alloc .. => allocations := allocations + 1
+        | _ => pure ()
+  for (name, n) in unknown do IO.println s!"{name} sites = {n}"
+  IO.println s!"CPI helpers = {cpiHelpers}/{p.helpers.size}, allocations = {allocations}"
+
+structure Target where
+  mod : Name
+  entry : Name
+  shortest : Nat
+
+-- Shortest supported instructions are settle, SettleEpoch and the one-account matcher.
+def target : String → Option Target
+  | "genesis" => some ⟨`Percolator.FutarchyGenesisModule, `Percolator.Futarchy.Genesis.dispatch, 2⟩
+  | "reward" => some ⟨`Percolator.RewardModule, `Percolator.Reward.Handlers.dispatch, 6⟩
+  | "matcher" => some ⟨`Percolator.TestMatcher, `Percolator.TestMatcher.entry, 1⟩
+  | _ => none
+
+end FutarchyReadBounds
+
+open FutarchyReadBounds
+
+/-- Exit 0 only on a checked certificate for this exact ELF. Exit 2 for
+    missing bounds evidence. Build or artifact failures are separate errors. -/
+def main (args : List String) : IO UInt32 := do
+  let [key, path] := args | do
+    IO.eprintln "Usage: futarchy-read-bounds (genesis|reward|matcher) <strict-built.so>"
+    return 1
+  let some t := target key | do
+    IO.eprintln s!"Unknown target {key}"
+    return 1
+  initSearchPath (← findSysroot)
+  let env ← importModules #[{ module := t.mod }] {}
+  match compileEntrypointCertifiedWith .strict env t.entry {} with
+  | .error err =>
+    IO.eprintln err
+    return 1
+  | .ok r =>
+    unless r.lowerValid && r.optValid && r.refinementValid && r.translationValid &&
+        r.lowerEvidence?.isSome do
+      IO.eprintln "Incomplete strict certificate"
+      return 1
+    unless r.elfBytes == (← IO.FS.readBinFile path) do
+      IO.eprintln s!"ELF mismatch for {t.entry}"
+      return 1
+    IO.println s!"Exact strict ELF {t.entry} ({r.elfBytes.size} bytes)"
+    describe r.optProg
+    match findCert r.optProg t.shortest with
+    | none =>
+      IO.eprintln s!"BLOCKED {key} — no validated read-bounds certificate (search 1..32, shortest {t.shortest})"
+      return 2
+    | some c =>
+      IO.println s!"PASS {key} — checkDataLenBounds (minSlots={c.minSlots})"
+      return 0
