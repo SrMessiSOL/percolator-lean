@@ -8,6 +8,15 @@ namespace Percolator.Futarchy.Audit
 open LeanSVM LeanSVM.Verify
 open Percolator.Futarchy.Genesis
 
+open Propose in
+/-- The plan fixes both reserve floors in quote atoms and names the LP's
+    quote vault before any participant can vote for it. -/
+def GenesisPlanBinding : Prop := ∀ (slot : UInt64) (a : Query.Inputs (Fin count)) (v : Terms),
+  (planHandler slot).read.eval a = .ok v →
+    UInt64.ofNat a.ix.size = 105 ∧ v.book = a.key book ∧ v.author = a.key author ∧
+    v.insuranceFloor = byteArrayReadU64 a.ix 89 ∧ v.bufferFloor = byteArrayReadU64 a.ix 97 ∧
+    v.quoteVault = a.key quoteVault
+
 /-- New plans start empty. Every positive support balance therefore belongs
     to a complete, immutable allocation, including its incentive terms. -/
 def GenesisPlan : Prop := ∀ (v : Terms) (slot : UInt64),
@@ -16,7 +25,8 @@ def GenesisPlan : Prop := ∀ (v : Terms) (slot : UInt64),
   h.fields 0 v slot () = Plan.set [.header, .book v.book, .author v.author, .allocated 0,
     .support 0, .lpCoin 0, .entries 0, .stakeBps v.stake, .feeBps v.fee, .quoteTarget v.target,
     .initialReward v.initial, .ramp v.ramp, .terminal v.terminal, .epochSlots v.epoch,
-    .delayEpochs v.delay, .maxTargets v.maxTargets, .insuranceWeight v.ins, .bufferWeight v.buf]
+    .delayEpochs v.delay, .maxTargets v.maxTargets, .insuranceWeight v.ins, .bufferWeight v.buf,
+    .insuranceFloor v.insuranceFloor, .bufferFloor v.bufferFloor, .quoteVault v.quoteVault]
 
 open Percolator.Futarchy.Genesis.Append in
 def GenesisAppendBinding : Prop := ∀ (slot : UInt64) (a : Query.Inputs (Fin count)) (v : Row),

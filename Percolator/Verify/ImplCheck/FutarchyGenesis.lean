@@ -5,5 +5,5 @@ import Percolator.FutarchyGenesisModule
   [Percolator.FutarchyModule, Percolator.FutarchyClaimsModule, Percolator.FutarchySpotModule,
    Percolator.FutarchyLPModule, Percolator.FutarchyLiveModule, Percolator.FutarchyTimedModule,
    Percolator.FutarchyGenesisModule]
-  shared [Percolator.Incentives.Records, Percolator.Governance.Impl.Layout,
+  shared [Percolator.Records, Percolator.Incentives.Records, Percolator.Governance.Impl.Layout,
     Percolator.Governance.Impl.OpenRealm, Percolator.Governance.Impl.Lock, Percolator.Governance.Impl.Propose]

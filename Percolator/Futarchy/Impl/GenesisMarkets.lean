@@ -33,6 +33,7 @@ open Install in
       check (← same (Book.q.mint book) (.account baseMint)) refused
       check (← same (Book.q.quote book) (.account quoteMint)) refused
       check (← same (Book.q.lpVault book) (.account baseVault)) refused
+      check (← same (Plan.q.quoteVault plan) (.account quoteVault)) refused
       check (← same (Book.q.lpAuthority book) (.account authority)) refused
       check (← same (Entry.q.plan entry) (.account plan)) refused
       check (← same (Entry.q.recipient entry) (.account baseVault)) refused

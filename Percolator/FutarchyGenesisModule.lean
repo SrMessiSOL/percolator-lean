@@ -7,6 +7,7 @@ import Percolator.Futarchy.Impl.GenesisMarkets
 import Percolator.Futarchy.Impl.Admission
 import Percolator.Futarchy.Impl.GenesisEmissions
 import Percolator.Futarchy.Impl.GenesisRewards
+import Percolator.Futarchy.Impl.GenesisFees
 
 /-! One program for Genesis, spot, bonded proposals and slot-based settlement.
     The unguarded pool initializer and launch are absent from this dispatch. -/
@@ -110,6 +111,11 @@ def startEmissions (input : Ptr) : SolanaM Unit :=
     (fun i => Handler.entryPda Emissions.distributorCheck Emissions.activate
       Err.invalidArgument (input := i)) Err.invalidArgument input)
 
+def fundLP (input : Ptr) : SolanaM Unit :=
+  unroll_entry [Fees.destination, Fees.source] (CheckedDispatch.exactly Fees.Collect.count
+    (fun i => Handler.entryPda Fees.authority Fees.collect
+      Err.invalidArgument (input := i)) Err.invalidArgument input)
+
 def checkpoint (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.exactly Rewards.Open.count
     (fun i => Handler.entryPda Rewards.openPda Rewards.openHandler
@@ -134,7 +140,7 @@ def rows : CheckedDispatch.OpcodeRows :=
    (23, beginGenesis), (24, submitPlan), (25, allocate), (26, registerBallot), (27, fund),
    (28, back), (29, retract), (30, elect), (31, claimCoin), (32, expire), (34, lock), (35, unlock),
    (36, request), (37, withdraw), (38, forfeit), (39, cancelExit), (40, startEmissions),
-   (42, checkpoint), (43, submitScore), (44, collectReward)]
+   (41, fundLP), (42, checkpoint), (43, submitScore), (44, collectReward)]
 
 def dispatch (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.dispatchRows rows Err.invalidInstructionData input)

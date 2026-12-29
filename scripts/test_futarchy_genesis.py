@@ -4,7 +4,7 @@
 python3 -B scripts/test_futarchy_genesis.py --build build -v
 
 All accounts come from signed transactions. The chosen terms and quantities
-are test inputs. The fixture funds the spot quote leg separately, and assigns
+are test inputs. The LP can start empty and collect trading fees from Core. Genesis assigns
 the COIN mint to the Incentives PDA before Genesis opens.
 """
 import argparse
@@ -42,7 +42,8 @@ def pda(tag, *keys, program=PROGRAM):
 
 
 class Genesis:
-    def __init__(self, build=None, *, cooldown=0, delay=0, check_addresses=False, vote_end=VOTE_END):
+    def __init__(self, build=None, *, cooldown=0, delay=0, check_addresses=False, vote_end=VOTE_END,
+                 core_fees=False, floors=(0, 0)):
         build = Path(build or BUILD)
         t = self.t = lp.LP()
         t.vm, t.keys = LiteSVM(), {}
@@ -58,14 +59,16 @@ class Genesis:
         t.vm.warp_to_slot(START)
         t.dao = self.dao = t.create(88, PROGRAM)
         t.mints = self.coin, self.quote = t.mint(t.dao), t.mint(t.dao)
-        self.ctx = bank.setup(t, build, cooldown=cooldown, delay=delay)
         self.book = t.create(536, PROGRAM)
+        self.fee_authority = pda(b"gfee", self.book)
+        self.ctx = bank.setup(t, build, cooldown=cooldown, delay=delay,
+                              trade_fee_bps=20 if core_fees else 0, recipient=self.fee_authority)
         self.authority = pda(b"GGEN", self.book)
         self.vault = t.wallet(self.coin, self.authority, SUPPLY)
         t.pool = t.create(lp.SIZE, PROGRAM)
         t.lp = pda(b"FSPT", t.pool)
         self.lp_vault = t.wallet(self.coin, t.lp)
-        t.vaults = [self.lp_vault, t.wallet(self.quote, t.lp, TARGET)]
+        t.vaults = [self.lp_vault, t.wallet(self.quote, t.lp, 0 if core_fees else TARGET)]
         t.treasury = [t.wallet(mint, t.dao) for mint in t.mints]
 
         self.distributor = pda(b"ginc", self.book)
@@ -97,7 +100,7 @@ class Genesis:
         self.ballots, self.authors, self.recipients, self.wallets = {}, {}, {}, {}
         for voter in self.voters:
             self.ballot(voter)
-        self.plan = self.new_plan(t.key())
+        self.plan = self.new_plan(t.key(), floors=floors)
 
     def ballot(self, owner):
         if owner not in self.ballots:
@@ -111,14 +114,16 @@ class Genesis:
             self.ballots[owner] = ballot
         return self.ballots[owner]
 
-    def new_plan(self, author, terms=TERMS):
+    def new_plan(self, author, terms=TERMS, *, floors=(0, 0)):
         t = self.t
-        plan = t.create(192, PROGRAM)
-        t.send(Instruction(PROGRAM, pack("<B11Q", 24, *terms),
-                           [meta(self.book), meta(plan, "sw"), meta(author, "s")]))
+        plan = t.create(240, PROGRAM)
+        t.send(Instruction(PROGRAM, pack("<B13Q", 24, *terms, *floors),
+                           [meta(self.book), meta(plan, "sw"), meta(author, "s"), meta(t.vaults[1])]))
         self.authors[plan] = author
         t.assertEqual(t.data(plan)[:4], b"GPLN")
         t.assertEqual(unpack_from("<8Q", t.data(plan), 128), tuple(terms[3:]))
+        t.assertEqual(unpack_from("<2Q", t.data(plan), 192), floors)
+        t.assertEqual(t.data(plan)[208:], bytes(t.vaults[1]))
         return plan
 
     def append_ix(self, recipient, amount, plan=None):
@@ -201,6 +206,13 @@ class Genesis:
         cost = self.t.vm.minimum_balance_for_rent_exemption(208)
         need = max(0, cost - (self.t.vm.get_balance(self.distributor) or 0))
         return transfer(TransferParams(from_pubkey=self.t.bob, to_pubkey=self.distributor, lamports=need))
+
+    def collect_ix(self, row, plan=None):
+        t, c = self.t, self.ctx
+        return Instruction(PROGRAM, bytes([41]), [
+            meta(self.book), meta(plan or self.plan), meta(row), meta(t.pool), meta(c.insurance), meta(c.ins),
+            meta(c.dex), meta(c.market, "w"), meta(self.fee_authority), meta(t.vaults[1], "w"),
+            meta(self.quote), meta(c.vault, "w"), meta(TOKEN), meta(c.core)])
 
     def install_ix(self, entry, plan=None, fee=FEE):
         t = self.t
@@ -420,6 +432,91 @@ class Cycle(unittest.TestCase):
             t.reject(claim)
         self.assertEqual(t.balance(g.lp_vault), SUPPLY)
         self.assertEqual(word(t, g.book, 16), 0)
+
+    def test_core_fees_fill_only_the_elected_quote_vault(self):
+        g = Genesis(core_fees=True, floors=(100_000, 100_000))
+        t, (alice, bob) = g.t, g.voters
+        m, dest = g.ctx.market, t.vaults[1]
+        g.deposit(alice, 0, 100_000)
+        g.deposit(bob, 1, 100_000)
+        row = g.append(g.lp_vault, LP_COIN)
+        other = g.append(alice, SUPPLY - LP_COIN)
+        g.vote(alice)
+        g.vote(bob)
+        g.seal()
+        collect = g.collect_ix(row)
+        self.assertEqual((word(t, m, 400), t.balance(dest)), (0, 0))
+        self.assertEqual(bank.trade_round_trip(t, g.ctx, 250_000_000), 1_000_000)
+        t.reject(collect)
+        g.claim(row)
+        g.claim(other)
+        t.reject(g.collect_ix(other))
+        alternate = t.wallet(g.quote, t.lp, TARGET)
+        t.reject(timed.replace(collect, 9, meta(alternate, "w")))
+        t.reject(timed.replace(collect, 3, meta(t.create(lp.SIZE, PROGRAM))))
+        t.reject(timed.replace(collect, 4, meta(g.ctx.buffer)))
+        t.reject(timed.replace(g.install_ix(row), 5, meta(alternate)))
+        prior = t.balance(g.ctx.vault)
+        t.send(collect)
+        self.assertEqual(t.balance(g.ctx.vault), prior - 1_000_000)
+        self.assertEqual((word(t, m, 400), t.balance(dest)), (0, 1_000_000))
+        t.reject(collect)
+        t.reject(g.install_ix(row))
+
+        self.assertEqual(bank.trade_round_trip(t, g.ctx, 251_000_000), 1_004_000)
+        prior = t.balance(g.ctx.vault)
+        t.send(collect)
+        self.assertEqual((word(t, m, 400), t.balance(dest)), (3_997, TARGET))
+        self.assertEqual(t.balance(g.ctx.vault), prior - (TARGET - 1_000_000))
+        self.assertEqual((word(t, m, 368), word(t, m, 392)), (100_000, 100_000))
+        t.reject(collect)
+        t.reject(timed.replace(g.install_ix(row), 5, meta(alternate)))
+        g.install(row)
+        t.reject(collect)
+        self.assertEqual((word(t, m, 400), t.balance(dest), t.balance(alternate)),
+                         (3_997, TARGET, TARGET))
+
+    def test_core_fees_require_both_elected_floors(self):
+        for insurance, buffer in ((99_999, 100_001), (100_001, 99_999)):
+            with self.subTest(insurance=insurance, buffer=buffer):
+                g = Genesis(core_fees=True, floors=(100_000, 100_000))
+                t, (alice, bob) = g.t, g.voters
+                g.deposit(alice, 0, insurance)
+                g.deposit(bob, 1, buffer)
+                row = g.append(g.lp_vault, SUPPLY)
+                g.vote(alice)
+                g.vote(bob)
+                g.seal()
+                g.claim(row)
+                fees = bank.trade_round_trip(t, g.ctx)
+                self.assertGreater(fees, TARGET)
+                t.reject(g.collect_ix(row))
+                self.assertEqual((word(t, g.ctx.market, 400), t.balance(t.vaults[1])), (fees, 0))
+
+    def test_core_fees_collect_with_open_positions(self):
+        g = Genesis(core_fees=True, floors=(100_000, 100_000))
+        t, (alice, bob) = g.t, g.voters
+        g.deposit(alice, 0, 100_000)
+        g.deposit(bob, 1, 100_000)
+        row = g.append(g.lp_vault, SUPPLY)
+        g.vote(alice)
+        g.vote(bob)
+        g.seal()
+        g.claim(row)
+        collect = g.collect_ix(row)
+        t.reject(collect)
+        owners, portfolios = bank._fund_traders(t, g.ctx, 100_000_000)
+        bank._mark(t, g.ctx, 1_000_000)
+        bank._trade(t, g.ctx, owners, portfolios, 501_000_000)
+        self.assertEqual(word(t, g.ctx.market, 352), 2)
+        self.assertEqual(word(t, g.ctx.market, 400), 2_004_000)
+        t.send(collect)
+        self.assertEqual((word(t, g.ctx.market, 352), word(t, g.ctx.market, 400)), (2, 3_997))
+        self.assertEqual((word(t, g.ctx.market, 368), word(t, g.ctx.market, 392)), (100_000, 100_000))
+        bank._trade(t, g.ctx, owners[::-1], portfolios[::-1], 501_000_000)
+        self.assertEqual(word(t, g.ctx.market, 352), 0)
+        t.reject(collect)
+        self.assertEqual((word(t, g.ctx.market, 400), t.balance(t.vaults[1])), (3_997, TARGET))
 
     def test_two_reserves_distribution_and_expired_proposal(self):
         g = Genesis(check_addresses=True)

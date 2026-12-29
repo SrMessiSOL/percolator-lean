@@ -7,6 +7,12 @@ namespace Percolator.Futarchy.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith
 open Percolator.Futarchy.Audit Percolator.Futarchy.Genesis
 
+theorem genesisPlanBinding : GenesisPlanBinding := by
+  intro slot a v h
+  svm_query_ok [planHandler, Book.q.phase, Book.q.start, Book.q.voteEnd, DslPubkeyQuery.readKey] at h
+  obtain ⟨len, _, rfl⟩ := h
+  exact ⟨len, rfl, rfl, rfl, rfl, rfl⟩
+
 theorem genesisPlan : GenesisPlan := fun _ _ => ⟨rfl, rfl⟩
 
 theorem genesisSigners : GenesisSigners := fun _ _ =>

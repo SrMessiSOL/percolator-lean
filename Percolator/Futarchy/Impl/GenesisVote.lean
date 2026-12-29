@@ -9,7 +9,7 @@ namespace Percolator.Futarchy.Genesis
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslArith
 
-accounts Propose := book, plan, author
+accounts Propose := book, plan, author, quoteVault
 structure Terms where
   start : UInt64
   endSlot : UInt64
@@ -26,6 +26,9 @@ structure Terms where
   maxTargets : UInt64
   ins : UInt64
   buf : UInt64
+  insuranceFloor : UInt64
+  bufferFloor : UInt64
+  quoteVault : Pubkey
 
 @[inline] def policy (v : Terms) (slot : UInt64) : Scalar Unit := do
   Scalar.require (v.start <= slot && slot < v.endSlot) refused
@@ -42,21 +45,22 @@ structure Terms where
   Scalar.require (0 < i && 0 < b) refused
 
 open Propose in
-@[inline] def planHandler (_ : UInt64) : Handler 1 (Fin count) 89 Terms Unit where
+@[inline] def planHandler (_ : UInt64) : Handler 1 (Fin count) 105 Terms Unit where
   targets := fun _ => plan
   specs := [(book, Book.account {}), (plan, fresh Plan.size), (author, {signer := true})]
   errAlias := Err.invalidArgument
   read := do
-    check ((← ixLen) == 89) Err.invalidInstructionData
+    check ((← ixLen) == 105) Err.invalidInstructionData
     check ((← Book.q.phase book) == 0) refused
     return ⟨← Book.q.start book, ← Book.q.voteEnd book, ← readKey book, ← readKey author,
       ← arg 1, ← arg 9, ← arg 17, ← arg 25, ← arg 33, ← arg 41, ← arg 49, ← arg 57, ← arg 65,
-      ← arg 73, ← arg 81⟩
+      ← arg 73, ← arg 81, ← arg 89, ← arg 97, ← readKey quoteVault⟩
   compute := policy
   fields := fun _ a _ _ => Plan.set [.header, .book a.book, .author a.author, .allocated 0,
     .support 0, .lpCoin 0, .entries 0, .stakeBps a.stake, .feeBps a.fee, .quoteTarget a.target,
     .initialReward a.initial, .ramp a.ramp, .terminal a.terminal, .epochSlots a.epoch,
-    .delayEpochs a.delay, .maxTargets a.maxTargets, .insuranceWeight a.ins, .bufferWeight a.buf]
+    .delayEpochs a.delay, .maxTargets a.maxTargets, .insuranceWeight a.ins, .bufferWeight a.buf,
+    .insuranceFloor a.insuranceFloor, .bufferFloor a.bufferFloor, .quoteVault a.quoteVault]
   event := fun a _ _ => ⟨24, a.stake, a.fee, a.target, a.epoch⟩
 
 accounts Append := book, plan, author, entry, recipient
