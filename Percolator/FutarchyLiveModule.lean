@@ -7,6 +7,8 @@ set_option autoImplicit false
 namespace Percolator.Futarchy.Live
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DslGenericEntry
 
+-- Scope the elaboration budget to expansion of the signed 26-account handler.
+set_option maxHeartbeats 1200000 in
 def exchange (input : Ptr) : SolanaM Unit :=
   unroll_entry [Swap.specs, Swap.distinct, Swap.pay, Swap.claim, Swap.receiveInput, Swap.payOutput]
     (CheckedDispatch.exactly Swap.count
