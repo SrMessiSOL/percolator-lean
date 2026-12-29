@@ -39,6 +39,10 @@ namespace Redeem
       (.account record)) refused
     check (← same (if isQuote then Pool.q.quoteVault pool else Pool.q.baseVault pool)
       (.account underlying)) refused
+    check (← same (if isQuote then Pool.q.passCash pool else Pool.q.passCoin pool)
+      (.account passTokens)) refused
+    check (← same (if isQuote then Pool.q.failCash pool else Pool.q.failCoin pool)
+      (.account failTokens)) refused
   compute := fun _ _ => pure ()
   fields := nofun
   after := claim.toAfterSigned sig

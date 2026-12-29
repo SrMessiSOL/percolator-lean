@@ -56,12 +56,10 @@ An empty pair of accounts cannot redeem twice.
 - [Read and update bounds](../Percolator/Futarchy/Audit/ClaimBounds.lean)
   apply to all four vault instructions.
 
-The decision record is the settlement authority for these claims. The
-proposal issuer and trading oracle are still missing. A future admission
-instruction must select the vault pair before the DAO commits liquidity.
-This code does not choose a canonical pair for the DAO, move half of its
-reserves, price conditional trades or couple the three pools. Do not fund
-these draft programs on a network.
+The [integrated LP program](futarchy-lp.md) binds two vault records and
+four conditional wallets to the pool when a proposal launches. It reuses
+the same redemption handler. The proposal issuer, trading oracle and
+coupled swaps are still missing. Do not fund these draft programs on a network.
 
 ## Reproduce
 
