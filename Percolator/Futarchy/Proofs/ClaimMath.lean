@@ -51,7 +51,7 @@ theorem mergePair : MergePair := by
 theorem redeemWinner : RedeemWinner := by
   intro v t
   cases t
-  simp [plan, winningBalance, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure,
+  simp [plan, winningBalance, redeemable, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure,
     release_ok, and_assoc]
   intro _ _
   constructor
