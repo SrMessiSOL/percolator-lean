@@ -10,6 +10,10 @@ open Percolator.Futarchy.Audit Percolator.Futarchy.Timed
 open Percolator.Incentives (GovProposal)
 open Percolator.Futarchy.Spot (Pool idle)
 
+private theorem positiveWide (x : Wide) :
+    nonzero x = true ↔ x.lo ≠ 0 ∨ x.hi ≠ 0 := by
+  by_cases h : x.lo = 0 <;> simp [nonzero, choose, h]
+
 theorem clockConfiguration : ClockConfiguration := by
   intro slot a v
   dsimp only
@@ -17,7 +21,7 @@ theorem clockConfiguration : ClockConfiguration := by
   svm_query_ok [configureHandler, idle, Pool.q.dao, Pool.q.interval] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
   obtain ⟨_, active, dao, prior, pos, cap, rfl⟩ := h
-  simp only [nonzero, Bool.or_eq_true, bne_iff_ne] at cap
+  rw [positiveWide] at cap
   exact ⟨.tail _ (.head _), of_decide_eq_true dao, active, prior, pos, cap, rfl, rfl⟩
 
 theorem clockMandate : ClockMandate := by
@@ -114,20 +118,30 @@ theorem clockTie : ClockTie := by
   rw [same]
   simp [wins]
 
+private theorem coverage (w : Window) :
+    Timed.covered w = true ↔ w.start < w.last ∧ nonzero w.pass.total = true ∧
+      nonzero w.fail.total = true := by
+  by_cases t : w.start < w.last <;> cases p : nonzero w.pass.total <;>
+    cases f : nonzero w.fail.total <;> simp [Timed.covered, choose, t, p, f]
+
 theorem clockCoverage : ClockCoverage := by
   intro w
-  by_cases f : w.fail.total.lo = 0 <;> by_cases p : w.pass.total.lo = 0 <;>
-    simp [Timed.covered, sufficient, and_assoc, f, p]
+  by_cases f : w.fail.total.lo = 0 <;> simp [coverage, positiveWide, f]
 
 theorem clockMissingFails : ClockMissingFails := by
   intro w t
   dsimp only
   intro h
   have no : Timed.covered w = false := by
+    cases h1 : Timed.covered w
+    · rfl
+    exfalso
+    rw [coverage, positiveWide, positiveWide] at h1
+    obtain ⟨a,b,c⟩ := h1
     rcases h with late | ⟨x,y⟩ | ⟨x,y⟩
-    · simp [Timed.covered, sufficient, Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp late), UInt64.lt_iff_toNat_lt]
-    · simp [Timed.covered, sufficient, x, y]
-    · simp [Timed.covered, sufficient, x, y]
+    · exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp late) (UInt64.lt_iff_toNat_lt.mp a)
+    · exact b.elim (fun z => z x) (fun z => z y)
+    · exact c.elim (fun z => z x) (fun z => z y)
   simp [no, wins]
 
 theorem clockWrites : ClockWrites := fun _ _ _ _ _ => ⟨rfl, rfl, rfl, rfl⟩

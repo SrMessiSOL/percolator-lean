@@ -101,11 +101,9 @@ open Observe in
 
 /-- The final extension is insufficient evidence by itself. Mark the gap
     so settlement can return FAIL and the DAO can reclaim its LP. -/
-@[noinline] def sufficient (start last : UInt64) (yes no : Wide) : Bool :=
-  start < last && (yes.lo != 0 || yes.hi != 0) && (no.lo != 0 || no.hi != 0)
-
 @[inline] def covered (w : Window) : Bool :=
-  sufficient w.start w.last w.pass.total w.fail.total
+  choose (w.start < w.last)
+    (choose (nonzero w.pass.total) (choose (nonzero w.fail.total) 1 0) 0) 0 == 1
 
 open Observe in
 @[inline] def sealHandler (_ : UInt64) : Handler 1 (Fin count) 1 Window (Wide × Wide) where
