@@ -20,7 +20,7 @@ structure Settings where
   initial : Wide
   cap : Wide
 
-@[noinline] def nonzero (x : Wide) : Bool := x.lo != 0 || x.hi != 0
+@[inline] def nonzero (x : Wide) : Bool := choose (x.lo == 0) x.hi x.lo != 0
 
 open Configure in
 @[inline] def configureHandler (_ : UInt64) : Handler 1 (Fin count) 49 Settings Unit where
