@@ -1,4 +1,4 @@
-name: Spot, conditional claims and governance
+name: DAO LP, spot, claims and governance
 on:
   push:
     branches: [ci/futarchy-spot]
@@ -32,10 +32,10 @@ jobs:
           key: spot-lean-svm-linux-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
           enableCrossOsArchive: false
       - name: Build the locked modules
-        run: lake build --wfail Percolator.FutarchyClaimsModule Percolator.FutarchySpotModule Percolator.IncentivesModule
+        run: lake build --wfail Percolator.FutarchyLPModule Percolator.FutarchyClaimsModule Percolator.FutarchySpotModule Percolator.IncentivesModule
       - name: Build native compiler
         run: lake build lean-svm:lean-svm
-      - name: Certify spot, claims and Incentives
+      - name: Certify LP, spot, claims and Incentives
         run: |
           set -euo pipefail
           mkdir -p build
@@ -43,6 +43,7 @@ jobs:
           lake env "$compiler" build Percolator.FutarchySpotModule Percolator.Futarchy.Spot.dispatch -o build/futarchy_spot.so --certify
           lake env "$compiler" build Percolator.FutarchyClaimsModule Percolator.Futarchy.Claims.dispatch -o build/futarchy_claims.so --certify
           lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry -o build/incentives_module.so --certify
+          lake env "$compiler" build Percolator.FutarchyLPModule Percolator.Futarchy.LP.dispatch -o build/futarchy_lp.so --certify
           sha256sum build/*.so
       - name: Signed spot, claims, settlement, veto and Incentives tests in LiteSVM
         run: |
@@ -53,11 +54,21 @@ jobs:
           python -B scripts/test_futarchy_claims.py build/futarchy_claims.so -v
           python -B scripts/test_futarchy.py build/futarchy_claims.so --incentives build/incentives_module.so -v
           python -B scripts/test_futarchy_flow.py --build build -v
-      - name: Verify all three sets of promises and implementation boundaries
+          python -B scripts/test_futarchy_lp.py --build build -v
+      - name: Compare LP launch, recovery and direct spot with pinned MetaDAO Rust
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          git init -q "$RUNNER_TEMP/metadao"
+          git -C "$RUNNER_TEMP/metadao" fetch --quiet --depth 1 https://github.com/MetaDAOproject/programs.git 9736d016c3d1ee39560d8aee6a1148769f3e2e3a
+          python -B scripts/compare_lp.py "$RUNNER_TEMP/metadao" --build build
+          python -B scripts/compare_spot.py "$RUNNER_TEMP/metadao" build/futarchy_spot.so
+      - name: Verify promises and implementation boundaries
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py
+          lake build --wfail Percolator.Verify.ImplCheck.FutarchyLP
           lake build --wfail Percolator.Futarchy.Proofs.Spot Percolator.Futarchy.Proofs.SpotBounds Percolator.Verify.ImplCheck.FutarchySpot
           lake build --wfail Percolator.Futarchy.Proofs.ClaimFlow Percolator.Futarchy.Proofs.ClaimBounds \
             Percolator.Verify.ImplCheck.FutarchyClaims Percolator.Futarchy.Proofs.Resolve \
@@ -71,6 +82,7 @@ jobs:
             echo 'import Percolator.Futarchy.Proofs.Spot'
             echo 'import Percolator.Futarchy.Proofs.SpotBounds'
             echo 'import Percolator.Verify.ImplCheck.FutarchySpot'
+            echo 'import Percolator.Verify.ImplCheck.FutarchyLP'
             tail -n +2 scripts/AxiomAudit.lean
           } > FocusedAudit.lean
           lake env lean -DwarningAsError=true FocusedAudit.lean

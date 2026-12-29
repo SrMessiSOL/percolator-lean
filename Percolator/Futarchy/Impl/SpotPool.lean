@@ -31,6 +31,19 @@ svm_struct Pool marker "FSPT" where
   | quoteVault : pubkey @ 176
   | baseTreasury : pubkey @ 208
   | quoteTreasury : pubkey @ 240
+  | decision : pubkey @ 272
+  | baseClaims : pubkey @ 304
+  | quoteClaims : pubkey @ 336
+  | passBase : u64 @ 368
+  | passQuote : u64 @ 376
+  | passBaseFees : u64 @ 384
+  | passQuoteFees : u64 @ 392
+  | failBase : u64 @ 400
+  | failQuote : u64 @ 408
+  | failBaseFees : u64 @ 416
+  | failQuoteFees : u64 @ 424
+  | minBase : u64 @ 432
+  | minQuote : u64 @ 440
 
 abbrev bad := Err.invalidAccountData
 abbrev vaultTag : UInt32 := 0x54505346 -- FSPT in little endian
@@ -84,9 +97,11 @@ structure Terms where
   vaultB : Pubkey
   treasuryA : Pubkey
   treasuryB : Pubkey
+  minBase : UInt64
+  minQuote : UInt64
 
 open Init in
-@[inline] def initHandler (sig : PdaSigner (Fin count)) (_ : UInt64) : Handler 1 (Fin count) 9 Terms Unit where
+@[inline] def initHandler (sig : PdaSigner (Fin count)) (_ : UInt64) : Handler 1 (Fin count) 25 Terms Unit where
   targets := fun _ => pool
   specs := [(pool, {signer := true, writable := true, owner := .program, tag := some (0, 0),
                     minSize := Pool.size, exactSize := some Pool.size}),
@@ -96,7 +111,7 @@ open Init in
   distinct := [(baseMint, quoteMint), (baseVault, baseTreasury), (quoteVault, quoteTreasury), (dao, authority)]
   errAlias := Err.invalidArgument
   read := do
-    check ((← ixLen) == 9) Err.invalidInstructionData
+    check ((← ixLen) == 25) Err.invalidInstructionData
     checkMint baseMint
     checkMint quoteMint
     custody baseVault baseMint (.account authority)
@@ -108,12 +123,13 @@ open Init in
     let rate ← arg 1
     check (x > 0 && y > 0 && rate <= 10000) Err.invalidArgument
     return ⟨rate, x, y, ← readKey dao, ← readKey baseMint, ← readKey quoteMint,
-      ← readKey baseVault, ← readKey quoteVault, ← readKey baseTreasury, ← readKey quoteTreasury⟩
+      ← readKey baseVault, ← readKey quoteVault, ← readKey baseTreasury, ← readKey quoteTreasury,
+      ← arg 9, ← arg 17⟩
   compute := fun _ _ => pure ()
   fields := fun _ v _ _ => Pool.set [.header sig.bump 0 0, .bps v.rate,
     .base v.x, .quote v.y, .baseFees 0, .quoteFees 0, .dao v.owner, .baseMint v.mintA,
     .quoteMint v.mintB, .baseVault v.vaultA, .quoteVault v.vaultB,
-    .baseTreasury v.treasuryA, .quoteTreasury v.treasuryB]
+    .baseTreasury v.treasuryA, .quoteTreasury v.treasuryB, .minBase v.minBase, .minQuote v.minQuote]
   event := fun v _ _ => ⟨0, v.rate, v.x, v.y, 0⟩
 
 end Percolator.Futarchy.Spot
