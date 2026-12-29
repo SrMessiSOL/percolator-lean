@@ -12,10 +12,10 @@ theorem claimInputs : ClaimInputs := by
   intro l op q sig slot a v
   dsimp only
   intro read
-  svm_query_ok [Move.handler, Move.owned, Vault.q.decision, Vault.q.collateralMint, Vault.q.collateralVault,
+  svm_query_ok [Move.handler, Move.owned, Move.writableTokens, Vault.q.decision, Vault.q.collateralMint, Vault.q.collateralVault,
     Vault.q.passMint, Vault.q.failMint, Vault.q.locked, Decision.q.outcome] at read
   dsimp (config := { instances := true }) only [Query.Key.get] at read
-  obtain ⟨len, status, market, mint, escrow, yes, no, ⟨c, cu⟩, ⟨p, pu⟩, ⟨f, fu⟩, _, qty, rfl⟩ := read
+  obtain ⟨len, status, market, mint, escrow, yes, no, ⟨c, cu⟩, ⟨p, pu⟩, ⟨f, fu⟩, _, _, qty, rfl⟩ := read
   exact ⟨len, status, of_decide_eq_true market, of_decide_eq_true mint, of_decide_eq_true escrow,
     of_decide_eq_true yes, of_decide_eq_true no, ⟨of_decide_eq_true c, of_decide_eq_true cu⟩,
     ⟨of_decide_eq_true p, of_decide_eq_true pu⟩, ⟨of_decide_eq_true f, of_decide_eq_true fu⟩,

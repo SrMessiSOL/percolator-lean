@@ -249,6 +249,10 @@ class Claims(unittest.TestCase):
                            (10, meta(gov.OTHER)), (11, meta(gov.OTHER))]:
             with self.subTest(slot=slot):
                 self.send(replace(ix, slot, item), reject=True)
+        # The program must reject every missing SPL write privilege before the first call.
+        for slot in (3, 5, 6, 7, 8, 9):
+            with self.subTest(read_only=slot):
+                self.send(replace(ix, slot, meta(ix.accounts[slot].pubkey)), reject=True, calls=0)
         self.send(ix)
         self.settle(PASS)
         self.seed(gov.SECOND_MARKET, gov.status(gov.market(), FAIL), gov.PROGRAM)

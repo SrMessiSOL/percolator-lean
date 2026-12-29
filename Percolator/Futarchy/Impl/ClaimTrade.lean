@@ -51,16 +51,22 @@ namespace Move
   check (← same (.field wallet 0) (.account mint)) bad
   check (← same (.field wallet 32) (.account user)) bad
 
+/-- Check each privilege separately before constructing the transfer plan. -/
+@[inline] def writableTokens {l : Nat} : Query (Fin count) l Unit := do
+  check (← writable underlying) bad
+  check (← writable escrow) bad
+  check (← writable passMint) bad
+  check (← writable passTokens) bad
+  check (← writable failMint) bad
+  check (← writable failTokens) bad
+
 /-- The only writable program record is the locked balance. Claims can be
     transferred independently, so redemption reads current SPL balances. -/
 @[inline] def handler {l : UInt64} (op : UInt8) (quantity : Query (Fin count) l.toNat UInt64)
     (sig : PdaSigner (Fin count)) (_ : UInt64) : Handler 1 (Fin count) l Balances Plan where
   targets := fun _ => record
   specs := [(record, Vault.account {writable := true}), (decision, Decision.account {}),
-    (user, {signer := true}), (passMint, {writable := true}), (failMint, {writable := true}),
-    (underlying, {writable := true}), (escrow, {writable := true}),
-    (passTokens, {writable := true}), (failTokens, {writable := true}),
-    (collateralMint, mintSpec), (passMint, mintSpec), (failMint, mintSpec),
+    (user, {signer := true}), (collateralMint, mintSpec), (passMint, mintSpec), (failMint, mintSpec),
     (underlying, tokens collateralMint false), (escrow, tokens collateralMint false),
     (passTokens, tokens passMint false), (failTokens, tokens failMint false)]
   distinct := [(underlying, escrow), (passMint, failMint), (passTokens, failTokens)]
@@ -76,6 +82,7 @@ namespace Move
     owned underlying collateralMint
     owned passTokens passMint
     owned failTokens failMint
+    writableTokens
     return ⟨← Vault.q.locked record, ← Decision.q.outcome decision, ← quantity,
       ← word passTokens 64, ← word failTokens 64, ← byte collateralMint 44, sig.bump⟩
   compute := fun v _ => plan op v
