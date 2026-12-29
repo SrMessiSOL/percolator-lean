@@ -102,7 +102,8 @@ namespace Activate
 
 @[inline] def send (src dst : Fin count) (amount : Funding → UInt64) :
     BoundCpiSpecExt (Fin count) Funding Unit :=
-  .unsigned (.const splTokenProgId) token 256 16
+  -- The read phase checks the full key once. Both transfers use that same account.
+  .unsigned (.account token) token 256 16
     (fun v _ _ => .u8 3 (.u64 (amount v) .nil))
     (fun _ _ _ => .cons src true false <| .cons dst true false <| .cons authority false true .nil)
 
