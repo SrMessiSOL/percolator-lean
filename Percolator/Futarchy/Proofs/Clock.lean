@@ -126,7 +126,8 @@ private theorem coverage (w : Window) :
 
 theorem clockCoverage : ClockCoverage := by
   intro w
-  by_cases f : w.fail.total.lo = 0 <;> simp [coverage, positiveWide, f]
+  by_cases f : w.fail.total.lo = 0 <;> by_cases p : w.pass.total.lo = 0 <;>
+    simp [coverage, positiveWide, f, p]
 
 theorem clockMissingFails : ClockMissingFails := by
   intro w t
