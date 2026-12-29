@@ -13,6 +13,9 @@ from solders.instruction import Instruction
 from solders.pubkey import Pubkey
 from solders.system_program import ID as SYSTEM
 from solders.token import ID as TOKEN
+from solders.transaction import Transaction
+from solders.transaction_metadata import FailedTransactionMetadata, TransactionMetadata
+from solders.transaction_status import InstructionErrorCustom, TransactionErrorInstructionError
 
 if __package__:
     from . import test_futarchy as gov
@@ -226,6 +229,66 @@ def trade_round_trip(t, bank, quantity=501_000_000):
     t.assertEqual(t.balance(bank.vault) - cash, remaining + accrued)
     t.assertEqual((t.data(m)[360:400], t.data(bank.insurance), t.data(bank.buffer)), reserves)
     return accrued
+
+
+def close_resolved(t, bank):
+    """Try Core op 26. Check the rent refund or the exact nonzero-state error."""
+    m = bank.market
+    account = t.vm.get_account(m)
+    t.assertEqual(account.data[4], 2)
+    rent_to = Pubkey.from_bytes(account.data[176:208])
+    before = t.vm.get_balance(rent_to) or 0
+    # Active legs, realized pool, insurance, positive PnL, buffer and accrued rewards.
+    held = any(word(t, m, off) for off in (352, 360, 368, 376, 392, 400))
+    close = Instruction(bank.core, bytes([26]), [meta(m, "w"), meta(rent_to, "w")])
+    t.vm.expire_blockhash()
+    tx = Transaction.new_signed_with_payer([close], t.payer, [t.keys[t.payer]], t.vm.latest_blockhash())
+    result = t.vm.send_transaction(tx)
+    if held:
+        t.assertIsInstance(result, FailedTransactionMetadata)
+        t.assertEqual(result.err(), TransactionErrorInstructionError(0, InstructionErrorCustom(119)))
+        t.assertEqual(t.vm.get_account(m), account)
+        fee = result.meta().fee()
+    else:
+        t.assertIsInstance(result, TransactionMetadata)
+        t.assertIsNone(t.vm.get_account(m))
+        fee = result.fee()
+    refund = 0 if held else account.lamports
+    t.assertEqual(t.vm.get_balance(rent_to) or 0, before + refund - (fee if rent_to == t.payer else 0))
+    return not held
+
+
+def resolve_and_close(t, bank, collect, *, on_wind_down=None):
+    """Resolve a flat market, claim its fees and check whether Core can close it."""
+    m = bank.market
+    fees = word(t, m, 400)
+    t.assertGreater(fees, 0)
+    t.assertEqual(unpack_from("<6Q", t.data(m), 320), (0,) * 6)
+    t.assertEqual(word(t, m, 376), 0)
+    recipient = t.data(m)[80:112]
+    stale = word(t, m, 288) + word(t, m, 264) + 1
+    if t.vm.get_clock().slot < stale:
+        t.vm.warp_to_slot(stale)
+    for op, status in ((14, 1), (16, 2)):
+        t.send(Instruction(bank.core, bytes([op]), [meta(m, "w")]))
+        t.assertEqual(t.data(m)[4], status)
+        t.assertEqual(t.data(m)[80:112], recipient)
+        t.assertEqual(word(t, m, 400), fees)
+        if status == 1 and on_wind_down is not None:
+            on_wind_down()
+
+    resolved, balance = t.data(m), t.balance(bank.vault)
+    t.assertFalse(close_resolved(t, bank))
+    collect()
+    t.assertEqual(t.data(m), resolved[:400] + bytes(8) + resolved[408:])
+    t.assertEqual(t.balance(bank.vault), balance - fees)
+    # In this unimpaired fixture, withdrawing every receipt leaves only the
+    # first deposit's DEAD_INS_SHARES. A never-funded pool has none.
+    for pool, off in ((bank.insurance, 368), (bank.buffer, 392)):
+        shares = word(t, pool, 16)
+        t.assertIn(shares, (0, 1_000))
+        t.assertEqual(word(t, m, off), shares)
+    return close_resolved(t, bank)
 
 
 def liquidate_short(t, bank, loss):

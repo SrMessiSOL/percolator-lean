@@ -38,6 +38,9 @@ theorem genesisLinkedPools : GenesisLinkedPools := by
 
 theorem genesisRealm : GenesisRealm := fun _ _ => .tail _ (.head _)
 
+theorem genesisAuctionAccounts : GenesisAuctionAccounts := fun _ _ =>
+  ⟨.tail _ (.tail _ (.head _)), .tail _ (.tail _ (.tail _ (.head _)))⟩
+
 theorem genesisIssue : GenesisIssue := by
   intro sig slot a v
   dsimp only
@@ -45,10 +48,10 @@ theorem genesisIssue : GenesisIssue := by
   svm_query_ok [Begin.handler, Spot.custody, DslPubkeyQuery.readKey] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
   obtain ⟨_, dao, _, _, _, _, auth, ⟨asset, owner, _⟩, ⟨lpAsset, lpOwner, _⟩, pos, full, empty,
-    pools, rfl⟩ := h
+    pools, src, dest, rfl⟩ := h
   exact ⟨of_decide_eq_true dao, pos, rfl, full, empty, of_decide_eq_true asset, of_decide_eq_true owner,
     of_decide_eq_true lpAsset, of_decide_eq_true lpOwner, of_decide_eq_true auth,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, pools⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, pools, src, dest⟩
 
 theorem genesisInitialBook : GenesisInitialBook := fun _ _ _ _ => ⟨rfl, rfl, rfl, rfl⟩
 

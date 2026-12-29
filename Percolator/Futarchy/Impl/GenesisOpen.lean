@@ -1,5 +1,5 @@
 import LeanSVM.Verify.CreateHandlerForm
-import Percolator.Futarchy.Impl.GenesisBook
+import Percolator.Futarchy.Impl.GenesisFees
 
 /-! Bind the initial COIN issue, its disjoint LP vault and the two risk pools. -/
 set_option autoImplicit false
@@ -7,9 +7,6 @@ namespace Percolator.Futarchy.Genesis
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMultiWrite
 open Percolator.Futarchy.Spot (mintSpec tokens)
-
-accounts Begin := book, dao, mint, vault, authority, quote, insurance, buffer, insProgram,
-  pool, lpVault, lpAuthority, distributor, mintAuthority, incProgram
 
 structure Issue where
   supply : UInt64
@@ -74,7 +71,7 @@ namespace Begin
   targets := fun _ => book
   specs := [(book, fresh Book.size),
     (dao, {signer := true, owner := .program, minSize := 88, tag := some (0, 0x4C525647)}),
-    (mint, mintSpec), (quote, mintSpec),
+    (rewardConfig, rewardSpec), (market, marketSpec), (mint, mintSpec), (quote, mintSpec),
     (vault, tokens mint false), (lpVault, tokens mint false), (insurance, poolSpec), (buffer, poolSpec)]
   distinct := [(vault, lpVault), (authority, lpAuthority), (insurance, buffer), (mint, quote)]
   errAlias := Err.invalidArgument
@@ -93,6 +90,8 @@ namespace Begin
     check ((← word vault 64) == supply) refused
     check ((← word lpVault 64) == 0) refused
     linked
+    feeSource
+    auction
     return ⟨supply, ← arg 1, ← arg 9, ← arg 17, ← arg 25, ← readKey dao, ← readKey mint, ← readKey vault,
       ← readKey quote, ← readKey insurance, ← readKey buffer, ← readKey insProgram,
       ← readKey pool, ← readKey lpVault, ← readKey lpAuthority, ← readKey distributor,

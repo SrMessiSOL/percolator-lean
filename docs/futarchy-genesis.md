@@ -1,11 +1,12 @@
-# Genesis, LP funding and proposal execution
+# Genesis, Reward auctions and proposal execution
 
 The development entry point is `Percolator.Futarchy.Genesis.dispatch`. It reuses the
 [slot-based market](futarchy-live.md) under one program ID. Its opcodes 6 and 11
 replace both unguarded entry points. The other standalone binaries are test targets.
 Existing 160-byte decisions need a fresh deployment or a migration before using
-this layout. The previous 192-byte plan and 89-byte instruction 24 are also
-incompatible with this version. No migration or on-chain upgrade is included.
+this layout. Opening now takes 20 accounts. Older 192-byte and
+240-byte plans are incompatible with the 224-byte layout. No migration
+or on-chain upgrade is included.
 
 ## What participants sign
 
@@ -18,7 +19,7 @@ not attest to the code deployed there. Use the pinned programs for tests.
 | --- | ---: | --- |
 | GGEN | 536 | Initial supply, remaining claims, nominal capital, votes, windows, winner, mints and account bindings |
 | GBAL | 200 | One ballot per book and signer, with two reserve amounts and receipt addresses |
-| GPLN | 240 | Allocation sum, LP allotment, support, admission and fee in basis points, quote target, emissions, reserve floors and LP quote vault |
+| GPLN | 224 | Allocation sum, LP allotment, support, admission and fee in basis points, quote target, emissions and LP quote vault |
 | GROW | 80 | One immutable allocation and its claimed flag |
 | FLCK | 144 | One sponsor's refundable COIN ticket for one decision |
 | FDEC | 168 | Timed decision with aggregate locked COIN at byte 160 |
@@ -29,14 +30,13 @@ Account order is defined by the corresponding Lean `accounts` declaration.
 
 | Op | Handler | Effect |
 | --- | --- | --- |
-| 20, 23 | openRealm, beginGenesis | Bind the governance realm, the whole initial COIN supply held in the Genesis vault, the Incentives mint PDA and the two INSP pools for the same market |
+| 20, 23 | openRealm, beginGenesis | Bind the governance realm, the whole initial COIN supply held in the Genesis vault, the Incentives mint PDA, both INSP pools and the Reward auction for one market |
 | 24, 25 | submitPlan, allocate | Set the terms and append signed positive allocations, including a single allocation for the LP. The last row must bring the sum to exactly the initial supply |
 | 26, 27 | registerBallot, fund | Create the canonical ballot PDA, transfer quote and deposit into Insurance or Buffer in the same transaction as voting credit |
 | 28, 29 | back, retract | Use the full nominal balance across both pools. Retract before changing plans or depositing again |
 | 30 | elect | Confirm the winning plan during the confirmation window. Anyone can submit it |
 | 31, 32 | claimCoin, expire | Pay one row once or burn the unclaimed remainder after the deadline |
 | 40 | startEmissions | Activate the elected schedule and both Incentives targets atomically after the LP receives COIN |
-| 41 | fundLP | Claim active-market trading fees into the selected LP quote vault, subject to both voted floors |
 | 6 | install | Check the paid LP row, elected fee, both vault addresses and the elected COIN and quote amounts |
 | 16, 21, 17 | configure, propose, issue | Configure the clock, submit a governance action and create its decision |
 | 34, 35 | lock, unlock | Deposit or fully refund an individual support ticket |
@@ -108,33 +108,79 @@ The ballot PDA signs the calls to Incentives on the voter's behalf.
    A voter can exit after submitting a score and collect it later. A
    withdrawn receipt alone does not establish a score retroactively.
 
-### Funding the initial quote reserve
+### Core fees and COIN auctions
 
-Create the book address before configuring the Core market. Set Core's
-`rewardRecipient` to the Genesis PDA with seeds `[b"gfee", book]`.
-An unrelated fee recipient cannot be overridden. For a fee-funded launch,
-start the LP quote vault empty under the same `FSPT` authority as the LP
-COIN vault. The plan author includes that quote vault as the fourth account
-of op 24. The 105-byte instruction appends two little-endian u64 values at
-offsets 89 and 97 for minimum Insurance and Buffer, in quote atoms. The plan
-stores them at offsets 192 and 200, followed by the vault key at 208.
+For a new Core market, route the entire `rewardAccrued` balance to the
+[original Reward program](../Percolator/RewardModule.lean). There is no
+LP allocation, swap or Genesis fee signer along this path. An auction can
+run without Genesis, a voted plan or a spot pool. The existing PASS/FAIL
+market in this fork has a separate COIN allocation and needs independently
+supplied quote liquidity for installation. It receives no Core trading
+fees. The elected spot trading fee is a separate setting.
 
-Once the LP has claimed COIN and before installation, anyone can submit op 41.
-The program signs Core op 21 with the `gfee` PDA. The DAO does not sign this
-step. There is no amount argument. Each call reads the current market generation,
-status, Insurance, Buffer, accrued fees and SPL balance. Both floors must
-hold independently. Open positions are allowed. The amount is
+1. Choose the 336-byte `REWM` config address before creating the market.
+   Set its immutable Core `rewardRecipient` to the canonical PDA for
+   `[b"rewm", config]` under Reward. Existing markets with a different
+   recipient cannot switch to this route in place.
+2. Invoke **Reward** op 0 with the Core program, DEX, market, authority,
+   quote mint, empty quote vault, COIN mint, empty COIN escrow and classic
+   SPL Token program after the signing config. Both token accounts belong
+   to the Reward authority. The config signer supplies the epoch length,
+   minimum quote batch, initial rate and minimum rate under Reward's own
+   bounds. The rates use COIN atoms per quote atom scaled by 1,000,000.
+   The examples in the tests set no deployment defaults.
+3. At Genesis opening, append five read-only accounts to op 23 in order.
+   Supply the Reward config, Reward program, Core market, Reward authority
+   and Core program. [The opening checks](../Percolator/Futarchy/Impl/GenesisFees.lean)
+   bind the config and market owners, DEX, market address and generation,
+   both reserve authorities, quote mint, COIN mint and fee recipient.
+   The entry verifies the canonical Reward PDA. The realm must verify
+   deployment identities before signing.
+4. Anyone can start a batch with **Reward** op 1 and a fresh signing
+   epoch account. Reward signs Core op 21 for all fees accrued then.
+   It adds prior rollover, subject to its virtual bid cap. Excess waits
+   for a later epoch. A live or winding-down market still needs a full
+   minimum batch. New fees during an auction wait in Core.
+5. **Reward** op 2 escrows irrevocable COIN bids before the end slot.
+   At or after that slot, op 3 burns the sum of real bids. The virtual
+   bid takes no tokens. A bidder signs op 4 to collect USDC once per
+   receipt. Claims may outlive the market or another auction.
 
-`min(rewardAccrued, quoteTarget − quoteVaultBalance)`.
+For pot `P`, total bids `B` and virtual bids `V`, settlement reserves
+`floor(P × B / (B + V))` for claims when there are bids. A receipt for
+`b` gets `floor(P × b / (B + V))`. The unreserved balance rolls into a
+later auction. Without bids there is no burn and the full pot rolls over.
+Individual rounding can leave a residual in `pendingClaims` after the
+last claim. It stays in Reward under the original rules. Routing 100%
+of fees to Reward does not guarantee immediate spending or a bidder.
 
-The call rejects an empty fee pot, a full vault or a non-active market.
-Zero never reaches Core because Core interprets zero as a request for the
-entire pot. The two reserves remain in Core,
-as do fees beyond the target. There is no post-installation or wind-down
-withdrawal path for that excess. Anyone may transfer tokens directly into
-an SPL account. Direct donations count toward the target. Installation
-checks both minimum balances. The pool account and the DAO both sign op 6.
-The pool's derived token authority does not require a wallet signature.
+### Resolving and closing Core
+
+Wind down and resolve the flat market with Core ops 14 and 16 when eligible.
+Finish any active epoch, then start another if fees are still in Core.
+After resolution, a positive amount below the batch minimum can be
+auctioned with zero virtual bids. Reward also applies that rule to a final
+single atom. Core op 26 checks the resolved state and requires zero active
+legs, realized pool, positive PnL, Insurance, Buffer and accrued rewards.
+Once the checks pass, closing returns the market rent to `rentTo`.
+Reward can settle, pay claimants and auction its rollover even after Core
+has closed the market account.
+
+An initial deposit can leave 1,000 permanently locked shares in **each**
+reserve. In an unimpaired pool these back 1,000 quote atoms after all user
+receipts exit. Either positive cash balance keeps the market resolved and
+blocks op 26 with `Custom(119)`. The account rent remains locked too.
+There is no sweep, recipient or reallocation of that cash in this fork.
+See [the upstream discussion of the unresolved beneficiary](https://github.com/aeyakovenko/percolator-lean/issues/395#issuecomment-8052372907).
+
+### Independent futarchy liquidity
+
+The fourth account of Genesis op 24 is the plan's quote vault. The plan
+stores its key at byte 192. The 89-byte instruction carries eleven u64
+terms. The previous reserve floor arguments and opcode 41 are retired.
+The elected LP COIN row, quote target and the checks on both vaults in
+op 6 remain in force. A pool with insufficient quote cannot be installed.
+Auction availability does not depend on this step.
 
 ### Proposal admission
 
@@ -154,8 +200,7 @@ LP use the existing slot TWAP rules, including FAIL for missing observations.
 
 For new plans op 24 now requires a fifth, read-only account, the book's
 `GVRL` realm. The program reads its immutable voting period. The proposer
-cannot supply a shorter period. The instruction and plan still occupy 105
-and 240 bytes respectively. Older clients must pass the extra account.
+cannot supply a shorter period.
 The check applies at plan submission. It does not migrate existing accounts.
 
 Let `P` be the realm's voting period in slots, `L` the epoch length and
@@ -253,8 +298,11 @@ the following boundary cases. Values are test inputs measured in token atoms.
 | 100,000 votes from 200,000 deposited, or a 50/50 split | No winner. Both depositors can exit once confirmation expires. |
 | 100,001 votes from 200,000 deposited, with 50,001 for one plan | The winner can be confirmed in the last allowed slot. Later exits preserve both tallies. |
 | 100,000 in Buffer, 99,999 in Insurance, a 50,000 loss before voting | The Buffer depositor keeps 100,000 votes. The first receipt has 99,000 shares and redeems for 49,500. |
-| Two successive batches of 1,000,000 and 1,004,000 fee atoms | The LP receives 2,000,003 and Core retains 3,997. Both reserves stay at 100,000. |
-| One reserve is 99,999 and the other is 100,001 with floors of 100,000 each | The full fee balance stays in Core in both permutations. |
+| LP quote vault empty, Core accrues 10,000, holders bid 3,000 and 7,000 | All 10,000 fees enter Reward. The burn is 10,000 COIN atoms. Claims pay 1,500 and 3,500. Rollover is 5,000. |
+| No LP accounts, no reserve deposits, 10,000 fees | Core closes after collection. Two auctions burn 10,001 COIN atoms. Both receipts pay after closure. |
+| Empty auction followed by two bids of one atom each | All 10,000 roll over initially. In the second auction the two claims pay one each and one atom stays pending due to rounding. |
+| 4,000 accrued below a 6,000 minimum | Opening fails when active and winding down. Resolution permits an auction with zero virtual bids. |
+| Each reserve separately and both together after full user exits | Reward collects the fees. Each funded reserve retains 1,000 atoms. Closure fails even when the final auction has paid out. |
 | Voter submits Insurance and Buffer scores, then exits before payment | The voter collects 3,000 and 7,000 COIN atoms once. The initial LP balance stays unchanged. |
 | 10,000,003 outstanding COIN and a 100 bps threshold | 100,000 locked atoms fall short. A second sponsor can supply the last atom. |
 | 4,000,000 atoms burned before activation | The same threshold now requires 60,001 atoms. Each ticket can be refunded once under the activation rules. |
@@ -272,7 +320,7 @@ quantifies over every possible slot offset within the application epoch.
 
 Use the repository lockfile and the compiler built from it. Place the exact
 Core, Insurance and Incentives binaries listed in `programs.json` in `build/`.
-The signed transaction harness verifies all three hashes before use.
+Build Reward as below. The harness verifies all four external program hashes.
 
 ```sh
 mkdir -p build
@@ -282,7 +330,11 @@ lake build --wfail Percolator.Futarchy.Proofs.GenesisHistory \
   Percolator.Futarchy.Proofs.GenesisEmissions Percolator.Futarchy.Proofs.GenesisRewards \
   Percolator.Futarchy.Proofs.GenesisFees Percolator.Futarchy.Proofs.GenesisVote \
   Percolator.Futarchy.Proofs.GenesisMarkets Percolator.Futarchy.Proofs.Execution
+lake build --wfail Percolator.RewardModule
 lake build lean-svm:lean-svm
+lake env .lake/packages/lean-svm/.lake/build/bin/lean-svm build \
+  Percolator.RewardModule Percolator.Reward.Handlers.dispatch \
+  -o build/reward_module.so --certify
 lake env .lake/packages/lean-svm/.lake/build/bin/lean-svm build \
   Percolator.FutarchyGenesisModule Percolator.Futarchy.Genesis.dispatch \
   -o build/futarchy_genesis.so --certify
@@ -290,14 +342,64 @@ python3 -m pip install solders==0.29.0
 python3 -B scripts/test_futarchy_genesis.py --build build -v
 ```
 
+<details>
+<summary>Replay a burn between a proposal and admission to a PASS/FAIL market</summary>
+
+Run from the repository root with the same build. A 10,000-atom burn reduces
+the live supply from 10,000,003 to 9,990,003. The proposed action keeps its
+original snapshot. At a 100 bps threshold, admission requires 99,901 atoms.
+The proposal can still pass and execute once. This separate smoke test uses
+the same signed LiteSVM helpers as the suite.
+
+```sh
+python3 -B - <<'PY'
+from scripts.test_futarchy_genesis import Cycle, Genesis, LP_COIN, SUPPLY, TARGET, bank, word
+
+g = Genesis(trade_fee_bps=20)
+t, a, owner = g.t, g.auction, g.voters[0]
+g.deposit(owner, 0, 100_000)
+row = g.append(g.lp_vault, LP_COIN)
+holder = g.append(owner, SUPPLY - LP_COIN)
+g.vote(owner)
+g.seal()
+g.claim(row)
+g.claim(holder)
+t.send(g.emission_rent(), g.activate_emissions_ix(row))
+g.install(row)
+g.propose(action=2, value=7_500, target=g.distributor)
+pool = t.data(t.pool)
+assert bank.trade_round_trip(t, g.ctx, 2_500_000) == 10_000
+a.start()
+bid = a.bid(owner, g.wallets[owner], 10_000)
+t.vm.warp_to_slot(a.end)
+assert a.settle() == 5_000
+assert a.claim(owner, bid, t.wallet(g.quote, owner)) == 5_000
+assert t.data(t.pool) == pool and t.balance(t.vaults[1]) == TARGET
+assert word(t, t.proposal_key, 128) == SUPPLY
+assert word(t, g.coin, 36) == SUPPLY - 10_000
+Cycle()._settle_action(g, owner)
+call = g.execute_ix()
+t.send(call)
+t.reject(call)
+assert t.balance(a.quote_vault) == 5_000 and word(t, g.ctx.market, 368) == 100_000
+print("PASS executed once after a Reward burn")
+PY
+```
+
+</details>
+
 The Lean promises live in [Audit](../Percolator/Futarchy/Audit). Machine proofs
 live in [Proofs](../Percolator/Futarchy/Proofs). Signed LiteSVM transactions
 exercise the external token and reserve programs. The Lean arithmetic and
 handler promises do not model those external programs' execution. Source DSL
 bounds, compiler refinement and the separate IR read-bounds checker are
-distinct checks. The pinned compiler certified refinement of the 329,192-byte
-Genesis ELF. The optimized IR read-bounds check returned `NOT CERTIFIED`.
-The [fork validation run](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52458612174)
-checked all 153 scoped futarchy promises and ran 69 LiteSVM tests, including
-21 Genesis cases. Its Genesis ELF SHA-256 is
-`9a8e08decf8a3565f664a24237cc6b21eb91ce97d51a0c921dbdf2fda7e3f86c`.
+distinct checks. The compiler certified refinement for the
+322,440-byte Genesis ELF and the original 36,000-byte Reward ELF. The
+separate optimized IR read-bounds check reported `NOT CERTIFIED` for
+both programs. See the [compiler output](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52461769875)
+and the [full fork validation](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52462424845).
+
+| Program | SHA-256 |
+| --- | --- |
+| Genesis | `a8d177a907a858b4022b0b4000fba1210ec163e2abeeca9aec3a82061b7f3724` |
+| Reward | `d0970ab7608bfe1326b337cec8d3e7019d5d57d1bd511ddeb4d05be875ceeb20` |
