@@ -117,7 +117,7 @@ theorem clockTie : ClockTie := by
 theorem clockCoverage : ClockCoverage := by
   intro w
   by_cases f : w.fail.total.lo = 0 <;> by_cases p : w.pass.total.lo = 0 <;>
-    simp [Timed.covered, and_assoc, f, p]
+    simp [Timed.covered, sufficient, and_assoc, f, p]
 
 theorem clockMissingFails : ClockMissingFails := by
   intro w t
@@ -125,9 +125,9 @@ theorem clockMissingFails : ClockMissingFails := by
   intro h
   have no : Timed.covered w = false := by
     rcases h with late | ⟨x,y⟩ | ⟨x,y⟩
-    · simp [Timed.covered, Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp late), UInt64.lt_iff_toNat_lt]
-    · simp [Timed.covered, x, y]
-    · simp [Timed.covered, x, y]
+    · simp [Timed.covered, sufficient, Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp late), UInt64.lt_iff_toNat_lt]
+    · simp [Timed.covered, sufficient, x, y]
+    · simp [Timed.covered, sufficient, x, y]
   simp [no, wins]
 
 theorem clockWrites : ClockWrites := fun _ _ _ _ _ => ⟨rfl, rfl, rfl, rfl⟩
