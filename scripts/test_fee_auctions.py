@@ -326,6 +326,79 @@ class FeeAuctions(AuctionBank):
         self.assertEqual(self.balances(self.base_lp, self.quote_lp), (2599, 2500))
 
 
+class ClosedAuctions(AuctionBank):
+    def setUp(self):
+        self.setup_market(1_000_000)
+
+    def resolve(self):
+        # Stale oracle, no open legs. Core still owes fees until Reward collects them.
+        self.vm.warp_to_slot(self.word(self.market, 288) + self.word(self.market, 264) + 1)
+        for op in (14, 16):
+            self.send(Instruction(CORE, bytes([op]), [meta(self.market, "w")]))
+        self.assertEqual(self.data(self.market)[4], 2)
+        self.assertGreater(self.word(self.market, 400), 0)
+        self.close_ix = Instruction(CORE, bytes([26]), [meta(self.market, "w"), meta(self.payer, "w")])
+        self.send(self.close_ix, reject=True)
+
+    def start_from_carry(self, pot):
+        # Reward still requires the original market address after Core closes.
+        self.assertEqual(self.vm.get_balance(self.market) or 0, 0)
+        before = self.balances(self.vault, self.cash)
+        carry = self.word(self.cfg, 304)
+        ix = self.start_ix()
+        self.epoch = ix.accounts[1].pubkey
+        self.send(ix)
+        self.assertEqual(self.vm.get_balance(self.market) or 0, 0)
+        self.assertEqual(self.balances(self.vault, self.cash), before)
+        self.assertEqual(self.word(self.epoch, 48), pot)
+        self.assertEqual(unpack_from("<2Q", self.data(self.cfg), 296), (pot, carry - pot))
+
+    def test_closed_market_carry_can_finish_pool_and_burn(self):
+        self.bind(3600)
+        self.accrue()
+        self.resolve()
+        self.start(5000)
+        first = self.bid(5000)
+        self.settle(paid=2500, rollover=5000, matched=2500, coin=5000)
+        self.send(self.activate_ix(), reject=True)
+        self.send(self.close_ix)
+        self.start_from_carry(2500)
+        second = self.bid(2500)
+        self.settle(paid=1250, rollover=2500, matched=3750, coin=7500)
+        self.send(self.activate_ix())
+        self.assertEqual(self.balances(self.base_lp, self.quote_lp, self.cash), (7500, 3750, 6250))
+        self.start_from_carry(2500)
+        third = self.bid(2500)
+        self.settle(paid=1250, rollover=1250, matched=3750, coin=7500, burn=2500)
+        self.claim(second, 1250)
+        self.claim(first, 2500)
+        self.claim(third, 1250)
+        self.assertEqual(self.balances(self.cash, self.escrow), (1250, 0))
+        self.assertEqual(self.word(self.cfg, 312), 0)
+
+    def test_closed_market_exhausted_before_goal_preserves_claims(self):
+        self.bind(3)
+        self.accrue(1000)  # Four quote atoms can match at most two.
+        self.send(self.start_ix(), reject=True)
+        self.resolve()
+        self.start(2)
+        first = self.bid(2)
+        self.send(self.close_ix)  # Closing Core does not terminate an active auction.
+        self.settle(paid=1, rollover=2, matched=1, coin=2)
+        self.start_from_carry(1)
+        self.assertEqual(self.word(self.epoch, 56), 0)
+        second = self.bid(1)
+        self.settle(paid=1, rollover=0, matched=2, coin=3)
+        self.send(self.start_ix(), reject=True)
+        self.send(self.activate_ix(), reject=True)
+        self.claim(first, 1)
+        self.claim(second, 1)
+        self.assertEqual(self.word(self.cfg, 312), 0)
+        self.assertEqual(self.data(self.pool)[:4], b"FUND")
+        self.assertEqual(self.balances(self.cash, self.escrow, self.quote_lp, self.base_lp), (2, 3, 0, 0))
+        self.send(self.activate_ix(), reject=True)
+
+
 class FirstEmission(AuctionBank):
     def setUp(self):
         self.ins, self.inc = Pubkey.new_unique(), Pubkey.new_unique()

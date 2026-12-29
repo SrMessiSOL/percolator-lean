@@ -64,6 +64,29 @@ jobs:
           source "$RUNNER_TEMP/venv/bin/activate"
           pip install --only-binary=:all: solders==0.29.0
           python -B scripts/test_fee_auctions.py --build build -v
+      - name: Replay strict ELF and verify read-bound controls
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          test -s build/futarchy.so
+          lake build --wfail futarchy-read-bounds Percolator.TestMatcher
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify --require-read-bounds
+          gate=.lake/build/bin/futarchy-read-bounds
+          lake env "$gate" matcher build/test_matcher.so
+          bad=0
+          lake env "$gate" matcher build/futarchy.so || bad=$?
+          test "$bad" = 1
+          status=0
+          bash scripts/check_futarchy_read_bounds.sh build 2>&1 | tee build/bounds.log || status=$?
+          if [[ "$status" = 2 ]]; then
+            grep -q '^BLOCKED futarchy ' build/bounds.log
+            echo "::warning::Release blocked by missing optimized IR read bounds"
+            echo "Release blocked by missing optimized IR read bounds" >> "$GITHUB_STEP_SUMMARY"
+          else
+            test "$status" = 0
+            grep -q '^PASS futarchy ' build/bounds.log
+          fi
       - name: Verify all 29 account counts, read guards and futarchy promises
         if: ${{ !cancelled() }}
         run: |
