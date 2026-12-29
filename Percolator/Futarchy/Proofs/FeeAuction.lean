@@ -70,4 +70,21 @@ theorem balancedHistory : BalancedHistory := by
       obtain ⟨same, fixed, destroyed⟩ := final done
       exact ⟨amt.trans same, coin.trans fixed, by omega⟩
 
+theorem fundingCapacity : FundingCapacity := by
+  intro goal s t fees claimed bids hist
+  induction hist with
+  | empty => simp
+  | claim _ _ _ ih => exact ih
+  | @auction f q b prev r _ ih =>
+    by_cases h : prev.matched < goal
+    · obtain ⟨_, _, roll, _, amt, _, _⟩ := fundingRound goal prev r h
+      omega
+    · obtain ⟨_, roll, _, amt, _, _⟩ := burningRound goal prev r (Nat.le_of_not_lt h)
+      omega
+
+theorem closedShortfall : ClosedShortfall := by
+  intro goal s t claimed bids hist shortfall
+  have bound := fundingCapacity goal s t 0 claimed bids hist
+  omega
+
 end Percolator.Futarchy.Seed.Proofs

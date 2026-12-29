@@ -99,6 +99,73 @@ def describe (p : Program) : IO Unit := do
   for (name, n) in unknown do IO.println s!"{name} sites = {n}"
   IO.println s!"CPI helpers = {cpiHelpers}/{p.helpers.size}, allocations = {allocations}"
 
+/-- Untrusted diagnostic only. Report the first failed obligation without
+    assuming any helper result. This uses the pinned transfer and CFG rules.
+    Only findCert above can authorize the artifact. -/
+private def obligation (env : DataLenEnv) : Stmt → String
+  | .load _ _ base off => s!"load through {reprStr (env.getReg base)} offset {off.toInt}"
+  | .store _ base off _ | .storeImm _ base off _ =>
+    s!"store through {reprStr (env.getReg base)} offset {off.toInt}"
+  | .syscall _ sym args => s!"syscall {sym} {reprStr (args.map env.getReg)}"
+  | .call _ label _ | .callTagWord _ _ label _ => s!"call {label}"
+  | _ => "statement"
+
+private partial def traceFunc (slots : Nat) (helpers : List Func) (f : Func)
+    (c : FuncDataLenCert) (known : HelperCerts) (path : String) :
+    Except String (FuncDataLenCert × HelperCerts) := do
+  let blocks := f.blocks.toList
+  let input := DataLenEnv.ofParams f.params c.paramKinds c.paramMinLens c.paramPreCpi
+  let mut facts : List (BlockId × DataLenEnv) := [(0, input)]
+  let mut todo : List BlockId := [0]
+  let mut contracts := known
+  for _ in [:(f.blocks.size + 1) * 32] do
+    let bid :: tail := todo | break
+    let some b := findBlockById? blocks bid | throw s!"{path}: missing block {bid}"
+    let some initial := assocGet facts bid | throw s!"{path}: missing block input {bid}"
+    let mut env := initial
+    let mut index := 0
+    for s in b.stmts do
+      let site := s!"{path}/{f.name}:bb{bid}[{index}]"
+      match s with
+      | .call _ label args | .callTagWord _ _ label args =>
+        let some hf := helpers.find? (fun h => h.labelPrefix == label)
+          | throw s!"{site} missing helper {label}"
+        unless contracts.any (fun p => p.1 == label && callAccepts c.rank env hf args p.2) do
+          if c.rank == 0 then throw s!"{site} depth limit"
+          unless funcHasNoCpi hf do throw s!"{site} CPI helper {hf.name}"
+          let hc : FuncDataLenCert :=
+            { paramKinds := args.map env.getReg, paramMinLens := env.minLen,
+              paramPreCpi := env.preCpi, rank := c.rank - 1, blocks := [] }
+          let (found, next) ← traceFunc slots helpers hf hc contracts site
+          contracts := next ++ [(label, found)]
+      | _ => pure ()
+      let some after := checkAndStepStmt slots c.rank helpers contracts env s
+        | throw s!"{site} {obligation env s}"
+      env := after
+      index := index + 1
+    let some (updated, queue) := propagateTerm blocks b env facts tail
+      | throw s!"{path}/{f.name}:bb{bid} edge"
+    facts := updated
+    todo := queue
+  unless todo.isEmpty do throw s!"{path}/{f.name}: worklist limit"
+  let mut result : Option PtrKind := none
+  for b in f.blocks do
+    if let .ret v := b.term then
+      if let some initial := assocGet facts b.id then
+        let some after := checkAndStepStmts slots c.rank helpers contracts b.stmts.toList initial
+          | throw s!"{path}/{f.name}:bb{b.id} replay"
+        let k := after.getReg v
+        result := some (match result with | none => k | some old => old.join k)
+  return ({ c with retKind := result.getD .unknown, blocks := facts }, contracts)
+
+private def diagnose (p : Program) (slots : Nat) : IO Unit := do
+  let kinds := if p.entry.params.size == 0 then #[] else
+    #[PtrKind.inputPtr] ++ Array.replicate (p.entry.params.size - 1) PtrKind.unknown
+  let c : FuncDataLenCert := { paramKinds := kinds, rank := maxInferDepth, blocks := [] }
+  match traceFunc slots p.helpers.toList p.entry c [] "" with
+  | .error why => IO.println s!"Diagnostic slots={slots}: {why}"
+  | .ok _ => IO.println s!"Diagnostic slots={slots}: check final contracts and slot preconditions"
+
 structure Target where
   mod : Name
   entry : Name
@@ -143,6 +210,8 @@ def main (args : List String) : IO UInt32 := do
     directCalls r.optProg
     match findCert r.optProg t.shortest with
     | none =>
+      diagnose r.optProg t.shortest
+      diagnose r.optProg 32
       IO.eprintln s!"BLOCKED {key} — no validated read-bounds certificate (search 1..32, shortest {t.shortest})"
       return 2
     | some c =>

@@ -93,4 +93,17 @@ def BalancedHistory : Prop := ∀ (goal : Nat) (s t : Book) (fees claimed bids :
     t.coin + t.burned = s.coin + s.burned + bids ∧ s.matched ≤ t.matched ∧
     (goal ≤ s.matched → t.matched = s.matched ∧ t.coin = s.coin ∧ t.burned = s.burned + bids)
 
+/-- One additional matched quote atom requires two free quote atoms. This
+    bound allows any number of future bids and claims. Only fees that can
+    still enter Reward count as new money. The start is between auctions. -/
+def FundingCapacity : Prop := ∀ (goal : Nat) (s t : Book) (fees claimed bids : Nat),
+  History goal s fees claimed bids t →
+  2 * t.matched + t.rollover ≤ 2 * s.matched + s.rollover + fees
+
+/-- Once Core has no more quote to release, a shortfall beyond this ceiling
+    cannot be overcome, even with unlimited voluntary COIN offers. -/
+def ClosedShortfall : Prop := ∀ (goal : Nat) (s t : Book) (claimed bids : Nat),
+  History goal s 0 claimed bids t →
+  s.matched + s.rollover / 2 < goal → t.matched < goal
+
 end Percolator.Futarchy.Seed.Audit

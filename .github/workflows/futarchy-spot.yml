@@ -37,7 +37,10 @@ jobs:
           path: .lake/build
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
+      - name: Check the shutdown capacity proofs and the diagnostic tool
+        run: lake build --wfail Percolator.Futarchy.Proofs.FeeAuction futarchy-read-bounds
       - name: Compile the auction and governance program
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py

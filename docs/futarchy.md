@@ -26,7 +26,7 @@ All amounts are integer token atoms. The configurable minimum measures the
    all `B` for the pool, and carry `available - 2 * P`. An empty auction
    carries everything forward. Each receipt still rounds down independently.
    Residual claim rounding stays reserved.
-4. The first auction that reaches or exceeds the minimum contributes in full.
+4. The minimum is a floor. The first auction that reaches or exceeds it contributes in full, with no partial fill or split burn.
    From the next auction, 100% of available fees and carry go to Reward's
    ordinary buyback budget. All COIN tendered in those auctions burns at
    settlement, even if nobody has called activation yet. Unspent USDC rolls
@@ -83,6 +83,33 @@ trading and proposals against the pool. Successful activation switches it to
 `FSPT`. A live decision uses the existing conditional accounting. It requires
 half of each spot reserve, rounded down, to be positive and meet its own
 minimum. The LP quote goal alone cannot guarantee sufficient COIN for a vote.
+
+## What happens if Core closes first?
+
+Core resolution and account closure are distinct. An open auction still settles
+normally. Even after resolution, the last positive PnL payment may release
+additional rewards through Core's `handOn` rules. Collect the final accrued
+fees before closing Core. Closing the account requires empty Core balances.
+It does not cancel Reward receipts, return the COIN to sellers or activate the LP.
+
+Between auctions, after all fees have been collected and no new ones can
+arrive, the largest possible USDC reserve is
+
+```
+matched + floor(rollover / 2)
+```
+
+Each unit matched requires one unit for the seller and one for the pool.
+In integer arithmetic compare `rollover / 2` to `goal - matched` only when
+`matched < goal`. Exclude unpaid receipts. This is an upper bound, not a
+promise that bids will arrive. See the `fundingCapacity` and `closedShortfall`
+proofs in the [settlement model](../Percolator/Futarchy/Proofs/FeeAuction.lean).
+
+After Core closes, supply the original market address to open a round with
+carry alone. In the signed example, the LP starts with 2,500 quote atoms and
+5,000 remain free. The next auction can finish a 3,600-atom goal. With a goal
+of three and only four free atoms at the outset, even perfect fills can match
+only two. The LP remains inactive and sellers can still collect their payments.
 
 ## Limits and verification
 
