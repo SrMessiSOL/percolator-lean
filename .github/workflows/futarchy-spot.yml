@@ -38,7 +38,6 @@ jobs:
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
       - name: Build the locked modules
-        id: modules
         run: lake build --wfail Percolator.FutarchyGenesisModule
       - name: Build native compiler
         run: lake build lean-svm:lean-svm
@@ -53,7 +52,6 @@ jobs:
           tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
           lake env lean -DwarningAsError=true FocusedAudit.lean
       - name: Certify the integrated Genesis program
-        if: ${{ !cancelled() && steps.modules.outcome == 'success' }}
         run: |
           set -euo pipefail
           mkdir -p build
@@ -61,7 +59,6 @@ jobs:
           lake env "$compiler" build Percolator.FutarchyGenesisModule Percolator.Futarchy.Genesis.dispatch -o build/futarchy_genesis.so --certify
           sha256sum build/futarchy_genesis.so
       - name: Run Genesis with pinned Core, Insurance and Incentives in LiteSVM
-        if: ${{ !cancelled() && hashFiles('build/futarchy_genesis.so') != '' }}
         run: |
           set -euo pipefail
           for name in percolator.so insurance_module.so incentives_module.so; do

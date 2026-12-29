@@ -29,7 +29,8 @@ theorem genesisVetoWindow : GenesisVetoWindow := by
   simp only [full, epochs, UInt64.reduceToNat, Nat.div_one] at slots fits
   refine ⟨UInt64.le_iff_toNat_le.mp epoch, delay, UInt64.lt_iff_toNat_lt.mp period,
     ?_, span, fits⟩
-  exact (UInt64.le_iff_toNat_le.mp room).trans_eq slots
+  rw [← slots]
+  exact UInt64.le_iff_toNat_le.mp room
 
 theorem genesisVetoMargin : GenesisVetoMargin := by
   intro v slot elapsed ok current
