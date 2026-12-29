@@ -19,6 +19,13 @@ structure Order where
   payment : Swap.Payment
   pools : Pools
   rate : UInt64
+  interval : UInt64
+  last : UInt64
+
+/-- An interval of zero is available only to the isolated swap test entry.
+    Timed launch always requires a configured positive interval. -/
+@[noinline] def observed (slot last interval : UInt64) : Bool :=
+  interval == 0 || (last <= slot && slot - last < interval)
 
 open Swap in
 @[inline] def swapHandler (sig : PdaSigner (Fin count)) (_ : UInt64) :
@@ -28,10 +35,12 @@ open Swap in
   distinct := Swap.distinct
   errAlias := Err.invalidArgument
   read := do
-    return ⟨← Swap.read sig, ← reserves pool, ← Pool.q.bps pool⟩
+    return ⟨← Swap.read sig, ← reserves pool, ← Pool.q.bps pool,
+      ← Pool.q.interval pool, ← Pool.q.lastSlot pool⟩
   compute := fun v slot => do
     let a := v.payment
     Scalar.require (slot < a.deadline) refused
+    Scalar.require (observed slot v.last v.interval) refused
     trade v.pools a.market a.buy a.gross a.minimum v.rate
   fields := fun _ _ _ t =>
     let s := t.pools.spot
@@ -41,7 +50,8 @@ open Swap in
       .passBase p.base, .passQuote p.quote, .passBaseFees p.baseFees, .passQuoteFees p.quoteFees,
       .failBase f.base, .failQuote f.quote, .failBaseFees f.baseFees, .failQuoteFees f.quoteFees]
   after := fun v slot t p => Swap.pay sig v.payment slot t.out p
-  event := fun v _ t => ⟨15, v.payment.market.toUInt64, if v.payment.buy then 1 else 0,
-    v.payment.gross, t.out⟩
+  -- The instruction carries the venue and side. Avoid carrying either
+  -- discriminator across the three transfer branches for event logging.
+  event := fun _ _ _ => ⟨15, 0, 0, 0, 0⟩
 
 end Percolator.Futarchy.Live

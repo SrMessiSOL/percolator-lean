@@ -28,6 +28,10 @@ import Percolator.Futarchy.Proofs.LP
 import Percolator.Verify.ImplCheck.FutarchyLP
 import Percolator.FutarchyLiveModule
 import Percolator.Verify.ImplCheck.FutarchyLive
+import Percolator.Futarchy.Proofs.LiveTokens
+import Percolator.Futarchy.Proofs.CoupledMath
+import Percolator.Futarchy.Proofs.SlotMath
+import Percolator.Futarchy.Impl.ClockInit
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget

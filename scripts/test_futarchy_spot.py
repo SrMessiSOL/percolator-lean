@@ -28,7 +28,7 @@ from solders.transaction_status import TransactionErrorInstructionError
 
 
 ELF = Path(__file__).resolve().parents[1] / "build" / "futarchy_spot.so"
-SIZE = 576
+SIZE = 736
 PROGRAM, BASE, QUOTE, OTHER = (Pubkey.from_bytes(bytes(range(31)) + bytes([n]))
                                for n in range(4))
 SELL, BUY = 1, 2
