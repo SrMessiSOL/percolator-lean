@@ -28,7 +28,7 @@ from solders.transaction_status import TransactionErrorInstructionError
 
 
 ELF = Path(__file__).resolve().parents[1] / "build" / "futarchy_spot.so"
-SIZE = 272
+SIZE = 448
 PROGRAM, BASE, QUOTE, OTHER = (Pubkey.from_bytes(bytes(range(31)) + bytes([n]))
                                for n in range(4))
 SELL, BUY = 1, 2
@@ -106,7 +106,7 @@ class Spot(unittest.TestCase):
         return result.logs()
 
     def initialize(self, bps):
-        return Instruction(PROGRAM, pack("<BQ", 0, bps), [
+        return Instruction(PROGRAM, pack("<BQQQ", 0, bps, 0, 0), [
             meta(self.key, "sw"), meta(self.dao.pubkey(), "s"), meta(BASE), meta(QUOTE),
             *(meta(k) for k in (*self.vaults, *self.treasuries, self.auth)),
         ])
@@ -136,7 +136,7 @@ class Spot(unittest.TestCase):
         keys = (self.dao.pubkey(), BASE, QUOTE, *self.vaults, *self.treasuries)
         pool = self.vm.get_account(self.key)
         self.assertEqual(pool.owner, PROGRAM)
-        self.assertEqual(pool.data, header + b"".join(map(bytes, keys)))
+        self.assertEqual(pool.data, header + b"".join(map(bytes, keys)) + bytes(SIZE - 272))
         for i in range(2):
             for key, amount in [(self.vaults[i], self.reserves[i] + self.fees[i]),
                                 (self.wallets[i], self.balances[i]),

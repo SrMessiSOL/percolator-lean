@@ -23,6 +23,8 @@ import Percolator.FutarchyClaimsModule
 import Percolator.Futarchy.Proofs.ClaimFlow
 import Percolator.Futarchy.Proofs.ClaimBounds
 import Percolator.Verify.ImplCheck.FutarchyClaims
+import Percolator.FutarchyLPModule
+import Percolator.Verify.ImplCheck.FutarchyLP
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget
