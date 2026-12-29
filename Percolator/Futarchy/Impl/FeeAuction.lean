@@ -43,6 +43,10 @@ structure Round where
   goal : UInt64
   matched : UInt64
 
+/-- Keep each scalar choice separate from the checked arithmetic for strict replay. -/
+@[noinline] def phaseAmount (matched goal funding burning : UInt64) : UInt64 :=
+  if matched < goal then funding else burning
+
 /-- Open against the original batch threshold, then cap bidding before
     computing virtual bids. The withheld half is never part of the bid pot.
     Past the goal Reward sees its entire budget, including all carry. -/
@@ -50,8 +54,8 @@ structure Round where
   let a := r.auction
   let available ← Scalar.add a.rollover a.claim
   Scalar.require (available >= a.minBatch || a.over) RErr.belowMinBatch
-  let budget := if r.matched < r.goal then available / 2 else available
-  let minimum := if r.matched < r.goal then 0 else a.minBatch
+  let budget := phaseAmount r.matched r.goal (available >>> 1) available
+  let minimum := phaseAmount r.matched r.goal 0 a.minBatch
   let opened ← startPlan { a with claim := budget, rollover := 0, minBatch := minimum } slot
   let rest ← Scalar.sub available opened.pot
   return { opened with rest := rest }
@@ -87,11 +91,10 @@ structure Award where
     Only the matching quote comes out of rollover. No bid is counted twice. -/
 @[inline] def awardPlan (a : Closing) (slot : UInt64) : Scalar Award := do
   let b ← settlePlan a.auction slot
-  let funding := a.matched < a.goal
-  let portion := if funding then b.paid else 0
+  let portion := phaseAmount a.matched a.goal b.paid 0
   let remaining ← Scalar.sub b.rollover portion
   let quote ← Scalar.add a.matched portion
-  let base ← Scalar.add a.coins (if funding then a.auction.total else 0)
+  let base ← Scalar.add a.coins (phaseAmount a.matched a.goal a.auction.total 0)
   return ⟨{ b with rollover := remaining }, quote, base⟩
 
 open Settle in

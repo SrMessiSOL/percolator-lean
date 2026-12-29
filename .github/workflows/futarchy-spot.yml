@@ -45,7 +45,13 @@ jobs:
           lake build lean-svm:lean-svm
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch -o build/futarchy.so --certify
+          if ! lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch -o build/futarchy.so --certify; then
+            for name in startAuction settleAuction bindPool activate initAuction bid payout; do
+              echo "Isolating $name"
+              lake env "$compiler" build Percolator.FutarchyModule "Percolator.Futarchy.Seed.$name" -o "build/$name.so" --certify || echo "::error::Could not certify $name"
+            done
+            exit 1
+          fi
           sha256sum build/futarchy.so
       - name: Exercise auctions, claims, activation, trading and burn against original Core
         run: |
