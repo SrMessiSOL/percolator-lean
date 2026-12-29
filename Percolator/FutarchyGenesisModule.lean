@@ -8,6 +8,7 @@ import Percolator.Futarchy.Impl.Admission
 import Percolator.Futarchy.Impl.GenesisEmissions
 import Percolator.Futarchy.Impl.GenesisRewards
 import Percolator.Futarchy.Impl.GenesisFees
+import Percolator.Futarchy.Impl.Execution
 
 /-! One program for Genesis, spot, bonded proposals and slot-based settlement.
     The unguarded pool initializer and launch are absent from this dispatch. -/
@@ -149,6 +150,36 @@ def collectReward (input : Ptr) : SolanaM Unit :=
     (fun i => Handler.entryPda Rewards.claimPda Rewards.claimHandler
       Err.invalidArgument (input := i)) Err.invalidArgument input)
 
+def applyRate (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Execution.Rate.count
+    (fun i => Handler.entry Execution.applyRate getClockSlot Err.invalidArgument (input := i))
+    Err.invalidArgument input)
+
+def applyWeight (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Execution.Weight.count
+    (fun i => Handler.entry Execution.applyWeight getClockSlot Err.invalidArgument (input := i))
+    Err.invalidArgument input)
+
+def addTarget (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Execution.NewTarget.count
+    (fun i => Handler.entry Execution.addTarget getClockSlot Err.invalidArgument (input := i))
+    Err.invalidArgument input)
+
+def revokeRate (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Execution.UndoRate.count
+    (fun i => Handler.entry Execution.revokeRate getClockSlot Err.invalidArgument (input := i))
+    Err.invalidArgument input)
+
+def revokeWeight (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Execution.UndoWeight.count
+    (fun i => Handler.entry Execution.revokeWeight getClockSlot Err.invalidArgument (input := i))
+    Err.invalidArgument input)
+
+def revokeTarget (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Execution.UndoAdd.count
+    (fun i => Handler.entry Execution.revokeTarget getClockSlot Err.invalidArgument (input := i))
+    Err.invalidArgument input)
+
 def rows : CheckedDispatch.OpcodeRows :=
   [(0, settle), (1, cancel), (2, Claims.create), (3, Claims.split), (4, Claims.merge), (5, Claims.redeem),
    (6, install), (7, Spot.sell), (8, Spot.buy), (9, Spot.collectBase), (10, Spot.collectQuote),
@@ -158,7 +189,9 @@ def rows : CheckedDispatch.OpcodeRows :=
    (23, beginGenesis), (24, submitPlan), (25, allocate), (26, registerBallot), (27, fund),
    (28, back), (29, retract), (30, elect), (31, claimCoin), (32, expire), (34, lock), (35, unlock),
    (36, request), (37, withdraw), (38, forfeit), (39, cancelExit), (40, startEmissions),
-   (41, fundLP), (42, checkpoint), (43, submitScore), (44, collectReward)]
+   (41, fundLP), (42, checkpoint), (43, submitScore), (44, collectReward),
+   (45, applyRate), (46, applyWeight), (47, addTarget),
+   (48, revokeRate), (49, revokeWeight), (50, revokeTarget)]
 
 def dispatch (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.dispatchRows rows Err.invalidInstructionData input)
