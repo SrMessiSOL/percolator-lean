@@ -1,0 +1,56 @@
+name: Spot validation
+on:
+  push:
+    branches: [ci/futarchy-spot]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean
+          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Resolve the locked dependency
+        run: |
+          lake env lean --version
+          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
+      - name: Restore the pinned lean-svm build
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: spot-lean-svm-linux-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          enableCrossOsArchive: false
+      - name: Check the spot promises and the implementation boundary
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_orphans.py
+          lake build --wfail Percolator.Futarchy.Proofs.Spot Percolator.Futarchy.Proofs.SpotBounds Percolator.Verify.ImplCheck.FutarchySpot
+          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
+          { echo 'import Percolator.Futarchy.Proofs.Spot'; echo 'import Percolator.Futarchy.Proofs.SpotBounds'; echo 'import Percolator.Verify.ImplCheck.FutarchySpot'; tail -n +2 scripts/AxiomAudit.lean; } > FocusedAudit.lean
+          lake env lean -DwarningAsError=true FocusedAudit.lean
+      - name: Build native compiler
+        run: lake build lean-svm:lean-svm
+      - name: Certify the spot program
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.FutarchySpotModule Percolator.Futarchy.Spot.dispatch -o build/futarchy_spot.so --certify
+          sha256sum build/futarchy_spot.so
+      - name: Signed spot and treasury tests in LiteSVM
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          pip install --only-binary=:all: solders==0.29.0
+          python -B scripts/test_futarchy_spot.py build/futarchy_spot.so -v
