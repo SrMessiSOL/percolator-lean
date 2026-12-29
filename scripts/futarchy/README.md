@@ -50,5 +50,11 @@ venues and both directions. The comparison replaces Anchor checks with
 assertions and stubs time and observation updates. It excludes the oracle,
 settlement, token custody, overflow cases and transaction costs.
 
+Run `python3 -B scripts/replay_markets.py build/futarchy.so` with solders
+0.29.0 to replay 72 model histories with four fee rates through the
+compiled settlement handler. Each history trades three times and closes
+the market. The test seeds the resulting TWAPs in LiteSVM, checks both
+records after settlement and exercises collection in the Lean model.
+
 The producer must still connect real observations to the governance
 handler's FDEC record, including verified timing and liquidity coverage.
