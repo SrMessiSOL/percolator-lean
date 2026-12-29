@@ -71,16 +71,17 @@ class AuctionBank(unittest.TestCase):
         else:
             self.assertIsInstance(result, TransactionMetadata)
 
-    def create(self, size, owner=PROGRAM):
-        key = self.key()
+    def create(self, size, owner=PROGRAM, *, key=None):
+        key = key or self.key()
         self.send(create_account(dict(from_pubkey=self.payer, to_pubkey=key, space=size,
                                       lamports=self.vm.minimum_balance_for_rent_exemption(size),
                                       owner=owner)))
         return key
 
-    def mint(self):
+    def mint(self, authority=None):
         key = self.create(82, TOKEN)
-        self.send(Instruction(TOKEN, bytes([20, 6]) + bytes(self.dao) + bytes([0]), [meta(key, "w")]))
+        self.send(Instruction(TOKEN, bytes([20, 6]) + bytes(authority or self.dao) + bytes([0]),
+                              [meta(key, "w")]))
         return key
 
     def wallet(self, mint, owner, amount=0):
@@ -401,6 +402,75 @@ class FirstEmission(AuctionBank):
                          (10_000, 100_000, 99_000))
         self.assertEqual(self.data(self.pool)[:4], b"FSPT")
         self.assertEqual(unpack_from("<2Q", self.data(self.pool), 16), (5000, 2500))
+
+    def test_auction_pool_opens_conditional_markets(self):
+        self.create(88, key=self.dao)
+        self.bind(2500)
+        self.first_claim(self.insurance_receipt())
+        self.accrue()
+        self.start(5000)
+        bid = self.bid(5000)
+        self.settle(paid=2500, rollover=5000, matched=2500, coin=5000)
+        self.send(self.activate_ix())
+        self.claim(bid, 2500)
+
+        # Open a realm on the same COIN mint and take the proposal's supply snapshot.
+        auth = Pubkey.find_program_address([b"govv", bytes(self.dao)], PROGRAM)[0]
+        vault = self.wallet(self.coin, auth)
+        period = 80
+        self.send(Instruction(PROGRAM, pack("<BQ", 20, period), [
+            meta(self.dao, "sw"), meta(self.coin), meta(vault), meta(auth)]))
+        proposal = self.create(144)
+        opened = self.vm.get_clock().slot
+        self.send(Instruction(PROGRAM, pack("<BBBQ", 21, 1, 1, 42) + bytes(64), [
+            meta(self.dao, "w"), meta(proposal, "sw"), meta(self.coin)]))
+        self.assertEqual(self.word(proposal, 128), 10_000)
+
+        # Use the auction-funded pool's quote/base ratio as the initial observation.
+        base, quote = unpack_from("<2Q", self.data(self.pool), 16)
+        initial = quote * 10**12 // base
+        self.send(Instruction(PROGRAM, pack("<B6Q", 16, 10, 12, initial, 0, initial // 40, 0), [
+            meta(self.pool, "w"), meta(self.dao, "s")]))
+        decision = Pubkey.find_program_address([b"FDEC", bytes(proposal)], PROGRAM)[0]
+        self.send(Instruction(PROGRAM, bytes([17]), [
+            meta(decision, "w"), meta(self.payer, "sw"), meta(proposal), meta(self.pool), meta(SYSTEM)]))
+        records, wallets = [], []
+        for mint in (self.coin, self.quote):
+            record = self.create(176)
+            auth = Pubkey.find_program_address([b"FCLM", bytes(record)], PROGRAM)[0]
+            escrow = self.wallet(mint, auth)
+            yes, no = self.mint(auth), self.mint(auth)
+            self.send(Instruction(PROGRAM, bytes([2]), [
+                meta(record, "sw"), meta(decision), meta(mint), meta(escrow), meta(yes), meta(no), meta(auth)]))
+            records.append(record)
+            wallets.extend([self.wallet(yes, self.lp), self.wallet(no, self.lp)])
+
+        custody = [meta(k) for k in (self.base_lp, self.quote_lp, *wallets)]
+        launch = Instruction(PROGRAM, bytes([11]), [
+            meta(self.pool, "w"), meta(decision), meta(proposal), *map(meta, records), *custody])
+        self.send(launch)
+        pool = self.data(self.pool)
+        self.assertEqual(pool[5], 1)
+        self.assertEqual(pool[272:368], b"".join(map(bytes, [decision, *records])))
+        # Spot keeps half. PASS and FAIL are alternative outcomes backed by the other half.
+        for offset in (16, 368, 400):
+            self.assertEqual(unpack_from("<4Q", pool, offset), (2500, 1250, 0, 0))
+        self.assertEqual(self.balances(self.base_lp, self.quote_lp, *wallets), (5000, 2500, 0, 0, 0, 0))
+        self.send(launch, reject=True)
+
+        # With no trades the TWAPs tie, so FAIL wins and the whole LP returns to spot.
+        self.vm.warp_to_slot(opened + 45)
+        self.send(Instruction(PROGRAM, bytes([18]), [meta(self.pool, "w"), meta(decision)]))
+        self.vm.warp_to_slot(opened + period)
+        self.send(Instruction(PROGRAM, bytes([19]), [meta(self.pool), meta(decision, "w")]))
+        self.assertEqual(self.data(decision)[5], 0)  # No liquidity gap.
+        self.assertEqual(unpack_from("<5Q", self.data(decision), 88), (initial, initial, opened + period, 0, 0))
+        self.send(Instruction(PROGRAM, bytes([0]), [meta(proposal, "w"), meta(decision, "w")]))
+        self.assertEqual(self.data(decision)[4], 2)
+        self.send(Instruction(PROGRAM, bytes([12]), [meta(self.pool, "w"), meta(decision), *custody]))
+        self.assertEqual(self.data(self.pool)[5], 0)
+        self.assertEqual(unpack_from("<4Q", self.data(self.pool), 16), (5000, 2500, 0, 0))
+        self.assertEqual(self.balances(self.base_lp, self.quote_lp), (5000, 2500))
 
 
 if __name__ == "__main__":
