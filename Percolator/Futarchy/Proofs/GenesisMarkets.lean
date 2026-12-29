@@ -25,11 +25,10 @@ theorem genesisInstalled : GenesisInstalled := by
     Book.q.lpAuthority, Entry.q.plan, Entry.q.recipient, Entry.q.lp, Entry.q.claimed,
     Plan.q.lpCoin, Plan.q.quoteTarget, Plan.q.feeBps] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
-  obtain ⟨_, _, electedOk, dao, m, q, lp, auth, plan, addr, ok, x, y, fee, rfl⟩ := h
-  have ⟨kind, paid⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨_, _, electedOk, dao, m, q, lp, auth, plan, addr, kind, paid, x, y, fee, rfl⟩ := h
   exact ⟨electedOk, of_decide_eq_true dao, of_decide_eq_true m, of_decide_eq_true q,
     of_decide_eq_true lp, of_decide_eq_true auth, of_decide_eq_true plan, of_decide_eq_true addr,
-    eq_of_beq kind, eq_of_beq paid, x, y, fee⟩
+    kind, paid, x, y, fee⟩
 
 theorem genesisLaunchInputs : GenesisLaunchInputs := by
   intro slot a v

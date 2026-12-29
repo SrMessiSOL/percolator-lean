@@ -36,7 +36,8 @@ open Install in
       check (← same (Book.q.lpAuthority book) (.account authority)) refused
       check (← same (Entry.q.plan entry) (.account plan)) refused
       check (← same (Entry.q.recipient entry) (.account baseVault)) refused
-      check ((← Entry.q.lp entry) == 1 && (← Entry.q.claimed entry) == 1) refused
+      check ((← Entry.q.lp entry) == 1) refused
+      check ((← Entry.q.claimed entry) == 1) refused
       check (t.x >= (← Plan.q.lpCoin plan)) refused
       check (t.y >= (← Plan.q.quoteTarget plan)) refused
       check (t.rate == (← Plan.q.feeBps plan)) refused
@@ -60,7 +61,7 @@ open Launch in
 @[inline] def gatedHandler (now : UInt64) : Handler 1 (Fin count) 1 Gate (LP.Leg × LP.Leg) where
   targets := (timed now).targets
   -- LP.inventory already requires the base vault to be owned by classic SPL.
-  specs := (mint, {Spot.mintSpec with owner := .ownerOf baseVault}) ::
+  specs := (mint, {Spot.mintSpec (ι := Fin count) with owner := .ownerOf baseVault}) ::
     (book, Book.account {}) :: (plan, Plan.account {}) :: (timed now).specs
   distinct := (timed now).distinct
   errAlias := Err.invalidArgument
