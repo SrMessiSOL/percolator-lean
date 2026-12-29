@@ -105,10 +105,28 @@ def cancelExit (input : Ptr) : SolanaM Unit :=
     (fun i => Handler.entryPda (Funding.requestPda)
       Funding.cancelHandler Err.invalidArgument (input := i)) Err.invalidArgument input)
 
+-- Keep the permission query out of the five-CPI continuation so strict
+-- replay has only four account cursors live across its flag checks.
+@[inline] def emissionSlots (a b c d : AccountView) (i : Fin 4) : AccountView :=
+  match i.val with
+  | 0 => a
+  | 1 => b
+  | 2 => c
+  | _ => d
+
+@[noinline] def emissionPermissions (a b c d : AccountView) : SolanaM Unit :=
+  let p := Query.Cursor.fixed (emissionSlots a b c d) ⟨0, 0⟩ 0
+  unroll_handler [emissionSlots, Emissions.permissionSpecs]
+    ((VerifiedHandler.checkSpecs (l := 0) Emissions.permissionSpecs).run p)
+
+open Emissions.Activate in
 def startEmissions (input : Ptr) : SolanaM Unit :=
   unroll_entry [Emissions.allocate, Emissions.assign, Emissions.initCpi, Emissions.addPool]
     (CheckedDispatch.exactly Emissions.Activate.count
-    (fun i => Handler.entryPda Emissions.distributorCheck Emissions.activate
+    (fun i => Handler.entryPda Emissions.distributorCheck
+      (fun sig slot => { Emissions.activate sig slot with after := fun v t u p => do
+        emissionPermissions (p.slot payer) (p.slot distributor) (p.slot insuranceTarget) (p.slot bufferTarget)
+        (Emissions.activate sig slot).after v t u p })
       Err.invalidArgument (input := i)) Err.invalidArgument input)
 
 def fundLP (input : Ptr) : SolanaM Unit :=

@@ -69,15 +69,10 @@ structure Election where
       .cons payer true true <| .cons sys false false <|
       .cons (if isBuffer then buffer else insurance) false false .nil)
 
--- Keep the signer and writable checks in a small call before the five
--- consecutive CPIs. This limits the live cursor state at branch joins.
-@[noinline] def permissions (funding config first second : AccountView) : SolanaM Unit := do
-  AccountView.requireSigner funding
-  AccountView.requireWritable funding
-  AccountView.requireWritable config
-  AccountView.requireWritable first
-  AccountView.requireWritable second
-  SolanaM.require ((← AccountView.dataLen config) == 0) refused
+-- The entry checks this fixed four-account view before the first CPI.
+@[inline] def permissionSpecs : List (Fin 4 × AccountSpec (Fin 4)) :=
+  [(0, {signer := true, writable := true}), (1, {writable := true, exactSize := some 0}),
+   (2, {writable := true}), (3, {writable := true})]
 
 /-- Op 40. Supply the missing rent for the 208-byte PDA via a preceding
     System transfer. Allocate, assign, initialize and add both targets in a
@@ -112,7 +107,6 @@ structure Election where
   compute := fun _ _ => pure ()
   fields := nofun
   after := fun v slot u p => do
-    permissions (p.slot payer) (p.slot distributor) (p.slot insuranceTarget) (p.slot bufferTarget)
     allocate.toAfterSigned sig () slot u p
     assign.toAfterSigned sig v slot u p
     initCpi.toAfterSigned sig v slot u p

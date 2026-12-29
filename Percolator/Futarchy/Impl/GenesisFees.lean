@@ -79,10 +79,8 @@ structure Reserves where
     Handler 0 (Fin count) 1 Reserves UInt64 where
   targets := nofun
   specs := [(book, Book.account {}), (plan, Plan.account {}), (row, Entry.account {}),
-    (pool, {owner := .program, minSize := Spot.Pool.size, exactSize := some Spot.Pool.size,
-      tag := some (0, 0)}), (insurance, Funding.poolSpec insProgram false),
-    (market, {owner := .account core, minSize := Market.size, exactSize := some Market.size,
-      tag := some (0, 0x50544b4d), writable := true}),
+    (pool, {owner := .program, minSize := Spot.Pool.size, exactSize := some Spot.Pool.size, tag := some (0, 0)}), (insurance, Funding.poolSpec insProgram false),
+    (market, {owner := .account core, minSize := Market.size, exactSize := some Market.size, tag := some (0, 0x50544b4d), writable := true}),
     (quote, Spot.mintSpec), (dest, Spot.tokens quote true), (vault, {writable := true})]
   distinct := [(dest, vault), (auth, dest), (auth, vault)]
   errAlias := Err.invalidArgument

@@ -24,10 +24,13 @@ def GenesisEmissionElection : Prop := ∀ (sig : PdaSigner (Fin count)) (t : UIn
     v.terms = ⟨p.initialReward, p.ramp, p.terminal, p.epochSlots, p.delayEpochs, p.maxTargets,
       p.insuranceWeight, p.bufferWeight⟩
 
+def GenesisEmissionPermissions : Prop :=
+  permissionSpecs = [(0, {signer := true, writable := true}), (1, {writable := true, exactSize := some 0}),
+    (2, {writable := true}), (3, {writable := true})]
+
 def GenesisEmissionOrder : Prop := ∀ (sig : PdaSigner (Fin count)) (t : UInt64) (v : Election)
     (p : Query.Cursor (Fin count)),
   (activate sig t).after v t () p = (do
-    permissions (p.slot payer) (p.slot distributor) (p.slot insuranceTarget) (p.slot bufferTarget)
     allocate.toAfterSigned sig () t () p
     assign.toAfterSigned sig v t () p
     initCpi.toAfterSigned sig v t () p

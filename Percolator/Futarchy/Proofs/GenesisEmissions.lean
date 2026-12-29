@@ -22,6 +22,8 @@ theorem genesisEmissionElection : GenesisEmissionElection := by
     of_decide_eq_true asset, of_decide_eq_true cfg, of_decide_eq_true auth,
     of_decide_eq_true inc, rfl, rfl, rfl, rfl, rfl⟩
 
+theorem genesisEmissionPermissions : GenesisEmissionPermissions := rfl
+
 theorem genesisEmissionOrder : GenesisEmissionOrder := fun _ _ _ _ => rfl
 theorem genesisEmissionAuthority : GenesisEmissionAuthority :=
   fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl⟩

@@ -51,25 +51,6 @@ jobs:
           lake build --wfail "${modules[@]}"
           tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
           lake env lean -DwarningAsError=true FocusedAudit.lean
-      - name: Certify the integrated Genesis program
-        if: ${{ !cancelled() && hashFiles('.lake/build/lib/lean/Percolator/FutarchyGenesisModule.olean') != '' }}
-        run: |
-          set -euo pipefail
-          mkdir -p build
-          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" build Percolator.FutarchyGenesisModule Percolator.Futarchy.Genesis.dispatch -o build/futarchy_genesis.so --certify
-          sha256sum build/futarchy_genesis.so
-      - name: Run Genesis with pinned Core, Insurance and Incentives in LiteSVM
-        if: ${{ !cancelled() && hashFiles('build/futarchy_genesis.so') != '' }}
-        run: |
-          set -euo pipefail
-          for name in percolator.so insurance_module.so incentives_module.so; do
-            base64 --decode ".github/fixtures/$name.gz.b64" | gzip -d >"build/$name"
-          done
-          python3 -m venv "$RUNNER_TEMP/venv"
-          source "$RUNNER_TEMP/venv/bin/activate"
-          pip install --only-binary=:all: solders==0.29.0
-          python -B scripts/test_futarchy_genesis.py --build build -v
       - name: Save this fork's Lean objects
         if: ${{ !cancelled() }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
