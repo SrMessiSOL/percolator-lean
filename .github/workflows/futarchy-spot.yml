@@ -43,16 +43,8 @@ jobs:
           python3 -B scripts/check_orphans.py
           grep -E '^import Percolator\.(Futarchy\.|Verify\.ImplCheck\.Futarchy)' Percolator.lean > FocusedAudit.lean
           grep -q '^import Percolator.Futarchy.Proofs.GenesisHistory$' FocusedAudit.lean
-          grep -q '^import Percolator.Futarchy.Proofs.DispatchBounds -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
-          lake build --wfail "${modules[@]}"
-          tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
-          lake env lean -DwarningAsError=true FocusedAudit.lean
- FocusedAudit.lean
-          grep -q '^import Percolator.Futarchy.Proofs.GovernanceHistory -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
-          lake build --wfail "${modules[@]}"
-          tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
-          lake env lean -DwarningAsError=true FocusedAudit.lean
- FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.DispatchBounds$' FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.GovernanceHistory$' FocusedAudit.lean
           mapfile -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
           lake build --wfail "${modules[@]}"
           tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
