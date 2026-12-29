@@ -36,4 +36,15 @@ theorem timedDispatchArity : TimedDispatchArity := by
   have count := (RanCalling.exactly bounds (eq ▸ done) small).1
   exact ⟨long, count.symm ▸ declared, handler, member, done⟩
 
+theorem timedMinimumSlots : TimedMinimumSlots := by
+  refine ⟨rfl, ?_⟩
+  intro dep c c' ms sg ix calls program step
+  obtain ⟨_, arity, handler, member, _⟩ := timedDispatchArity dep c c' ms sg ix calls program step
+  have all : Timed.rows.all (fun r => decide (2 ≤ (timedAccounts r.1).getD 0)) = true := by
+    decide
+  have bound := List.all_eq_true.mp all _ member
+  change decide (2 ≤ (timedAccounts (byteArrayRead ix 0)).getD 0) = true at bound
+  rw [arity] at bound
+  exact of_decide_eq_true bound
+
 end Percolator.Futarchy.Proofs

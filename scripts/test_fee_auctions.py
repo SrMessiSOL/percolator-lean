@@ -148,10 +148,10 @@ class AuctionBank(unittest.TestCase):
         self.source = self.wallet(self.coin, self.alice, initial_coin)
         self.dest = self.wallet(self.quote, self.alice)
 
-    def accrue(self, quantity=2_500_000):
+    def accrue(self, quantity=2_500_000, *, transfer_leg=False):
         """A real round trip at 1:1, with 20 bps per opening trader."""
         before = self.word(self.market, 400)
-        owners = [self.key(), self.key()]
+        owners = [self.key() for _ in range(3 if transfer_leg else 2)]
         portfolios = []
         for owner in owners:
             portfolio = self.create(136 + 8 * 96, CORE)
@@ -164,12 +164,14 @@ class AuctionBank(unittest.TestCase):
                 meta(self.quote), meta(self.vault, "w"), meta(TOKEN)]))
         self.vm.warp_to_slot(self.vm.get_clock().slot + 2)
         self.send(Instruction(CORE, pack("<BQ", 4, 1_000_000), [meta(self.market, "w"), meta(self.payer, "s")]))
-        for step in (1, -1):
+        # With a transfer, a third trader opens the long before flattening with the short.
+        trades = [(0, 1), (2, 0), (1, 2)] if transfer_leg else [(0, 1), (1, 0)]
+        for pair in trades:
             self.send(Instruction(CORE, pack("<BBBQQ", 11, 0, 0, quantity, 0), [
-                meta(self.dex), *(meta(p, "w") for p in portfolios[::step]),
-                *(meta(k, "s") for k in owners[::step]), meta(self.market, "w")]))
+                meta(self.dex), *(meta(portfolios[i], "w") for i in pair),
+                *(meta(owners[i], "s") for i in pair), meta(self.market, "w")]))
         self.assertEqual(self.word(self.market, 352), 0)
-        self.assertEqual(self.word(self.market, 400) - before, 2 * ((quantity * 20 + 9999) // 10_000))
+        self.assertEqual(self.word(self.market, 400) - before, len(owners) * ((quantity * 20 + 9999) // 10_000))
 
     def bind_ix(self, goal):
         return Instruction(PROGRAM, pack("<B4Q", BIND, 37, 1, 1, goal), [
@@ -375,6 +377,22 @@ class ClosedAuctions(AuctionBank):
         self.claim(third, 1250)
         self.assertEqual(self.balances(self.cash, self.escrow), (1250, 0))
         self.assertEqual(self.word(self.cfg, 312), 0)
+
+    def test_closed_market_one_atom_carry_cannot_start_a_matched_round(self):
+        self.bind(2)
+        self.accrue(500, transfer_leg=True)
+        self.assertEqual(self.word(self.market, 400), 3)
+        self.resolve()
+        self.start(1)
+        bid = self.bid(1)
+        self.send(self.close_ix)
+        self.settle(paid=1, rollover=1, matched=1, coin=1)
+        self.send(self.start_ix(), reject=True)
+        self.send(self.activate_ix(), reject=True)
+        self.claim(bid, 1)
+        self.assertEqual(self.balances(self.cash, self.escrow), (2, 1))
+        self.assertEqual(unpack_from("<3Q", self.data(self.cfg), 296), (0, 1, 0))
+        self.assertEqual(self.vm.get_balance(self.market) or 0, 0)
 
     def test_closed_market_exhausted_before_goal_preserves_claims(self):
         self.bind(3)

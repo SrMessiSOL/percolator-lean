@@ -141,3 +141,36 @@ refer to a natural-number model of settlement. They do not prove refinement
 of the executable handlers or SPL transfers. The dispatch proofs concern
 source-level account counts and guarded reads. Compiler certification and
 the optional optimized-IR read-bounds check are separate obligations.
+
+### Checking optimized reads
+
+After building `build/futarchy.so`, run the release check from the repository root.
+
+```sh
+bash scripts/check_futarchy_read_bounds.sh build
+```
+
+The command rebuilds the program with the pinned strict compiler, compares
+every ELF byte, searches up to 32 slots and requires the original
+`checkDataLenBounds` to accept the certificate. `timedMinimumSlots` establishes
+the two-slot minimum for successful source instructions, with opcode 0 as
+the witness. The search limit is not an assumption that every call supplies
+32 accounts. Failed or malformed calls are not covered by that theorem.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Exact ELF with an accepted bounds certificate and a compatible minimum |
+| 1 | Artifact mismatch or invocation error |
+| 2 | No accepted certificate. Keep release blocked. |
+
+Build failures also stop the command. A missing certificate is inconclusive
+about the safety of individual reads. The diagnostic walk reports the first
+obligation it cannot discharge. Counts of unmodelled instructions include
+blocks that may be unreachable. Neither can authorize a release. The
+[upstream soundness theorem](https://github.com/aeyakovenko/lean-svm/blob/8393f43f591e5caf7a0b4e68725d0d231bc7bc44/LeanSVM/Compiler/DataLenBoundsSound.lean)
+also requires a valid serialized input and a bounded CPI host.
+
+The fork's test workflow verifies that the same tool accepts the strict
+TestMatcher binary and rejects a mismatched one. It reports the actual
+futarchy result separately. A passing test workflow alone does not clear
+the release check.

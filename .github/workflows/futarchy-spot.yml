@@ -1,4 +1,4 @@
-name: Fee-funded futarchy and protocol liquidity
+name: Test fee-funded futarchy and report read-bounds status
 on:
   push:
     branches: [ci/futarchy-spot]
@@ -38,7 +38,7 @@ jobs:
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
       - name: Check the shutdown capacity proofs and the diagnostic tool
-        run: lake build --wfail Percolator.Futarchy.Proofs.FeeAuction futarchy-read-bounds
+        run: lake build --wfail Percolator.Futarchy.Proofs.FeeAuction Percolator.Futarchy.Proofs.DispatchArity futarchy-read-bounds
       - name: Compile the auction and governance program
         if: ${{ !cancelled() }}
         run: |
