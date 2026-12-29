@@ -63,7 +63,7 @@ private theorem increment (a b c : UInt64) (h : (Scalar.add a b).eval = .ok c) :
 theorem liveFunding : LiveFunding := by
   constructor
   · intro market gross yes no merged h
-    simp only [pairs, selectWord, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Except.ok.injEq,
+    simp only [pairs, selectWord, Scalar.eval_ok_bind, Scalar.eval_ok_pure,
       decide_eq_true_eq] at h
     obtain ⟨y, hy, n, hn, rfl⟩ := h
     have ey := increment _ _ _ hy

@@ -99,6 +99,12 @@ open Observe in
   let duration := w.deadline - w.start
   return (twap w.pass elapsed duration, twap w.fail elapsed duration)
 
+/-- The final extension is insufficient evidence by itself. Mark the gap
+    so settlement can return FAIL and the DAO can reclaim its LP. -/
+@[noinline] def covered (w : Window) : Bool :=
+  w.start < w.last && (w.pass.total.lo != 0 || w.pass.total.hi != 0) &&
+    (w.fail.total.lo != 0 || w.fail.total.hi != 0)
+
 open Observe in
 @[inline] def sealHandler (_ : UInt64) : Handler 1 (Fin count) 1 Window (Wide × Wide) where
   targets := fun _ => decision
@@ -107,6 +113,7 @@ open Observe in
   read := window
   compute := finish
   fields := fun _ w _ t => Decision.set [
+    .header 0 (if covered w then 0 else 1) 0,
     .passLow t.1.lo, .passHigh t.1.hi, .failLow t.2.lo, .failHigh t.2.hi, .coveredThrough w.deadline]
   event := fun w _ t => ⟨19, t.1.lo, t.1.hi, t.2.lo, w.deadline⟩
 

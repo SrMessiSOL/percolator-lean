@@ -31,6 +31,12 @@ jobs:
           path: .lake/packages/lean-svm/.lake/build
           key: spot-lean-svm-linux-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
           enableCrossOsArchive: false
+      - name: Restore this fork's Lean objects
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: timed-local-objects-v1-${{ github.sha }}
+          restore-keys: timed-local-objects-v1-
       - name: Build the locked modules
         run: lake build --wfail Percolator.FutarchyTimedModule
       - name: Build native compiler
@@ -67,6 +73,7 @@ jobs:
           git init -q "$RUNNER_TEMP/metadao"
           git -C "$RUNNER_TEMP/metadao" fetch --quiet --depth 1 https://github.com/MetaDAOproject/programs.git 9736d016c3d1ee39560d8aee6a1148769f3e2e3a
           python -B scripts/compare_live.py "$RUNNER_TEMP/metadao" --build build
+          python -B scripts/compare_timed.py "$RUNNER_TEMP/metadao" --build build
           python -B scripts/compare_lp.py "$RUNNER_TEMP/metadao" --build build
           python -B scripts/compare_spot.py "$RUNNER_TEMP/metadao" build/futarchy_spot.so
       - name: Verify promises and implementation boundaries
@@ -99,3 +106,9 @@ jobs:
             tail -n +2 scripts/AxiomAudit.lean
           } > FocusedAudit.lean
           lake env lean -DwarningAsError=true FocusedAudit.lean
+      - name: Save this fork's Lean objects
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: timed-local-objects-v1-${{ github.sha }}

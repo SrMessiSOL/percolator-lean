@@ -57,7 +57,10 @@ private theorem clamp_value (x raw cap : Wide) :
 private theorem division (x : Wide) (d : UInt64) (pos : 0 < d) :
     magnitude (divide x d) = magnitude x / d.toNat := by
   have hd : 0 < d.toNat := UInt64.lt_iff_toNat_lt.mp pos
-  have nz : d ≠ 0 := by omega
+  have nz : d ≠ 0 := by
+    intro eq
+    rw [eq] at hd
+    exact Nat.lt_irrefl 0 hd
   have rem : (x.hi % d).toNat < d.toNat := by
     rw [UInt64.toNat_mod]
     exact Nat.mod_lt _ hd
