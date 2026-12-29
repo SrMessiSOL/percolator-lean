@@ -42,7 +42,7 @@ def pda(tag, *keys, program=PROGRAM):
 
 
 class Genesis:
-    def __init__(self, build=None, *, cooldown=0, delay=0, check_addresses=False):
+    def __init__(self, build=None, *, cooldown=0, delay=0, check_addresses=False, vote_end=VOTE_END):
         build = Path(build or BUILD)
         t = self.t = lp.LP()
         t.vm, t.keys = LiteSVM(), {}
@@ -78,7 +78,7 @@ class Genesis:
         t.send(Instruction(PROGRAM, pack("<BQ", 20, gov.END - VOTE_END), [
             meta(t.dao, "sw"), meta(self.coin), meta(realm_vault), meta(realm_auth)]))
         t.assertEqual(t.data(t.dao)[:4], b"GVRL")
-        args = pack("<B4Q", 23, START, DEPOSIT_END - START, VOTE_END - START, DEADLINE - VOTE_END)
+        args = pack("<B4Q", 23, START, DEPOSIT_END - START, vote_end - START, DEADLINE - VOTE_END)
         self.begin = Instruction(PROGRAM, args, [meta(self.book, "sw"), meta(t.dao, "s"), *(
             meta(k) for k in (self.coin, self.vault, self.authority, self.quote, self.ctx.insurance,
                               self.ctx.buffer, self.ctx.ins, t.pool, self.lp_vault, t.lp, self.distributor,
@@ -92,7 +92,7 @@ class Genesis:
         t.send(self.begin)
         t.assertEqual(t.data(self.book)[:4], b"GGEN")
         t.assertEqual(unpack_from("<8Q", t.data(self.book), 8),
-                      (SUPPLY, SUPPLY, 0, 0, START, DEPOSIT_END, VOTE_END, TRIGGER_END))
+                      (SUPPLY, SUPPLY, 0, 0, START, DEPOSIT_END, vote_end, vote_end + DEPOSIT_END - START))
         self.voters = t.alice, t.bob
         self.ballots, self.authors, self.recipients, self.wallets = {}, {}, {}, {}
         for voter in self.voters:
@@ -154,8 +154,9 @@ class Genesis:
 
     def seal(self, plan=None):
         t = self.t
-        if t.vm.get_clock().slot < VOTE_END:
-            t.vm.warp_to_slot(VOTE_END)
+        end = word(t, self.book, 56)
+        if t.vm.get_clock().slot < end:
+            t.vm.warp_to_slot(end)
         t.send(self.seal_ix(plan))
         t.assertEqual(t.data(self.book)[5], 1)
         t.assertEqual(t.data(self.book)[88:120], bytes(plan or self.plan))
@@ -311,7 +312,38 @@ class Cycle(unittest.TestCase):
         self.assertEqual([t.balance(g.wallets[k]) for k in g.voters], [4_000_000, 4_000_000])
         self.assertEqual([t.balance(ix.accounts[7].pubkey) for ix in (a, b)], [0, 0])
 
-
+    def test_one_ballot_two_pools_and_queued_exit(self):
+        g = Genesis(delay=2)
+        t, (alice, bob) = g.t, g.voters
+        first = g.deposit(alice, 0, 100_000)
+        second = g.deposit(alice, 1, 75_000)
+        g.deposit(alice, 1, 25_000)
+        g.append(g.lp_vault, LP_COIN)
+        g.append(alice, SUPPLY - LP_COIN)
+        g.vote(alice)
+        self.assertEqual(word(t, g.plan, 16), 200_000)
+        t.reject(bank.exit_ix(g.ctx, first, op=36))
+        t.reject(bank.deposit_ix(t, g.ctx, alice, 1, 1_000, g.book, g.ballot(alice)))
+        g.retract(alice)
+        self.assertEqual(word(t, g.book, 32), 0)
+        t.reject(timed.replace(bank.exit_ix(g.ctx, first, op=36), 2, meta(bob, "s")))
+        bank.exit(t, g.ctx, first, op=36)
+        bank.exit(t, g.ctx, first, op=39)
+        t.reject(bank.exit_ix(g.ctx, first))
+        bank.exit(t, g.ctx, first, op=36)
+        t.reject(bank.exit_ix(g.ctx, first))
+        t.vm.warp_to_slot(START + 2)
+        self.assertEqual(bank.exit(t, g.ctx, first), 99_000)
+        self.assertEqual(word(t, second.ballot, 8), 100_000)
+        self.assertEqual(word(t, g.book, 24), 100_000)
+        g.vote(alice)
+        self.assertEqual(word(t, g.book, 32), 100_000)
+        g.seal()
+        bank.exit(t, g.ctx, second, op=36)
+        t.vm.warp_to_slot(VOTE_END + 2)
+        self.assertEqual(bank.exit(t, g.ctx, second), 99_000)
+        self.assertEqual(word(t, g.book, 24), 100_000)
+        self.assertEqual(word(t, second.ballot, 8), 0)
 
     def test_retraction_after_vote_end(self):
         g = Genesis()
@@ -360,6 +392,55 @@ class Cycle(unittest.TestCase):
                     self.assertEqual(t.data(g.book)[24:40], frozen)
                 self.assertEqual(t.balance(g.ctx.vault), 2_000)
                 t.reject(g.seal_ix())
+
+    def test_double_majority_by_one_atom_and_last_confirmation_slot(self):
+        g = Genesis()
+        t, (alice, bob) = g.t, g.voters
+        first = g.deposit(alice, 0, 50_001)
+        second = g.deposit(bob, 1, 50_000)
+        idle = g.deposit(t.key(), 0, 99_999)
+        other = g.new_plan(bob)
+        winner = g.append(g.lp_vault, SUPPLY)
+        loser = g.append(g.lp_vault, SUPPLY, other)
+        g.vote(alice)
+        g.vote(bob, other)
+        frozen = pack("<QQ", 200_000, 100_001)
+        self.assertEqual(t.data(g.book)[24:40], frozen)
+        last = TRIGGER_END - 1
+        t.vm.warp_to_slot(last)
+        t.reject(g.seal_ix(other))
+        t.reject(bank.exit_ix(g.ctx, idle))
+        g.seal()
+        deadline = last + (DEADLINE - VOTE_END)
+        self.assertEqual(word(t, g.book, 80), deadline)
+        for p, weight in ((idle, 0), (first, 50_001), (second, 50_000)):
+            bank.exit(t, g.ctx, p)
+            self.assertEqual(word(t, p.ballot, 8), 0)
+            self.assertEqual(word(t, p.ballot, 16), weight)
+            self.assertEqual(t.data(g.book)[24:40], frozen)
+        self.assertEqual((word(t, g.plan, 16), word(t, other, 16)), (50_001, 50_000))
+        t.vm.warp_to_slot(deadline - 1)
+        t.reject(g.claim_ix(loser))
+        g.claim(winner)
+        self.assertEqual(t.balance(g.lp_vault), SUPPLY)
+
+    def test_buffer_loss_before_vote_preserves_nominal_weight(self):
+        # The signed oracle updates and liquidation take 62 slots.
+        g = Genesis(vote_end=START + 70)
+        t, (alice, bob) = g.t, g.voters
+        g.deposit(alice, 0, 99_999)
+        buffer = g.deposit(bob, 1, 100_000)
+        g.append(g.lp_vault, SUPPLY)
+        bank.liquidate_short(t, g.ctx, 50_000)
+        self.assertLess(t.vm.get_clock().slot, word(t, g.book, 56))
+        self.assertEqual(word(t, g.ctx.market, 392), 50_000)
+        # Only Bob votes. His nominal deposit still clears quorum.
+        g.vote(bob)
+        self.assertEqual(word(t, g.plan, 16), 100_000)
+        g.seal()
+        self.assertEqual(bank.exit(t, g.ctx, buffer), 49_500)
+        self.assertEqual(t.data(g.book)[24:40], pack("<QQ", 199_999, 100_000))
+        self.assertEqual(word(t, buffer.ballot, 16), 100_000)
 
     def test_buffer_receipt_after_real_core_liquidation(self):
         for loss in (50_000, 100_000):
