@@ -69,16 +69,23 @@ structure Election where
       .cons payer true true <| .cons sys false false <|
       .cons (if isBuffer then buffer else insurance) false false .nil)
 
+-- Keep the signer and writable checks in a small call before the five
+-- consecutive CPIs. This limits the live cursor state at branch joins.
+@[noinline] def permissions (funding config first second : AccountView) : SolanaM Unit := do
+  AccountView.requireSigner funding
+  AccountView.requireWritable funding
+  AccountView.requireWritable config
+  AccountView.requireWritable first
+  AccountView.requireWritable second
+  SolanaM.require ((← AccountView.dataLen config) == 0) refused
+
 /-- Op 40. Supply the missing rent for the 208-byte PDA via a preceding
     System transfer. Allocate, assign, initialize and add both targets in a
     single instruction. A failed target registration rolls back every call. -/
 @[inline] def activate (sig : PdaSigner (Fin count)) (_ : UInt64) :
     Handler 0 (Fin count) 1 Election Unit where
   targets := nofun
-  specs := [(book, Book.account {}), (plan, Plan.account {}), (row, Entry.account {}),
-    (distributor, {writable := true, exactSize := some 0}),
-    (payer, {signer := true, writable := true}), (insuranceTarget, {writable := true}),
-    (bufferTarget, {writable := true})]
+  specs := [(book, Book.account {}), (plan, Plan.account {}), (row, Entry.account {})]
   distinct := [(payer, distributor), (insuranceTarget, bufferTarget), (insurance, buffer)]
   errAlias := Err.invalidArgument
   read := do
@@ -105,6 +112,7 @@ structure Election where
   compute := fun _ _ => pure ()
   fields := nofun
   after := fun v slot u p => do
+    permissions (p.slot payer) (p.slot distributor) (p.slot insuranceTarget) (p.slot bufferTarget)
     allocate.toAfterSigned sig () slot u p
     assign.toAfterSigned sig v slot u p
     initCpi.toAfterSigned sig v slot u p
