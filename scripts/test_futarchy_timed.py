@@ -92,7 +92,7 @@ class Clocked(live.History):
         t.send(self.issue)
         t.assertEqual(t.vm.get_account(t.decision).owner, PROGRAM)
         t.assertEqual(t.data(t.decision),
-                      gov.market(0, 0, number=0, key=t.proposal_key, realm=t.dao, through=0)[:128] + bytes(t.pool))
+                      gov.market(0, 0, number=0, key=t.proposal_key, realm=t.dao, through=0)[:128] + bytes(t.pool) + bytes(8))
         t.claims_by_asset = [t.claims(m) for m in t.mints]
         t.records = [c[0] for c in t.claims_by_asset]
         t.claim_mints = [m for c in t.claims_by_asset for m in c[3:]]
@@ -147,7 +147,7 @@ class Clocked(live.History):
         gap = self.last <= self.start or not (self.total[live.PASS] and self.total[live.FAIL])
         t.assertEqual(t.data(t.decision),
                       gov.market(*values, number=0, gap=gap, key=t.proposal_key, realm=t.dao,
-                                 through=gov.END)[:128] + bytes(t.pool))
+                                 through=gov.END)[:128] + bytes(t.pool) + bytes(8))
         self.outcome = live.PASS if not gap and values[0] > values[1] > 0 else live.FAIL
         return values
 

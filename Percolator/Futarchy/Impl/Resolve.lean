@@ -32,6 +32,7 @@ svm_struct Decision marker "FDEC" where
   | passHigh : u64 @ 112
   | failHigh : u64 @ 120
   | pool : pubkey @ 128
+  | lockedCoin : u64 @ 160
 
 /-- The oracle rounds each TWAP before settlement. Compare its full 128 bits, high word first.
     There is no premium, multiplication or division in the decision. -/
