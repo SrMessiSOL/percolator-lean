@@ -3,16 +3,15 @@
 
 python3 -B scripts/test_futarchy_timed.py --build build -v
 
-The bank provides one pending GVRP. The compiled program creates its FDEC,
+The program opens the realm, snapshots supply in GVRP, creates its FDEC,
 reads reserves and the clock, and publishes the two TWAPs. Python computes
-expected observations independently and never writes them to the bank.
+expected observations independently. All accounts come from signed transactions.
 """
 import argparse
 import unittest
 from pathlib import Path
 from struct import pack, unpack_from
 
-from solders.account import Account
 from solders.instruction import Instruction
 from solders.litesvm import LiteSVM
 from solders.pubkey import Pubkey
@@ -53,14 +52,23 @@ class Clocked(live.History):
         t = self.t = lp.LP()
         t.vm, t.keys = LiteSVM(), {}
         t.vm.add_program_from_file(PROGRAM, BUILD / "futarchy_timed.so")
-        t.payer, t.dao, t.alice, t.bob = (t.key() for _ in range(4))
+        t.payer, t.alice, t.bob = (t.key() for _ in range(3))
         for key, amount in ((t.payer, 1_000_000_000), (t.bob, 50_000_000)):
             t.assertIsInstance(t.vm.airdrop(key, amount), TransactionMetadata)
         t.vm.warp_to_slot(OPEN)
+        t.dao = t.create(88, PROGRAM)
         t.start((2_000_003, 2_000_003))
-        t.proposal_key = t.key()
-        proposal = gov.proposal(realm=t.dao)
-        t.vm.set_account(t.proposal_key, Account(5_000_000, proposal, PROGRAM, False, gov.U64_MAX))
+        auth = Pubkey.find_program_address([b"govv", bytes(t.dao)], PROGRAM)[0]
+        vault = t.wallet(t.mints[0], auth)
+        t.send(Instruction(PROGRAM, pack("<BQ", 20, gov.END - OPEN), [
+            meta(t.dao, "sw"), meta(t.mints[0]), meta(vault), meta(auth)]))
+        t.proposal_key = t.create(144, PROGRAM)
+        self.propose = Instruction(PROGRAM, pack("<BBBQ", 21, 1, 1, 42) + bytes(gov.OTHER) * 2,
+                                   [meta(t.dao, "w"), meta(t.proposal_key, "sw"), meta(t.mints[0])])
+        t.send(self.propose)
+        t.assertEqual(unpack_from("<Q", t.data(t.dao), 48), (1,))
+        t.assertEqual(t.data(t.proposal_key),
+                      gov.proposal(realm=t.dao, number=0, end=gov.END)[:128] + pack("<QQ", 2_000_003, 0))
         t.decision = Pubkey.find_program_address([b"FDEC", bytes(t.proposal_key)], PROGRAM)[0]
         self.config = Instruction(PROGRAM, pack("<B6Q", 16, INTERVAL, DELAY,
                                                 *limbs(initial), *limbs(cap)),
@@ -81,7 +89,7 @@ class Clocked(live.History):
         t.send(self.issue)
         t.assertEqual(t.vm.get_account(t.decision).owner, PROGRAM)
         t.assertEqual(t.data(t.decision),
-                      gov.market(0, 0, key=t.proposal_key, realm=t.dao, through=0)[:128] + bytes(t.pool))
+                      gov.market(0, 0, number=0, key=t.proposal_key, realm=t.dao, through=0)[:128] + bytes(t.pool))
         t.claims_by_asset = [t.claims(m) for m in t.mints]
         t.records = [c[0] for c in t.claims_by_asset]
         t.claim_mints = [m for c in t.claims_by_asset for m in c[3:]]
@@ -133,9 +141,11 @@ class Clocked(live.History):
         t.send(self.seal_ix)
         values = [(self.total[k] + self.observed[k] * (gov.END - max(self.start, self.last))) % (1 << 128)
                   // (gov.END - self.start) for k in (live.PASS, live.FAIL)]
+        gap = self.last <= self.start or not (self.total[live.PASS] and self.total[live.FAIL])
         t.assertEqual(t.data(t.decision),
-                      gov.market(*values, key=t.proposal_key, realm=t.dao, through=gov.END)[:128] + bytes(t.pool))
-        self.outcome = live.PASS if values[0] > values[1] > 0 else live.FAIL
+                      gov.market(*values, number=0, gap=gap, key=t.proposal_key, realm=t.dao,
+                                 through=gov.END)[:128] + bytes(t.pool))
+        self.outcome = live.PASS if not gap and values[0] > values[1] > 0 else live.FAIL
         return values
 
 
@@ -171,6 +181,17 @@ class Timed(unittest.TestCase):
             self.assertEqual(t.data(t.proposal_key)[4], int(side == live.PASS))
             self.assertEqual(t.data(t.proposal_key)[7], int(side == live.FAIL))
 
+    def test_only_pre_delay_price_cannot_pass_even_when_higher(self):
+        h = Clocked()
+        h.launch()
+        h.trade(live.PASS, live.BUY, 250_000)
+        h.tick(OPEN + INTERVAL)
+        yes, no = h.seal()
+        self.assertGreater(yes, no)
+        self.assertEqual(h.t.data(h.t.decision)[5], 1)
+        self.assertEqual(h.outcome, live.FAIL)
+        h.finish()
+
     def test_missing_trades_extend_initial_price_to_tie(self):
         h = Clocked()
         h.launch()
@@ -198,9 +219,11 @@ class Timed(unittest.TestCase):
     def test_configuration_authority_pda_and_replays(self):
         h = Clocked()
         t = h.t
+        t.reject(h.propose)
         t.reject(replace(h.config, 1, meta(t.bob, "s")))
         t.reject(replace(h.config, 1, meta(t.dao)))
         t.reject(Instruction(PROGRAM, b"\x10" + bytes(8) + h.config.data[9:], h.config.accounts))
+        t.reject(Instruction(PROGRAM, h.config.data[:33] + bytes(16), h.config.accounts))
         h.launch(check_issue=True)
         t.reject(h.config)
         t.reject(h.issue)

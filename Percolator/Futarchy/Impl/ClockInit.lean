@@ -20,6 +20,8 @@ structure Settings where
   initial : Wide
   cap : Wide
 
+@[noinline] def nonzero (x : Wide) : Bool := x.lo != 0 || x.hi != 0
+
 open Configure in
 @[inline] def configureHandler (_ : UInt64) : Handler 1 (Fin count) 49 Settings Unit where
   targets := fun _ => pool
@@ -32,7 +34,9 @@ open Configure in
     check ((← Pool.q.interval pool) == 0) refused
     let step ← arg 1
     check (step > 0) Err.invalidArgument
-    return ⟨step, ← arg 9, ⟨← arg 17, ← arg 25⟩, ⟨← arg 33, ← arg 41⟩⟩
+    let cap : Wide := ⟨← arg 33, ← arg 41⟩
+    check (nonzero cap) Err.invalidArgument
+    return ⟨step, ← arg 9, ⟨← arg 17, ← arg 25⟩, cap⟩
   compute := fun _ _ => pure ()
   fields := fun _ v _ _ => Pool.set [.interval v.interval, .delaySlots v.delay,
     .initialLo v.initial.lo, .initialHi v.initial.hi, .capLo v.cap.lo, .capHi v.cap.hi]
@@ -101,7 +105,7 @@ open LP.Launch in
     let pair ← (LP.launchHandler now).compute v.opening slot
     let length := v.opening.deadline - slot
     Scalar.require (v.delay < length) refused
-    Scalar.require (v.interval <= length) refused
+    Scalar.require (v.interval < length) refused
     return pair
   fields := fun _ v slot pair => Pool.set [
     .startSlot (slot + v.delay), .lastSlot slot,
