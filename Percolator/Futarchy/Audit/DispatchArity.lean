@@ -43,4 +43,14 @@ def TimedDispatchArity : Prop := ∀ (dep : Deployment) (c c' : Chain)
     0 < ix.size ∧ timedAccounts op = some ms.length ∧
     ∃ handler, (op, handler) ∈ Timed.rows ∧ RanCalling handler c ms sg ix dep.progId c' calls
 
+/-- The read-bounds gate may assume at most two account slots for a
+    supported instruction. This covers successful source steps, not calls
+    rejected at the ABI boundary or aliasing assumptions of the IR checker. -/
+def TimedMinimumSlots : Prop :=
+  timedAccounts 0 = some 2 ∧
+  ∀ (dep : Deployment) (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (calls : List CpiCall),
+    dep.entrypoint = Timed.dispatch → EntryStep dep c (.ours ms sg ix calls) c' →
+    2 ≤ ms.length
+
 end Percolator.Futarchy.Audit
