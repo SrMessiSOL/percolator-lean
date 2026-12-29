@@ -23,8 +23,8 @@ theorem genesisAppendBinding : GenesisAppendBinding := by
   obtain ⟨_, phase, book, author, lp, rfl⟩ := h
   refine ⟨phase, of_decide_eq_true book, of_decide_eq_true author, rfl, rfl, ?_, rfl, rfl, rfl, rfl⟩
   have eq := congrArg (fun b => b = true) lp
-  simp only [beq_iff_eq, decide_eq_true_eq] at eq
-  exact Iff.of_eq eq
+  simp only [beq_iff_eq] at eq
+  exact ⟨fun h => of_decide_eq_true (Eq.mp eq h), fun h => Eq.mpr eq (decide_eq_true h)⟩
 
 theorem genesisAppend : GenesisAppend := by
   intro slot v total h

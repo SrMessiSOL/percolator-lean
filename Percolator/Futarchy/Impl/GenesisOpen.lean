@@ -104,10 +104,6 @@ namespace Begin
     .vault a.vault, .quote a.quote, .insurance a.insurance, .buffer a.buffer,
     .insProgram a.insProgram, .pool a.pool, .lpVault a.lpVault, .lpAuthority a.lpAuthority,
     .distributor a.distributor, .mintAuthority a.mintAuthority, .incProgram a.incProgram]
-  after := fun _ _ _ p => do
-    let _ ← mintPda.run p
-    let _ ← (Spot.authorityOf pool lpAuthority).run p
-    pure ()
   event := fun a _ c => ⟨23, a.supply, a.start, c.depositEnd, c.voteEnd⟩
 end Begin
 

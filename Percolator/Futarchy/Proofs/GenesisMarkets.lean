@@ -25,10 +25,11 @@ theorem genesisInstalled : GenesisInstalled := by
     Book.q.lpAuthority, Entry.q.plan, Entry.q.recipient, Entry.q.lp, Entry.q.claimed,
     Plan.q.lpCoin, Plan.q.quoteTarget, Plan.q.feeBps] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
-  obtain ⟨_, _, electedOk, dao, m, q, lp, auth, plan, addr, ⟨kind, paid⟩, x, y, fee, rfl⟩ := h
+  obtain ⟨_, _, electedOk, dao, m, q, lp, auth, plan, addr, ok, x, y, fee, rfl⟩ := h
+  have ⟨kind, paid⟩ := Bool.and_eq_true_iff.mp ok
   exact ⟨electedOk, of_decide_eq_true dao, of_decide_eq_true m, of_decide_eq_true q,
     of_decide_eq_true lp, of_decide_eq_true auth, of_decide_eq_true plan, of_decide_eq_true addr,
-    kind, paid, x, y, fee⟩
+    eq_of_beq kind, eq_of_beq paid, x, y, fee⟩
 
 theorem genesisLaunchInputs : GenesisLaunchInputs := by
   intro slot a v
@@ -37,13 +38,14 @@ theorem genesisLaunchInputs : GenesisLaunchInputs := by
   svm_query_ok [gatedHandler, Pool.q.baseMint, Book.q.mint, Pool.q.dao, Book.q.dao,
     Plan.q.stakeBps, Decision.q.lockedCoin] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
-  obtain ⟨electedOk, _, m, b, dao, pos, _, prior, rfl⟩ := h
+  obtain ⟨electedOk, _, _, m, b, dao, pos, _, prior, rfl⟩ := h
   exact ⟨prior, electedOk, of_decide_eq_true m, of_decide_eq_true b, of_decide_eq_true dao,
     rfl, rfl, rfl, pos⟩
 
 theorem genesisAdmission : GenesisAdmission := by
   intro slot v pair
-  simp only [gatedHandler, Scalar.eval_ok_bind, exists_unit, genesisStake, and_assoc]
+  simp only [gatedHandler, Scalar.eval_ok_bind, exists_unit]
+  rw [genesisStake v.locked v.supply v.threshold, and_assoc, and_assoc]
 
 theorem genesisMarketBounds : GenesisMarketBounds := by
   intro sig slot

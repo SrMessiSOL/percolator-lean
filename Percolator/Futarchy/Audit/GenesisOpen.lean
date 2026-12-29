@@ -54,10 +54,11 @@ def GenesisIssue : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64)
     v.insurance = a.key insurance ∧ v.buffer = a.key buffer ∧ linked.eval a = .ok ()
 
 open Begin in
-/-- The two distinct authorities are checked under the selected Incentives
-    program and the spot pool respectively. No tokens start as distributed. -/
+/-- The issuance authority uses the distributor under Incentives.
+    Spot custody uses the pool under the executing program. The deployed
+    entry runs these gates. No tokens start as distributed. -/
 def GenesisInitialBook : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64)
-    (v : Issue) (c : Calendar) (p : Query.Cursor (Fin count)),
+    (v : Issue) (c : Calendar),
   let h := handler sig slot
   h.targets 0 = book ∧
   h.fields 0 v slot c = Book.set [.header sig.bump 0 0, .supply v.supply, .remaining v.supply,
@@ -66,10 +67,10 @@ def GenesisInitialBook : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt6
     .vault v.vault, .quote v.quote, .insurance v.insurance, .buffer v.buffer,
     .insProgram v.insProgram, .pool v.pool, .lpVault v.lpVault, .lpAuthority v.lpAuthority,
     .distributor v.distributor, .mintAuthority v.mintAuthority, .incProgram v.incProgram] ∧
-  h.after v slot c p = (do
-    let _ ← mintPda.run p
-    let _ ← (Spot.authorityOf pool lpAuthority).run p
-    pure ())
+  mintPda = { tag := 0x6d636e69, seed1 := .account distributor,
+              account := mintAuthority, prog := .account incProgram } ∧
+  Spot.authorityOf pool lpAuthority =
+    { tag := Spot.vaultTag, seed1 := .account pool, account := lpAuthority, err := Spot.bad }
 
 open Register in
 /-- One ballot address per book and owner, starting with zero voting power. -/

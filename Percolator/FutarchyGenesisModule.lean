@@ -22,10 +22,15 @@ def activate (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.exactly Launch.count
     (fun i => Handler.entry gatedHandler getClockSlot Err.invalidArgument (input := i)) Err.invalidArgument input)
 
+-- Resolve the two additional addresses at the entry boundary. Neither
+-- their seeds nor their program IDs come from instruction payloads.
 def beginGenesis (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.exactly Begin.count
     (fun i => Handler.entryPda (authorityOf Begin.book Begin.authority)
-      Begin.handler Err.invalidArgument (input := i)) Err.invalidArgument input)
+      (fun sig slot => { Begin.handler sig slot with after := fun _ _ _ p => do
+        let _ ← Begin.mintPda.run p
+        let _ ← (Spot.authorityOf Begin.pool Begin.lpAuthority).run p
+        pure () }) Err.invalidArgument (input := i)) Err.invalidArgument input)
 
 def submitPlan (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.exactly Propose.count

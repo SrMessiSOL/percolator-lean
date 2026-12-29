@@ -7,35 +7,22 @@ namespace Percolator.Futarchy.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith
 open Percolator.Futarchy.Audit Percolator.Futarchy.Genesis Percolator.Futarchy.Genesis.Funding
 
-private theorem legSelection {n l : Nat} (book ballot pool receipt : Fin n)
-    (a : Inputs (Fin n)) (b matchKey : Bool)
-    (h : (branch b (readLeg (l := l) book ballot pool receipt true)
-      (readLeg book ballot pool receipt false)).eval a = .ok matchKey) :
-    let s := Book.readBytes (a.acct book).data
-    let x := Ballot.readBytes (a.acct ballot).data
-    (if b then s.buffer else s.insurance) = a.key pool ∧
-    (matchKey → (if b then x.bufferReceipt else x.insuranceReceipt) = a.key receipt) := by
-  have route : (readLeg (l := l) book ballot pool receipt b).eval a = .ok matchKey := by
-    cases b <;> exact h
-  cases b <;> simp only [readLeg, Bool.false_eq_true, ↓reduceIte] at route <;>
-    svm_query_ok [Book.q.buffer, Book.q.insurance, Ballot.q.bufferReceipt, Ballot.q.insuranceReceipt] at route
-  all_goals
-    dsimp (config := { instances := true }) only [Query.Key.get] at route
-    obtain ⟨key, rfl⟩ := route
-    exact ⟨of_decide_eq_true key, of_decide_eq_true⟩
-
 theorem genesisPosition : GenesisPosition := by
   intro n l book ballot owner pool receipt program a v
   dsimp only
   intro h
-  svm_query_ok [position, Ballot.q.book, Ballot.q.owner, Book.q.insProgram, Book.q.phase,
+  svm_query_ok [position, Ballot.q.book, Ballot.q.owner, Book.q.insProgram, Book.q.buffer,
+    Book.q.insurance, Ballot.q.bufferReceipt, Ballot.q.insuranceReceipt, Book.q.phase,
     Book.q.voteEnd, Book.q.triggerEnd, Book.q.principal, Ballot.q.principal, Ballot.q.weight,
     Ballot.q.buffer, Ballot.q.insurance] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
-  obtain ⟨b, o, p, _, k, leg, rfl⟩ := h
-  obtain ⟨bound, linked⟩ := legSelection book ballot pool receipt a _ k leg
-  exact ⟨of_decide_eq_true b, of_decide_eq_true o, of_decide_eq_true p,
-    bound, linked, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨b, o, p, _, key, rfl⟩ := h
+  refine ⟨of_decide_eq_true b, of_decide_eq_true o, of_decide_eq_true p,
+    ?_, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · simp only [chooseBound] at key
+    split at key <;> simp only [*, ↓reduceIte] <;> exact of_decide_eq_true key
+  · simp only [chooseBound]
+    split <;> exact of_decide_eq_true
 
 private theorem keyBranch (b : Bool) (x y : Pubkey) :
     chooseKey b x y = if b then x else y := by
@@ -64,7 +51,8 @@ private theorem eligibility (v : Position) (slot : UInt64)
   · intro lt
     simpa only [mayExit, lt, ↓reduceIte, beq_iff_eq] using exit
   · intro le
-    have late : ¬slot < v.voteEnd := by omega
+    have late : ¬slot < v.voteEnd := fun lt =>
+      Nat.not_le_of_lt (UInt64.lt_iff_toNat_lt.mp lt) (UInt64.le_iff_toNat_le.mp le)
     simpa only [mayExit, late, ↓reduceIte, Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq] using exit
 
 theorem genesisQueue : GenesisQueue := by
@@ -90,7 +78,8 @@ theorem genesisDebit : GenesisDebit := by
     simp only [chooseAmount, decide_eq_true_eq, early, ↓reduceIte] at total xle
     exact total ▸ Nat.sub_add_cancel xle
   · intro le
-    have late : ¬slot < v.pos.voteEnd := by omega
+    have late : ¬slot < v.pos.voteEnd := fun lt =>
+      Nat.not_le_of_lt (UInt64.lt_iff_toNat_lt.mp lt) (UInt64.le_iff_toNat_le.mp le)
     apply UInt64.toNat_inj.mp
     simpa only [chooseAmount, decide_eq_true_eq, late, ↓reduceIte, UInt64.reduceToNat,
       Nat.sub_zero] using total

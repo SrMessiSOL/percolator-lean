@@ -47,14 +47,17 @@ jobs:
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           lake env "$compiler" build Percolator.FutarchyGenesisModule Percolator.Futarchy.Genesis.dispatch -o build/futarchy_genesis.so --certify || {
-            for op in install activate beginGenesis submitPlan allocate registerBallot fund back retract elect claimCoin expire lock unlock request withdraw forfeit cancelExit; do
+            for op in activate beginGenesis fund request withdraw forfeit cancelExit; do
               echo "Checking $op"
               lake env "$compiler" build Percolator.FutarchyGenesisModule "Percolator.Futarchy.Genesis.$op" -o "$RUNNER_TEMP/$op.so" --certify || echo "::error::$op failed separately"
             done
+            echo "Diagnostic binary only"
+            lake env "$compiler" build Percolator.FutarchyGenesisModule Percolator.Futarchy.Genesis.dispatch -o build/futarchy_genesis.so
             exit 1
           }
           sha256sum build/futarchy_genesis.so
       - name: Run signed Genesis transactions with Core and Insurance
+        if: ${{ !cancelled() && hashFiles('build/futarchy_genesis.so') != '' }}
         run: |
           set -euo pipefail
           for name in percolator.so insurance_module.so incentives_module.so; do

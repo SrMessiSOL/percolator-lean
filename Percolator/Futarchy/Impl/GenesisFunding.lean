@@ -62,14 +62,7 @@ structure Position where
 
 @[noinline] def chooseAmount (b : Bool) (x y : UInt64) : UInt64 := if b then x else y
 
-@[inline] def readLeg {n l : Nat} (book ballot pool receipt : Fin n)
-    (buffer : Bool) : Query (Fin n) l Bool := do
-  if buffer then
-    check (← same (Book.q.buffer book) (.account pool)) refused
-    same (Ballot.q.bufferReceipt ballot) (.account receipt)
-  else
-    check (← same (Book.q.insurance book) (.account pool)) refused
-    same (Ballot.q.insuranceReceipt ballot) (.account receipt)
+@[inline] def chooseBound (b x y : Bool) : Bool := if b then x else y
 
 @[inline] def position {n l : Nat} (book ballot owner pool receipt program : Fin n) :
     Query (Fin n) l Position := do
@@ -79,7 +72,10 @@ structure Position where
   let kind ← byte pool 5
   check (kind <= 1) refused
   let b := kind == 1
-  let bound ← branch b (readLeg book ballot pool receipt true) (readLeg book ballot pool receipt false)
+  check (chooseBound b (← same (Book.q.buffer book) (.account pool))
+    (← same (Book.q.insurance book) (.account pool))) refused
+  let bound := chooseBound b (← same (Ballot.q.bufferReceipt ballot) (.account receipt))
+    (← same (Ballot.q.insuranceReceipt ballot) (.account receipt))
   return ⟨← Book.q.phase book, ← Book.q.voteEnd book, ← Book.q.triggerEnd book, ← Book.q.principal book,
     ← Ballot.q.principal ballot, ← Ballot.q.weight ballot, b,
     chooseAmount b (← Ballot.q.buffer ballot) (← Ballot.q.insurance ballot), ← word receipt 8, bound⟩

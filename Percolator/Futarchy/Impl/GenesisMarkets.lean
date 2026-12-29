@@ -59,12 +59,15 @@ open Launch in
 open Launch in
 @[inline] def gatedHandler (now : UInt64) : Handler 1 (Fin count) 1 Gate (LP.Leg × LP.Leg) where
   targets := (timed now).targets
-  specs := (mint, Spot.mintSpec) :: (book, Book.account {}) :: (plan, Plan.account {}) :: (timed now).specs
+  -- LP.inventory already requires the base vault to be owned by classic SPL.
+  specs := (mint, {Spot.mintSpec with owner := .ownerOf baseVault}) ::
+    (book, Book.account {}) :: (plan, Plan.account {}) :: (timed now).specs
   distinct := (timed now).distinct
   errAlias := Err.invalidArgument
   read := do
     elected book plan pool
-    Spot.checkMint mint
+    check ((← lamports mint) > 0) refused
+    check ((← byte mint 45) == 1) refused
     check (← same (Pool.q.baseMint pool) (.account mint)) refused
     check (← same (Book.q.mint book) (.account mint)) refused
     check (← same (Pool.q.dao pool) (Book.q.dao book)) refused

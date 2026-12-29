@@ -50,7 +50,7 @@ theorem genesisIssue : GenesisIssue := by
     of_decide_eq_true lpAsset, of_decide_eq_true lpOwner, of_decide_eq_true auth,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, pools⟩
 
-theorem genesisInitialBook : GenesisInitialBook := fun _ _ _ _ _ => ⟨rfl, rfl, rfl⟩
+theorem genesisInitialBook : GenesisInitialBook := fun _ _ _ _ => ⟨rfl, rfl, rfl, rfl⟩
 
 theorem genesisBallot : GenesisBallot := ⟨rfl, fun _ _ _ => rfl⟩
 
