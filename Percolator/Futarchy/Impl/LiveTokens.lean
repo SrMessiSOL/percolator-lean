@@ -1,4 +1,5 @@
 import LeanSVM.Verify.DslBoundCpiExt
+import Percolator.Futarchy.Impl.CoupledMath
 import Percolator.Futarchy.Impl.ClaimVault
 import Percolator.Futarchy.Impl.SpotPool
 
@@ -71,10 +72,9 @@ abbrev distinct : List (Fin count × Fin count) :=
 /-- Matching conditional inputs are merged after receiving payment.
     Spot payments never change either pair of SPL claim balances. -/
 @[inline] def pairs (market : UInt8) (gross yes no : UInt64) : Scalar UInt64 := do
-  let y ← Scalar.add yes (if market == 1 then gross else 0)
-  let n ← Scalar.add no (if market == 2 then gross else 0)
-  let m ← Scalar.min y n
-  return if market == 0 then 0 else m
+  let y ← Scalar.add yes (selectWord (market == 1) gross 0)
+  let n ← Scalar.add no (selectWord (market == 2) gross 0)
+  return selectWord (market == 0) 0 (selectWord (y <= n) y n)
 
 @[inline] def read (sig : PdaSigner (Fin count)) : Query (Fin count) 19 Payment := do
   check ((← ixLen) == 19) Err.invalidInstructionData
@@ -93,7 +93,7 @@ abbrev distinct : List (Fin count × Fin count) :=
   claims outRecord outEscrow outPassMint outFailMint
   let gross ← arg 3
   let m ← (pairs market gross (← word inPass 64) (← word inFail 64)).query
-  let present ← Query.branch (market == 1) (word outPass 64) (word outFail 64)
+  let present := selectWord (market == 1) (← word outPass 64) (← word outFail 64)
   return ⟨market, buy, gross, ← arg 11, ← Decision.q.endSlot decision, m, present,
     ← byte inMint 44, ← byte outMint 44, sig.bump⟩
 

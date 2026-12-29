@@ -45,11 +45,11 @@ private theorem clamp_value (x raw cap : Wide) :
   simp only [clamp, select_eq, less_iff]
   have hr := wide_bound raw
   by_cases h : magnitude x < magnitude raw
-  · rw [if_pos h, if_pos h, minus_value _ _ (Nat.le_of_lt h)]
+  · rw [ite_eq_left h, ite_eq_left h, minus_value _ _ (Nat.le_of_lt h)]
     split
     · rw [plus_value, Nat.mod_eq_of_lt (by omega)]; omega
     · omega
-  · rw [if_neg h, if_neg h, minus_value _ _ (Nat.le_of_not_gt h)]
+  · rw [ite_eq_right h, ite_eq_right h, minus_value _ _ (Nat.le_of_not_gt h)]
     split
     · rw [minus_value _ _ (by omega)]; omega
     · omega
@@ -57,11 +57,12 @@ private theorem clamp_value (x raw cap : Wide) :
 private theorem division (x : Wide) (d : UInt64) (pos : 0 < d) :
     magnitude (divide x d) = magnitude x / d.toNat := by
   have hd : 0 < d.toNat := UInt64.lt_iff_toNat_lt.mp pos
+  have nz : d ≠ 0 := by omega
   have rem : (x.hi % d).toNat < d.toNat := by
     rw [UInt64.toNat_mod]
     exact Nat.mod_lt _ hd
-  simp only [magnitude, divide, choose, beq_iff_eq, ne_of_gt pos, ↓reduceIte, lowQuotient,
-    divU128Quot_toNat _ _ _ rem, UInt64.toNat_div, UInt64.toNat_mod]
+  simp only [magnitude, divide, choose, beq_iff_eq, ite_eq_right nz, lowQuotient,
+    divU128Quot_toNat (x.hi % d) x.lo d rem, UInt64.toNat_div, UInt64.toNat_mod]
   rw [Nat.add_comm, ← Nat.add_mul_div_left _ _ hd]
   rw [← Nat.mul_assoc, Nat.add_right_comm, ← Nat.add_mul, Nat.mod_add_div]
 
