@@ -90,6 +90,10 @@ structure Funding where
 
 namespace Activate
 
+/-- Compare the four key words away from the vault checks to keep replay linear. -/
+@[noinline] def classicToken (key : Pubkey) : Bool :=
+  DslArith.pubkeyEq4 key splTokenProgId
+
 @[inline] def wallet : AccountSpec (Fin count) where
   owner := .account token
   minSize := 165
@@ -120,7 +124,7 @@ open Activate in
   errAlias := Err.invalidArgument
   read := do
     check ((← ixLen) == 1) Err.invalidInstructionData
-    requireKeyEqConst (.account token) splTokenProgId Err.incorrectProgramId
+    check (classicToken (← readKey token)) Err.incorrectProgramId
     check (← same (.field config poolOff) (.account pool)) Spot.bad
     check (← same (.field config Percolator.Reward.Rec.Reward.targetEscrowOff) (.account escrow)) Spot.bad
     check (← same (.field config Percolator.Reward.Rec.Reward.quoteVaultOff) (.account quoteVault)) Spot.bad
@@ -132,7 +136,9 @@ open Activate in
       ← word config Percolator.Reward.Rec.Reward.activeQuoteOff,
       ← word config Percolator.Reward.Rec.Reward.rolloverOff⟩
   compute := fun v _ => do
-    Scalar.require (v.goal > 0 && v.matched >= v.goal && v.coins > 0) Err.invalidArgument
+    Scalar.require (v.goal > 0) Err.invalidArgument
+    Scalar.require (v.matched >= v.goal) Err.invalidArgument
+    Scalar.require (v.coins > 0) Err.invalidArgument
     Scalar.require (v.coins <= v.baseBalance) Spot.bad
     let left ← Scalar.sub v.quoteBalance v.matched
     let available ← Scalar.sub left v.pending
