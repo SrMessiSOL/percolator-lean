@@ -47,6 +47,7 @@ uses Solana slots. W denotes writable and S denotes signer.
 | 19 Seal | empty | pool, decision W |
 | 20 Open realm | voting period u64 | realm WS, mint, escrow vault, escrow authority PDA |
 | 21 Create proposal | action kind u8, target kind u8, new value u64, target key and receipt program (32 bytes each) | realm W, proposal WS, mint |
+| 22 Acknowledge zero | zero u64 | same 12 accounts as a claim movement, LP authority signs |
 
 Live uses the same opcode 15 with the original LP launch and a zero
 sampling interval. Only Timed has opcodes 16–21 and the clock-aware launch.
@@ -91,6 +92,10 @@ both possible settlement outcomes.
 gross input. For a conditional trade the LP merges matched input claims,
 splits only enough collateral to cover any output shortfall and pays the
 chosen token. Spot trades transfer the underlying assets directly.
+Both venues use a fixed sequence of two self-calls between the transfers.
+Each call with quantity zero uses 22, which checks its arguments, performs
+no writes and calls no token program. The regular claim instructions
+continue to require a positive quantity.
 
 ## Observation rules and storage
 

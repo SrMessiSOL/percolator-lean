@@ -83,6 +83,16 @@ def LiveClaimCall : Prop := ∀ (split : Bool) (sig : PdaSigner (Fin count))
        .cons (pick outAuthority inAuthority) false false <| .cons tokenProgram false false .nil)
       (some (.checked sig)) p
 
+/-- A zero rebalance accepts only a literal zero. There is no writable
+    target or external call behind the acknowledgement. -/
+def LiveZero : Prop := ∀ (slot : UInt64) (a : Query.Inputs (Fin Claims.Move.count))
+    (p : Query.Cursor (Fin Claims.Move.count)),
+  let h := emptyHandler slot
+  h.read.eval a = .ok () →
+    UInt64.ofNat a.ix.size = 9 ∧ byteArrayReadU64 a.ix 1 = 0 ∧
+    h.targets = (nofun : Fin 0 → Fin Claims.Move.count) ∧
+    h.after () slot () p = pure ()
+
 /-- Transfer the full payment into the selected venue, rebalance the two
     pairs, then send the trader's full quote from that same venue. -/
 def LiveTransfers : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64)

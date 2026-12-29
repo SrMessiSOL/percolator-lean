@@ -46,8 +46,12 @@ jobs:
           set -euo pipefail
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" build Percolator.FutarchyLiveModule Percolator.Futarchy.Live.dispatch -o build/futarchy_live.so --certify
-          lake env "$compiler" build Percolator.FutarchyTimedModule Percolator.Futarchy.Timed.dispatch -o build/futarchy_timed.so --certify
+          lake env "$compiler" build Percolator.FutarchyLiveModule Percolator.Futarchy.Live.dispatch -o build/futarchy_live.so --certify &
+          live=$!
+          lake env "$compiler" build Percolator.FutarchyTimedModule Percolator.Futarchy.Timed.dispatch -o build/futarchy_timed.so --certify &
+          timed=$!
+          wait "$live"
+          wait "$timed"
           lake build --wfail Percolator.IncentivesModule
           lake env "$compiler" build Percolator.FutarchySpotModule Percolator.Futarchy.Spot.dispatch -o build/futarchy_spot.so --certify
           lake env "$compiler" build Percolator.FutarchyClaimsModule Percolator.Futarchy.Claims.dispatch -o build/futarchy_claims.so --certify
@@ -59,15 +63,19 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           pip install --only-binary=:all: solders==0.29.0
-          python -B scripts/test_futarchy_timed.py --build build -v
-          python -B scripts/test_futarchy_timed_incentives.py --build build -v
-          python -B scripts/test_futarchy_live.py --build build -v
-          python -B scripts/test_futarchy_spot.py build/futarchy_spot.so -v
-          python -B scripts/test_futarchy_claims.py build/futarchy_claims.so -v
-          python -B scripts/test_futarchy.py build/futarchy_claims.so --incentives build/incentives_module.so -v
-          python -B scripts/test_futarchy_flow.py --build build -v
-          python -B scripts/test_futarchy_lp.py --build build -v
+          set +e
+          failed=0
+          python -B scripts/test_futarchy_timed.py --build build -v || failed=1
+          python -B scripts/test_futarchy_timed_incentives.py --build build -v || failed=1
+          python -B scripts/test_futarchy_live.py --build build -v || failed=1
+          python -B scripts/test_futarchy_spot.py build/futarchy_spot.so -v || failed=1
+          python -B scripts/test_futarchy_claims.py build/futarchy_claims.so -v || failed=1
+          python -B scripts/test_futarchy.py build/futarchy_claims.so --incentives build/incentives_module.so -v || failed=1
+          python -B scripts/test_futarchy_flow.py --build build -v || failed=1
+          python -B scripts/test_futarchy_lp.py --build build -v || failed=1
+          exit "$failed"
       - name: Compare LP launch, recovery and direct spot with pinned MetaDAO Rust
+        if: ${{ !cancelled() && hashFiles('build/futarchy_live.so') != '' && hashFiles('build/futarchy_timed.so') != '' }}
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/venv/bin/activate"
@@ -77,17 +85,6 @@ jobs:
           python -B scripts/compare_timed.py "$RUNNER_TEMP/metadao" --build build
           python -B scripts/compare_lp.py "$RUNNER_TEMP/metadao" --build build
           python -B scripts/compare_spot.py "$RUNNER_TEMP/metadao" build/futarchy_spot.so
-      - name: Isolate compiler failure with a separate local simulation when strict replay fails
-        if: ${{ failure() && !cancelled() }}
-        run: |
-          set -euo pipefail
-          if [[ -e build/futarchy_timed.so || ! -x .lake/packages/lean-svm/.lake/build/bin/lean-svm ]]; then exit 0; fi
-          mkdir -p "$RUNNER_TEMP/diagnostic"
-          lake env .lake/packages/lean-svm/.lake/build/bin/lean-svm build Percolator.FutarchyTimedModule Percolator.Futarchy.Timed.dispatch -o "$RUNNER_TEMP/diagnostic/futarchy_timed.so"
-          python3 -m venv "$RUNNER_TEMP/venv"
-          source "$RUNNER_TEMP/venv/bin/activate"
-          pip install --only-binary=:all: solders==0.29.0
-          python -B scripts/test_futarchy_timed.py --build "$RUNNER_TEMP/diagnostic" -v
       - name: Verify promises and implementation boundaries
         if: ${{ !cancelled() }}
         run: |

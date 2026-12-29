@@ -90,6 +90,13 @@ theorem liveClaimCall : LiveClaimCall := by
   intro split sig slot amount p
   rfl
 
+theorem liveZero : LiveZero := by
+  intro slot a p
+  dsimp only
+  intro h
+  svm_query_ok [emptyHandler] at h
+  exact ⟨h.1, h.2, rfl, rfl⟩
+
 theorem liveTransfers : LiveTransfers := by
   intro sig slot v t p
   refine ⟨.tail _ (.tail _ (.head _)), ?_⟩
