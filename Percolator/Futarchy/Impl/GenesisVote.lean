@@ -86,6 +86,7 @@ open Percolator.Futarchy.Genesis.Append in
   targets := DslBranch.vec2 plan entry
   specs := [(book, Book.account {}), (plan, Plan.account {writable := true}),
     (author, {signer := true}), (entry, fresh Entry.size)]
+  distinct := [(plan, entry)]
   errAlias := Err.invalidArgument
   read := do
     check ((← ixLen) == 10) Err.invalidInstructionData
@@ -146,7 +147,8 @@ open Cast in
     check ((← Plan.q.allocated plan) == (← Book.q.supply book)) refused
     check (0 < (← Plan.q.lpCoin plan)) refused
     let old ← Ballot.q.weight ballot
-    if old != 0 then check (← same (Ballot.q.choice ballot) (.account plan)) refused
+    let samePlan ← same (Ballot.q.choice ballot) (.account plan)
+    check ((old == 0) || samePlan) refused
     return ⟨← Ballot.q.principal ballot, old, ← Book.q.voted book, ← Plan.q.support plan,
       ← Book.q.voteEnd book, ← readKey plan⟩
   compute := tally back

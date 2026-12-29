@@ -50,6 +50,7 @@ open Request in
 
 structure Position where
   phase : UInt8
+  voteEnd : UInt64
   trigger : UInt64
   total : UInt64
   principal : UInt64
@@ -61,7 +62,14 @@ structure Position where
 
 @[noinline] def chooseAmount (b : Bool) (x y : UInt64) : UInt64 := if b then x else y
 
-@[noinline] def chooseBound (b x y : Bool) : Bool := if b then x else y
+@[inline] def readLeg {n l : Nat} (book ballot pool receipt : Fin n)
+    (buffer : Bool) : Query (Fin n) l Bool := do
+  if buffer then
+    check (← same (Book.q.buffer book) (.account pool)) refused
+    same (Ballot.q.bufferReceipt ballot) (.account receipt)
+  else
+    check (← same (Book.q.insurance book) (.account pool)) refused
+    same (Ballot.q.insuranceReceipt ballot) (.account receipt)
 
 @[inline] def position {n l : Nat} (book ballot owner pool receipt program : Fin n) :
     Query (Fin n) l Position := do
@@ -71,11 +79,8 @@ structure Position where
   let kind ← byte pool 5
   check (kind <= 1) refused
   let b := kind == 1
-  check (chooseBound b (← same (Book.q.buffer book) (.account pool))
-    (← same (Book.q.insurance book) (.account pool))) refused
-  let bound := chooseBound b (← same (Ballot.q.bufferReceipt ballot) (.account receipt))
-    (← same (Ballot.q.insuranceReceipt ballot) (.account receipt))
-  return ⟨← Book.q.phase book, ← Book.q.triggerEnd book, ← Book.q.principal book,
+  let bound ← branch b (readLeg book ballot pool receipt true) (readLeg book ballot pool receipt false)
+  return ⟨← Book.q.phase book, ← Book.q.voteEnd book, ← Book.q.triggerEnd book, ← Book.q.principal book,
     ← Ballot.q.principal ballot, ← Ballot.q.weight ballot, b,
     chooseAmount b (← Ballot.q.buffer ballot) (← Ballot.q.insurance ballot), ← word receipt 8, bound⟩
 
@@ -172,8 +177,8 @@ open Deposit in
     depositCall.toAfterSigned sig v slot t p
   event := fun v _ t => ⟨27, v.amount, t.nominal, t.principal, t.total⟩
 
-@[noinline] def mayExit (phase : UInt8) (slot trigger votes : UInt64) : Bool :=
-  phase != 0 || slot >= trigger || votes == 0
+@[noinline] def mayExit (phase : UInt8) (slot voteEnd trigger votes : UInt64) : Bool :=
+  if slot < voteEnd then votes == 0 else phase != 0 || slot >= trigger
 
 @[inline] def owned (v : Position) : Scalar Unit := do
   Scalar.require v.linked refused
@@ -182,17 +187,18 @@ open Deposit in
 
 @[inline] def eligible (v : Position) (slot : UInt64) : Scalar Unit := do
   owned v
-  Scalar.require (mayExit v.phase slot v.trigger v.votes) refused
+  Scalar.require (mayExit v.phase slot v.voteEnd v.trigger v.votes) refused
 
 structure Decrease where
   total : UInt64
   principal : UInt64
 
-/-- Voluntary withdrawal and zero-value forfeiture debit the same
-    nominal principal. Insurance computes the actual quote payout. -/
+/-- Revoke the full nominal balance on either exit. Once voting ends, the
+    book retains the denominator at the cutoff, even after settlement. -/
 @[inline] def decrease (v : Position) (slot : UInt64) : Scalar Decrease := do
   eligible v slot
-  return ⟨← Scalar.sub v.total v.nominal, ← Scalar.sub v.principal v.nominal⟩
+  let removed := chooseAmount (slot < v.voteEnd) v.nominal 0
+  return ⟨← Scalar.sub v.total removed, ← Scalar.sub v.principal v.nominal⟩
 
 @[inline] def debit (i : Fin 2) (v : Position) (t : Decrease) : Writes :=
   DslBranch.vec2 (Book.set [.principal t.total])

@@ -324,7 +324,7 @@ class Cycle(unittest.TestCase):
                 g = Genesis()
                 t, (alice, bob) = g.t, g.voters
                 first = g.deposit(alice, 0, 100_000)
-                g.deposit(bob, 1, 100_000)
+                second = g.deposit(bob, 1, 100_000)
                 g.append(g.lp_vault, SUPPLY)
                 g.vote(alice)
                 g.vote(alice)
@@ -336,14 +336,53 @@ class Cycle(unittest.TestCase):
                 self.assertEqual(word(t, g.plan, 16), 100_000)
                 t.vm.warp_to_slot(VOTE_END)
                 t.reject(g.vote_ix(bob))
+                # Bob abstained in the first case. Neither voter nor abstainer
+                # can reduce the denominator while a plan can still be sealed.
+                t.reject(bank.exit_ix(g.ctx, second))
                 t.reject(g.seal_ix())
                 if split:
                     t.reject(g.seal_ix(other))
                 t.vm.warp_to_slot(TRIGGER_END - 1)
                 t.reject(bank.exit_ix(g.ctx, first))
+                t.reject(bank.exit_ix(g.ctx, second))
                 t.vm.warp_to_slot(TRIGGER_END)
-                self.assertEqual(bank.exit(t, g.ctx, first), 99_000)
+                frozen = t.data(g.book)[24:40]
+                self.assertEqual(frozen, pack("<QQ", 200_000, 200_000 if split else 100_000))
+                for p in (second, first):
+                    self.assertEqual(bank.exit(t, g.ctx, p), 99_000)
+                    self.assertEqual(word(t, p.ballot, 8), 0)
+                    self.assertEqual(t.data(g.book)[24:40], frozen)
+                self.assertEqual(t.balance(g.ctx.vault), 2_000)
                 t.reject(g.seal_ix())
+
+    def test_buffer_receipt_after_real_core_liquidation(self):
+        for loss in (50_000, 100_000):
+            with self.subTest(loss=loss):
+                g = Genesis()
+                t, (alice, bob) = g.t, g.voters
+                insured = g.deposit(alice, 0, 100_000)
+                buffer = g.deposit(bob, 1, 100_000)
+                g.append(g.lp_vault, SUPPLY)
+                g.vote(alice)
+                g.vote(bob)
+                g.seal()
+                frozen = t.data(g.book)[24:40]
+                bank.liquidate_short(t, g.ctx, loss)
+                self.assertEqual(word(t, buffer.receipt, 8), 99_000)
+                if loss < 100_000:
+                    # 99,000 of 100,000 shares redeem against 50,000 cash.
+                    t.reject(bank.exit_ix(g.ctx, buffer, op=38))
+                    t.reject(bank.exit_ix(g.ctx, buffer, minimum=49_501))
+                    self.assertEqual(bank.exit(t, g.ctx, buffer, minimum=49_500), 49_500)
+                    self.assertEqual(word(t, g.ctx.market, 392), 500)
+                else:
+                    t.reject(bank.exit_ix(g.ctx, buffer))
+                    self.assertEqual(bank.exit(t, g.ctx, buffer, op=38), 0)
+                    t.reject(bank.exit_ix(g.ctx, buffer, op=38))
+                self.assertEqual(word(t, buffer.ballot, 8), 0)
+                self.assertEqual(word(t, insured.ballot, 8), 100_000)
+                self.assertEqual(word(t, insured.receipt, 8), 99_000)
+                self.assertEqual(t.data(g.book)[24:40], frozen)
 
     def test_claim_at_last_slot_and_burn_only_unclaimed_atoms(self):
         g = Genesis()
@@ -373,6 +412,35 @@ class Cycle(unittest.TestCase):
         self.assertEqual(Mint.from_bytes(t.data(g.coin)).supply, SUPPLY - 4_000_000)
         t.reject(g.claim_ix(second))
         t.reject(g.expire_ix())
+
+    def test_launch_uses_current_supply_after_expiry_burn(self):
+        g = Genesis()
+        t, (alice, bob) = g.t, g.voters
+        g.deposit(alice, 0, 100_000)
+        lp_row = g.append(g.lp_vault, LP_COIN)
+        first = g.append(alice, 4_000_000)
+        unclaimed = 4_000_000
+        g.append(bob, unclaimed)
+        g.vote(alice)
+        g.seal()
+        g.claim(lp_row)
+        g.claim(first)
+        g.install(lp_row)
+        g.propose()
+        new_supply = SUPPLY - unclaimed
+        threshold = (new_supply * STAKE + 9_999) // 10_000
+        g.lock(alice, threshold - 1)
+        one = g.lock(alice, 1)
+        t.reject(t.launch)
+        t.vm.warp_to_slot(DEADLINE)
+        t.send(g.expire_ix())
+        self.assertEqual(Mint.from_bytes(t.data(g.coin)).supply, new_supply)
+        self.assertEqual(word(t, t.proposal_key, 128), SUPPLY)
+        t.send(one)
+        t.reject(t.launch)
+        g.lock(alice, 1)
+        g.launch()
+        self.assertEqual(word(t, t.decision, 160), threshold)
 
     def test_prelaunch_retraction_then_pass_and_ticket_refund(self):
         g = Genesis()

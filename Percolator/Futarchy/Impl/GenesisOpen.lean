@@ -72,12 +72,15 @@ namespace Begin
 @[inline] def handler (sig : PdaSigner (Fin count)) (_ : UInt64) :
     Handler 1 (Fin count) 33 Issue Calendar where
   targets := fun _ => book
-  specs := [(book, fresh Book.size), (dao, {signer := true}), (mint, mintSpec), (quote, mintSpec),
+  specs := [(book, fresh Book.size),
+    (dao, {signer := true, owner := .program, minSize := 88, tag := some (0, 0x4C525647)}),
+    (mint, mintSpec), (quote, mintSpec),
     (vault, tokens mint false), (lpVault, tokens mint false), (insurance, poolSpec), (buffer, poolSpec)]
   distinct := [(vault, lpVault), (authority, lpAuthority), (insurance, buffer), (mint, quote)]
   errAlias := Err.invalidArgument
   read := do
     check ((← ixLen) == 33) Err.invalidInstructionData
+    check (← same (.field dao 8) (.account mint)) refused
     Spot.checkMint mint
     Spot.checkMint quote
     check ((← tag mint 46) == 0) refused

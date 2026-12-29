@@ -161,3 +161,52 @@ def exit(t, bank, p, op=37, minimum=1):
     else:
         t.assertEqual(paid, 0)
     return paid
+
+
+def liquidate_short(t, bank, loss):
+    """Real Core trade and liquidation. No changes to account data outside the programs.
+
+    The two new portfolios post 100,000 atoms each for one contract at
+    1,000,000. The short covers its full collateral, then the buffer pays
+    the rest. As in svm-runner/src/world.rs, postpone keeper settlement
+    while moving the oracle within its price limit every two slots.
+    """
+    t.assertIn(loss, (50_000, 100_000))
+    m = bank.market
+    t.assertEqual(word(t, m, 392), 100_000)
+    cash, insured = t.balance(bank.vault), word(t, m, 368)
+    owners = t.key(), t.key()
+    portfolios = []
+    for owner in owners:
+        portfolio = t.create(136 + 8 * 96, bank.core)
+        portfolios.append(portfolio)
+        wallet = t.wallet(bank.quote, owner, 100_000)
+        t.send(Instruction(bank.core, bytes([5]), [
+            meta(bank.dex), meta(portfolio, "sw"), meta(owner, "s")]))
+        t.send(Instruction(bank.core, pack("<BQ", 6, 100_000), [
+            meta(bank.dex), meta(portfolio, "w"), meta(owner, "s"), meta(wallet, "w"),
+            meta(bank.quote), meta(bank.vault, "w"), meta(TOKEN)]))
+        t.assertEqual(t.balance(wallet), 0)
+
+    def mark(price):
+        t.vm.warp_to_slot(t.vm.get_clock().slot + 2)
+        t.send(Instruction(bank.core, pack("<BQ", 4, price), [meta(m, "w"), meta(t.payer, "s")]))
+        t.assertEqual(word(t, m, 280), price)
+
+    long, short = portfolios
+    mark(1_000_000)
+    t.send(Instruction(bank.core, pack("<BBBQQ", 11, 0, 0, 1_000_000, 0), [
+        meta(bank.dex), meta(long, "w"), meta(short, "w"), *[meta(k, "s") for k in owners], meta(m, "w")]))
+    t.assertEqual(word(t, m, 352), 2)
+    for price in range(1_005_000, 1_100_000 + loss + 1, 5_000):
+        mark(price)
+    t.send(Instruction(bank.core, bytes([12]), [meta(bank.dex), meta(short, "w"), meta(m, "w")]))
+    t.assertEqual(word(t, m, 352), 1)
+    t.assertEqual((word(t, short, 104), word(t, short, 112)), (0, 0))
+    t.assertEqual(word(t, m, 360), 100_000 + loss)
+    t.assertEqual(word(t, m, 392), 100_000 - loss)
+    if loss < 100_000:
+        t.send(Instruction(bank.core, bytes([10]), [meta(bank.dex), meta(long, "w"), meta(m, "w")]))
+        t.assertEqual(word(t, long, 104) + word(t, long, 112), 200_000 + loss)
+    t.assertEqual(word(t, m, 368), insured)
+    t.assertEqual(t.balance(bank.vault), cash + 200_000)

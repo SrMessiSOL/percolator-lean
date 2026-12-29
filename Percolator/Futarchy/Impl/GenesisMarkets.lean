@@ -63,7 +63,6 @@ open Launch in
   distinct := (timed now).distinct
   errAlias := Err.invalidArgument
   read := do
-    let v ← (timed now).read
     elected book plan pool
     Spot.checkMint mint
     check (← same (Pool.q.baseMint pool) (.account mint)) refused
@@ -71,6 +70,7 @@ open Launch in
     check (← same (Pool.q.dao pool) (Book.q.dao book)) refused
     let threshold ← Plan.q.stakeBps plan
     check (0 < threshold) refused
+    let v ← (timed now).read
     return ⟨v, ← Decision.q.lockedCoin decision, ← word mint 36, threshold⟩
   compute := fun v slot => do
     requireStake v.locked v.supply v.threshold

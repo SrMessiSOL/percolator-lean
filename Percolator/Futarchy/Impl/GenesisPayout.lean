@@ -39,7 +39,7 @@ namespace Claim
 
 /-- A user must sign for their own wallet. Anyone may crank the DAO
     allocation, which can only land in the designated COIN vault. -/
-@[noinline] def permitted (lp : UInt8) (signed named owner chosen pinned lpOwner : Bool) : Bool :=
+@[inline] def permitted (lp : UInt8) (signed named owner chosen pinned lpOwner : Bool) : Bool :=
   if lp == 1 then chosen && pinned && lpOwner else signed && named && owner
 
 @[inline] def transfer (bump : UInt8) : SplTransferCall (Fin count) Award UInt64 where
