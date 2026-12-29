@@ -12,7 +12,7 @@ private theorem wide_bound (x : Wide) : magnitude x < 2^128 := by
   unfold magnitude
   omega
 
-private theorem less_iff (x y : Wide) : below x y = true ↔ magnitude x < magnitude y := by
+theorem wideLess (x y : Wide) : below x y = true ↔ magnitude x < magnitude y := by
   simp only [below, magnitude, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
     beq_iff_eq, UInt64.lt_iff_toNat_lt, ← UInt64.toNat_inj]
   have hx := x.lo.toNat_lt
@@ -42,7 +42,7 @@ private theorem select_eq (b : Bool) (x y : Wide) :
 
 private theorem clamp_value (x raw cap : Wide) :
     magnitude (clamp x raw cap) = min (magnitude x + magnitude cap) (max (magnitude raw) (magnitude x - magnitude cap)) := by
-  simp only [clamp, select_eq, less_iff]
+  simp only [clamp, select_eq, wideLess]
   have hr := wide_bound raw
   by_cases h : magnitude x < magnitude raw
   · rw [ite_eq_left h, ite_eq_left h, minus_value _ _ (Nat.le_of_lt h)]

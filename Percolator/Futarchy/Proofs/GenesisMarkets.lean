@@ -37,7 +37,7 @@ theorem genesisLaunchInputs : GenesisLaunchInputs := by
   svm_query_ok [gatedHandler, Pool.q.baseMint, Book.q.mint, Pool.q.dao, Book.q.dao,
     Plan.q.stakeBps, Decision.q.lockedCoin] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
-  obtain ⟨electedOk, _, _, m, b, dao, pos, _, prior, rfl⟩ := h
+  obtain ⟨electedOk, _, _, _, _, m, b, dao, pos, _, prior, rfl⟩ := h
   exact ⟨prior, electedOk, of_decide_eq_true m, of_decide_eq_true b, of_decide_eq_true dao,
     rfl, rfl, rfl, pos⟩
 

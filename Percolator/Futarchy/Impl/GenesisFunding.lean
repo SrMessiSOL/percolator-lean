@@ -99,7 +99,7 @@ structure Increase where
   principal : UInt64
   nominal : UInt64
 
-@[noinline] def compatible (empty sameKey : Bool) : Bool := empty || sameKey
+@[inline] def compatible (empty sameKey : Bool) : Bool := empty || sameKey
 
 @[inline] def increase (v : FundingInput) (slot : UInt64) : Scalar Increase := do
   Scalar.require (v.pos.phase == 0) refused
@@ -173,7 +173,7 @@ open Deposit in
     depositCall.toAfterSigned sig v slot t p
   event := fun v _ t => ⟨27, v.amount, t.nominal, t.principal, t.total⟩
 
-@[noinline] def mayExit (phase : UInt8) (slot voteEnd trigger votes : UInt64) : Bool :=
+@[inline] def mayExit (phase : UInt8) (slot voteEnd trigger votes : UInt64) : Bool :=
   if slot < voteEnd then votes == 0 else phase != 0 || slot >= trigger
 
 @[inline] def owned (v : Position) : Scalar Unit := do

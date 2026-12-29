@@ -42,7 +42,7 @@ def pda(tag, *keys, program=PROGRAM):
 
 
 class Genesis:
-    def __init__(self, build=None, *, cooldown=0, delay=0):
+    def __init__(self, build=None, *, cooldown=0, delay=0, check_addresses=False):
         build = Path(build or BUILD)
         t = self.t = lp.LP()
         t.vm, t.keys = LiteSVM(), {}
@@ -83,6 +83,12 @@ class Genesis:
             meta(k) for k in (self.coin, self.vault, self.authority, self.quote, self.ctx.insurance,
                               self.ctx.buffer, self.ctx.ins, t.pool, self.lp_vault, t.lp, self.distributor,
                               self.mint_authority, gov.INCENTIVES))])
+        if check_addresses:
+            # Keep the valid PDA and vault accounts. Only change one seed.
+            # The entire initialization must roll back in both cases.
+            t.reject(timed.replace(self.begin, 12, meta(t.create(208, gov.INCENTIVES))))
+            t.reject(timed.replace(self.begin, 9, meta(t.create(lp.SIZE, PROGRAM))))
+            t.assertEqual(t.data(self.book), bytes(536))
         t.send(self.begin)
         t.assertEqual(t.data(self.book)[:4], b"GGEN")
         t.assertEqual(unpack_from("<8Q", t.data(self.book), 8),
@@ -244,7 +250,7 @@ class Genesis:
 
 class Cycle(unittest.TestCase):
     def test_two_reserves_distribution_and_expired_proposal(self):
-        g = Genesis()
+        g = Genesis(check_addresses=True)
         t, (alice, bob) = g.t, g.voters
         insurance = g.deposit(alice, 0, 100_000)
         buffer = g.deposit(bob, 1, 100_000)
