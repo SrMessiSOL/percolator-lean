@@ -34,6 +34,16 @@ import Percolator.Futarchy.Proofs.SlotMath
 import Percolator.FutarchyTimedModule
 import Percolator.Futarchy.Proofs.Clock
 import Percolator.Verify.ImplCheck.FutarchyTimed
+import Percolator.FutarchyGenesisModule
+import Percolator.Verify.ImplCheck.FutarchyGenesis
+import Percolator.Futarchy.Proofs.Admission
+import Percolator.Futarchy.Proofs.GenesisMath
+import Percolator.Futarchy.Proofs.GenesisFunding
+import Percolator.Futarchy.Proofs.GenesisOpen
+import Percolator.Futarchy.Proofs.GenesisPayout
+import Percolator.Futarchy.Proofs.GenesisVote
+import Percolator.Futarchy.Proofs.GenesisMarkets
+import Percolator.Futarchy.Proofs.GenesisHistory
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget
