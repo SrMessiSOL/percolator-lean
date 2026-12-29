@@ -44,7 +44,7 @@ def wide(data, offset):
 
 
 class Clocked(live.History):
-    def __init__(self, initial=SCALE, cap=SCALE // 40):
+    def __init__(self, initial=SCALE, cap=SCALE // 40, *, kind=1, value=42, before_proposal=None):
         self.initial, self.cap = initial, cap
         self.bps = lp.BPS
         self.start, self.last = OPEN + DELAY, OPEN
@@ -62,13 +62,16 @@ class Clocked(live.History):
         vault = t.wallet(t.mints[0], auth)
         t.send(Instruction(PROGRAM, pack("<BQ", 20, gov.END - OPEN), [
             meta(t.dao, "sw"), meta(t.mints[0]), meta(vault), meta(auth)]))
+        self.funded = [t.wallet(mint, t.alice, 8_000_000) for mint in t.mints]
+        if before_proposal is not None:
+            before_proposal(t)
         t.proposal_key = t.create(144, PROGRAM)
-        self.propose = Instruction(PROGRAM, pack("<BBBQ", 21, 1, 1, 42) + bytes(gov.OTHER) * 2,
+        self.propose = Instruction(PROGRAM, pack("<BBBQ", 21, kind, 1, value) + bytes(gov.OTHER) * 2,
                                    [meta(t.dao, "w"), meta(t.proposal_key, "sw"), meta(t.mints[0])])
         t.send(self.propose)
         t.assertEqual(unpack_from("<Q", t.data(t.dao), 48), (1,))
-        t.assertEqual(t.data(t.proposal_key),
-                      gov.proposal(realm=t.dao, number=0, end=gov.END)[:128] + pack("<QQ", 2_000_003, 0))
+        expected = gov.proposal(realm=t.dao, kind=kind, value=value, number=0, end=gov.END)
+        t.assertEqual(t.data(t.proposal_key), expected[:128] + pack("<QQ", 10_000_003, 0))
         t.decision = Pubkey.find_program_address([b"FDEC", bytes(t.proposal_key)], PROGRAM)[0]
         self.config = Instruction(PROGRAM, pack("<B6Q", 16, INTERVAL, DELAY,
                                                 *limbs(initial), *limbs(cap)),
@@ -102,9 +105,9 @@ class Clocked(live.History):
         t.launch_check()
         self.check_clock()
         self.wallets, self.supply = [], []
-        for i, mint in enumerate(t.mints):
+        for i, funding in enumerate(self.funded):
             yes, no = t.claims_by_asset[i][3:]
-            wallets = (t.wallet(mint, t.alice, 8_000_000), t.wallet(yes, t.alice), t.wallet(no, t.alice))
+            wallets = (funding, t.wallet(yes, t.alice), t.wallet(no, t.alice))
             t.send(t.claim_action(i, pack("<BQ", 3, 4_000_000), t.alice, wallets))
             self.wallets.append(wallets)
             self.supply.append(10_000_003)
@@ -197,6 +200,23 @@ class Timed(unittest.TestCase):
         h.launch()
         self.assertEqual(h.seal(), [SCALE, SCALE])
         self.assertEqual(h.outcome, live.FAIL)
+        h.finish()
+
+    def test_one_transaction_observes_then_trades(self):
+        h = Clocked()
+        h.launch()
+        t = h.t
+        t.vm.warp_to_slot(42)
+        order = h.swap(live.PASS, live.BUY, 250_000)
+        t.reject(live.BUDGET, order)
+        t.send(live.BUDGET, h.tick_ix, order)
+        h.last = 42
+        h.total = [SCALE * (42 - h.start)] * 3
+        h.check_clock()
+        h.check_custody()
+        self.assertLess(t.pools()[live.PASS][0], 1_000_001)
+        self.assertEqual(h.seal(), [SCALE, SCALE])
+        self.assertEqual(t.data(t.decision)[5], 0)
         h.finish()
 
     def test_late_seal_stops_at_deadline_and_preserves_high_limbs(self):

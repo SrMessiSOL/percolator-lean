@@ -1,10 +1,9 @@
 # DAO spot and conditional markets
 
-[Markets.lean](Markets.lean) is an executable specification for a future
-implementation of the coupled markets. The [standalone spot program](../../docs/futarchy-spot.md)
-already uses the Handler DSL. The model describes one spot pool and at
-most one active pair of decision markets. It holds balances as numbers.
-There are no on-chain transfers, signing authorities or SPL token vaults here.
+[Markets.lean](Markets.lean) is an executable specification of one spot pool
+and at most one active pair of decision markets. The model holds balances
+as numbers. See [Live and Timed](../../docs/futarchy-live.md) for the Lean
+handler implementations with SPL custody, trading and slot-based observations.
 
 The reference for economic behavior is
 [MetaDAO's Futarchy AMM](https://github.com/metaDAOproject/programs/blob/9736d016c3d1ee39560d8aee6a1148769f3e2e3a/programs/futarchy/src/state/futarchy_amm.rs).
@@ -29,8 +28,8 @@ the [original programs under their own license](https://github.com/metaDAOprojec
   sweep cannot collect the same balances again, and a successful sweep
   credits both assets in full without changing trading reserves or the rate.
 
-Genesis supplies the rate. Governance changes to that rate and a treasury
-spending policy are outside this model. The 50 bps used for comparison is
+The model accepts a rate at launch. Genesis, governance changes to that
+rate and a treasury spending policy are outside this model. The 50 bps used for comparison is
 the upstream Rust fixture. It does not set a default for a DAO.
 
 ## Checks
@@ -65,5 +64,7 @@ compiled settlement handler. Each history trades three times and closes
 the market. The test seeds the resulting TWAPs in LiteSVM, checks both
 records after settlement and exercises collection in the Lean model.
 
-The producer must still connect real observations to the governance
-handler's FDEC record, including verified timing and liquidity coverage.
+The [timed suite](../test_futarchy_timed.py) uses the Lean program to open
+the realm and proposal and populate the FDEC. Its configurable slot interval
+differs from this model's one-minute gate. With no weighted observation,
+Timed marks a gap and settles FAIL so the DAO can recover its liquidity.

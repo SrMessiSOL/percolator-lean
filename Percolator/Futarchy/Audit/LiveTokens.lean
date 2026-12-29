@@ -109,6 +109,24 @@ def LiveTransfers : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64)
     else if a.market == 1 then send outPassMint outPass
     else send outFailMint outFail)
 
+/-- A live swap uses the pool's own rate and exactly the priced balances.
+    With an active clock it cannot skip a due pre-trade observation. -/
+def LiveExecution : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64) (v : Order) (t : Trade),
+  let h := swapHandler sig slot
+  let a := v.payment
+  let s := t.pools.spot
+  let p := t.pools.pass
+  let f := t.pools.fail
+  (h.compute v slot).eval = .ok t →
+    slot < a.deadline ∧
+    (v.interval = 0 ∨ (v.last ≤ slot ∧ slot - v.last < v.interval)) ∧
+    (trade v.pools a.market a.buy a.gross a.minimum v.rate).eval = .ok t ∧
+    h.targets 0 = pool ∧
+    h.fields 0 v slot t = Spot.Pool.set [
+      .base s.base, .quote s.quote, .baseFees s.baseFees, .quoteFees s.quoteFees,
+      .passBase p.base, .passQuote p.quote, .passBaseFees p.baseFees, .passQuoteFees p.quoteFees,
+      .failBase f.base, .failQuote f.quote, .failBaseFees f.baseFees, .failQuoteFees f.quoteFees]
+
 def LiveSwapBounds : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64),
   (swapHandler sig slot).toUpdateN.Bounded ∧ (swapHandler sig slot).toUpdateN.Safe
 

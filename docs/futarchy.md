@@ -4,11 +4,10 @@ This draft starts at settlement. A distributor can name this program and its
 realm at initialization. The existing voting program remains available. Core
 and Incentives have no new instructions or privileges.
 
-**Not deployable yet.** There is no instruction to initialize a realm, issue
-a proposal, trade or seal an observation. LiteSVM sets up those accounts in
-the bank. The deployed handlers cannot accept a price from the caller or a
-record owned by another program. Before deployment, the same program needs
-to derive its observations from trades and prove their provenance.
+**Development only.** The standalone settlement tests supply both records
+in LiteSVM. The [timed entry](futarchy-live.md) opens a realm and proposal,
+creates its own decision record, trades on three markets and seals the
+observations. The proof for the full governance history remains open.
 
 ## What to review
 
@@ -18,14 +17,15 @@ to derive its observations from trades and prove their provenance.
   reads, the decision, the declared writes and handler bounds
 
 The settlement takes exactly two writable accounts, a 144-byte GVRP and
-a 128-byte FDEC. The instruction is a single byte, 0. The observation binds
+a 160-byte FDEC. The instruction is a single byte, 0. The observation binds
 the proposal key, number, realm and voting deadline. Its two integer TWAPs
 use the same scale and window. Each has two 64-bit words. The low words
-are at offsets 88 and 96, the high words at 112 and 120.
+are at offsets 88 and 96, the high words at 112 and 120. The timed entry
+binds its pool at offset 128.
 
-PASS requires a strictly higher TWAP, positive prices and no interruption
-of liquidity. A record with incomplete coverage is refused. A completed
-record with a liquidity gap settles FAIL. GVRP retains the distributor's
+PASS requires a strictly higher TWAP, positive prices and no recorded gap.
+An unsealed record is refused. Timed seals even when observations are
+missing, marking a gap so settlement returns FAIL. GVRP retains the distributor's
 status values. On FAIL its status remains zero and its provider-reserved
 byte at offset 7 becomes 1. A second record cannot reopen a loss.
 
@@ -62,4 +62,4 @@ reachable histories (`OneProposalPerNumber`, `WhatPassedStays`). Connect
 the producer's history to `GovernanceKeeps` in Incentives. Check that
 every permitted decision has a reachable witness from initialization.
 Include the certified program in the release manifest only after those
-paths and the market producer exist.
+paths and the producer's coverage guarantees have been verified.

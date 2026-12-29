@@ -92,7 +92,19 @@ theorem liveClaimCall : LiveClaimCall := by
 
 theorem liveTransfers : LiveTransfers := by
   intro sig slot v t p
-  exact ⟨.tail _ (.tail _ (.head _)), rfl⟩
+  refine ⟨.tail _ (.tail _ (.head _)), ?_⟩
+  cases z : v.payment.market == 0 <;> cases y : v.payment.market == 1 <;>
+    simp only [swapHandler, pay, receiveInput, payOutput, venue, z, y, Bool.false_eq_true,
+      ↓reduceIte] <;> rfl
+
+theorem liveExecution : LiveExecution := by
+  intro sig slot v t
+  dsimp only
+  intro h
+  simp only [swapHandler, Scalar.eval_ok_bind, Scalar.eval_ok_require, observed,
+    Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  obtain ⟨_, deadline, _, fresh, priced⟩ := h
+  exact ⟨deadline, fresh, priced, rfl, rfl⟩
 
 theorem liveSwapBounds : LiveSwapBounds := by
   intro sig slot

@@ -60,6 +60,7 @@ jobs:
           source "$RUNNER_TEMP/venv/bin/activate"
           pip install --only-binary=:all: solders==0.29.0
           python -B scripts/test_futarchy_timed.py --build build -v
+          python -B scripts/test_futarchy_timed_incentives.py --build build -v
           python -B scripts/test_futarchy_live.py --build build -v
           python -B scripts/test_futarchy_spot.py build/futarchy_spot.so -v
           python -B scripts/test_futarchy_claims.py build/futarchy_claims.so -v
@@ -81,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py
-          lake build --wfail Percolator.Verify.ImplCheck.FutarchyTimed Percolator.Verify.ImplCheck.FutarchyLive Percolator.Futarchy.Proofs.LiveTokens Percolator.Futarchy.Proofs.CoupledMath Percolator.Futarchy.Proofs.SlotMath Percolator.Futarchy.Impl.ClockInit
+          lake build --wfail Percolator.Verify.ImplCheck.FutarchyTimed Percolator.Verify.ImplCheck.FutarchyLive Percolator.Futarchy.Proofs.LiveTokens Percolator.Futarchy.Proofs.CoupledMath Percolator.Futarchy.Proofs.SlotMath Percolator.Futarchy.Proofs.Clock
           lake build --wfail Percolator.Verify.ImplCheck.FutarchyLP Percolator.Futarchy.Proofs.LP
           lake build --wfail Percolator.Futarchy.Proofs.Spot Percolator.Futarchy.Proofs.SpotBounds Percolator.Verify.ImplCheck.FutarchySpot
           lake build --wfail Percolator.Futarchy.Proofs.ClaimFlow Percolator.Futarchy.Proofs.ClaimBounds \
@@ -103,6 +104,7 @@ jobs:
             echo 'import Percolator.Futarchy.Proofs.LiveTokens'
             echo 'import Percolator.Futarchy.Proofs.CoupledMath'
             echo 'import Percolator.Futarchy.Proofs.SlotMath'
+            echo 'import Percolator.Futarchy.Proofs.Clock'
             tail -n +2 scripts/AxiomAudit.lean
           } > FocusedAudit.lean
           lake env lean -DwarningAsError=true FocusedAudit.lean
