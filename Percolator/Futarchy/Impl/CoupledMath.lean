@@ -144,7 +144,12 @@ decreasing_by
   let first := pick isSpot a changed
   let book : Book := ⟨post.base, post.quote, first.base, first.quote, b.base, b.quote⟩
   let q := search book isSpot (direct / 100) 0 0 100
-  let t := if isSpot then routeSpot post first b q direct else routeConditional post first b q direct
+  -- Keep the intermediate choice scalar for the checked IR replay.
+  let l := routeSpot post first b q direct
+  let r := routeConditional post first b q direct
+  let t : Trade := ⟨⟨pick isSpot l.pools.spot r.pools.spot,
+                      pick isSpot l.pools.pass r.pools.pass,
+                      pick isSpot l.pools.fail r.pools.fail⟩, selectWord isSpot l.out r.out⟩
   Scalar.require (t.out >= minimum) Err.invalidArgument
   let x := t.pools.spot
   let y := t.pools.pass

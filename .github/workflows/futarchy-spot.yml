@@ -32,7 +32,7 @@ jobs:
           key: spot-lean-svm-linux-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
           enableCrossOsArchive: false
       - name: Build the locked modules
-        run: lake build --wfail Percolator.FutarchyLiveModule
+        run: lake build --wfail Percolator.FutarchyTimedModule
       - name: Build native compiler
         run: lake build lean-svm:lean-svm
       - name: Certify LP, spot, claims and Incentives
@@ -41,6 +41,7 @@ jobs:
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           lake env "$compiler" build Percolator.FutarchyLiveModule Percolator.Futarchy.Live.dispatch -o build/futarchy_live.so --certify
+          lake env "$compiler" build Percolator.FutarchyTimedModule Percolator.Futarchy.Timed.dispatch -o build/futarchy_timed.so --certify
           lake build --wfail Percolator.IncentivesModule
           lake env "$compiler" build Percolator.FutarchySpotModule Percolator.Futarchy.Spot.dispatch -o build/futarchy_spot.so --certify
           lake env "$compiler" build Percolator.FutarchyClaimsModule Percolator.Futarchy.Claims.dispatch -o build/futarchy_claims.so --certify
@@ -52,6 +53,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           pip install --only-binary=:all: solders==0.29.0
+          python -B scripts/test_futarchy_timed.py --build build -v
           python -B scripts/test_futarchy_live.py --build build -v
           python -B scripts/test_futarchy_spot.py build/futarchy_spot.so -v
           python -B scripts/test_futarchy_claims.py build/futarchy_claims.so -v
@@ -72,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py
-          lake build --wfail Percolator.Verify.ImplCheck.FutarchyLive Percolator.Futarchy.Proofs.LiveTokens Percolator.Futarchy.Proofs.CoupledMath Percolator.Futarchy.Proofs.SlotMath Percolator.Futarchy.Impl.ClockInit
+          lake build --wfail Percolator.Verify.ImplCheck.FutarchyTimed Percolator.Verify.ImplCheck.FutarchyLive Percolator.Futarchy.Proofs.LiveTokens Percolator.Futarchy.Proofs.CoupledMath Percolator.Futarchy.Proofs.SlotMath Percolator.Futarchy.Impl.ClockInit
           lake build --wfail Percolator.Verify.ImplCheck.FutarchyLP Percolator.Futarchy.Proofs.LP
           lake build --wfail Percolator.Futarchy.Proofs.Spot Percolator.Futarchy.Proofs.SpotBounds Percolator.Verify.ImplCheck.FutarchySpot
           lake build --wfail Percolator.Futarchy.Proofs.ClaimFlow Percolator.Futarchy.Proofs.ClaimBounds \
@@ -89,6 +91,7 @@ jobs:
             echo 'import Percolator.Verify.ImplCheck.FutarchySpot'
             echo 'import Percolator.Verify.ImplCheck.FutarchyLP'
             echo 'import Percolator.Futarchy.Proofs.LP'
+            echo 'import Percolator.Verify.ImplCheck.FutarchyTimed'
             echo 'import Percolator.Verify.ImplCheck.FutarchyLive'
             echo 'import Percolator.Futarchy.Proofs.LiveTokens'
             echo 'import Percolator.Futarchy.Proofs.CoupledMath'

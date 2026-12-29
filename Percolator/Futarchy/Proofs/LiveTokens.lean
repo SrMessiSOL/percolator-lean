@@ -13,12 +13,6 @@ private theorem routed (a : Inputs (Fin count)) (buy : Bool) :
     (branch buy (route true) (route false)).eval a = (route buy).eval a := by
   cases buy <;> rfl
 
-private theorem present (a : Inputs (Fin count)) (market : UInt8) (n : UInt64)
-    (h : (branch (l := 19) (market == 1) (word outPass 64) (word outFail 64)).eval a = .ok n) :
-    n = if market = 1 then byteArrayReadU64 (a.acct outPass).data 64
-        else byteArrayReadU64 (a.acct outFail).data 64 := by
-  by_cases yes : market = 1 <;> simp [branch, word, yes] at h ⊢ <;> exact h.symm
-
 theorem livePaymentRead : LivePaymentRead := by
   intro sig slot a v h
   svm_query_ok [swapHandler, Pool.q.bps, Pool.q.interval, Pool.q.lastSlot] at h
@@ -32,10 +26,10 @@ theorem livePayment : LivePayment := by
   svm_query_ok [Swap.read, argByteAt, Pool.q.decision, Decision.q.outcome, Decision.q.endSlot] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
   obtain ⟨len, market, direction, active, key, pending, _, owner, hr, input, output,
-    m, merged, n, available, rfl⟩ := h
+    m, merged, rfl⟩ := h
   rw [routed] at hr
   exact ⟨len, active, of_decide_eq_true key, pending, of_decide_eq_true owner, rfl, market,
-    direction, rfl, rfl, rfl, rfl, rfl, hr, input, output, merged, present _ _ _ available⟩
+    direction, rfl, rfl, rfl, rfl, rfl, hr, input, output, merged, by simp [selectWord]⟩
 
 theorem liveRoute : LiveRoute := by
   intro a buy
@@ -69,8 +63,9 @@ private theorem increment (a b c : UInt64) (h : (Scalar.add a b).eval = .ok c) :
 theorem liveFunding : LiveFunding := by
   constructor
   · intro market gross yes no merged h
-    simp only [pairs, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.min, Except.ok.injEq] at h
-    obtain ⟨y, hy, n, hn, _, rfl, rfl⟩ := h
+    simp only [pairs, selectWord, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Except.ok.injEq,
+      decide_eq_true_eq] at h
+    obtain ⟨y, hy, n, hn, rfl⟩ := h
     have ey := increment _ _ _ hy
     have en := increment _ _ _ hn
     simp only [apply_ite UInt64.toNat, UInt64.reduceToNat, beq_iff_eq] at ey en ⊢
