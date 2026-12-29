@@ -1,0 +1,606 @@
+#!/usr/bin/env python3
+"""End-to-end Genesis, reserves, distribution, admission and slot expiry.
+
+python3 -B scripts/test_futarchy_genesis.py --build build -v
+
+All accounts come from signed transactions. The chosen terms and quantities
+are test inputs. The fixture funds the spot quote leg separately, and hands
+the COIN mint to the Incentives PDA without activating future emissions.
+"""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+from struct import pack, unpack_from
+import unittest
+
+from solders.instruction import Instruction
+from solders.litesvm import LiteSVM
+from solders.pubkey import Pubkey
+from solders.system_program import ID as SYSTEM
+from solders.token import ID as TOKEN
+from solders.token.state import Mint
+from solders.transaction_metadata import TransactionMetadata
+
+if __package__:
+    from . import genesis_insurance as bank, test_futarchy_timed as timed
+else:
+    import genesis_insurance as bank
+    import test_futarchy_timed as timed
+
+
+gov, lp, meta, word = timed.gov, timed.lp, timed.meta, bank.word
+BUILD, PROGRAM = lp.BUILD, gov.PROGRAM
+START, DEPOSIT_END, VOTE_END, TRIGGER_END, DEADLINE = 20, 30, 40, 50, 60
+SUPPLY, LP_COIN, TARGET = 10_000_003, 2_000_003, 2_000_003
+STAKE, FEE = 100, lp.BPS
+TERMS = (STAKE, FEE, TARGET, 10_000, 100, 20_000, 10, 2, 2, 3_000, 7_000)
+
+
+def pda(tag, *keys, program=PROGRAM):
+    return Pubkey.find_program_address([tag, *map(bytes, keys)], program)[0]
+
+
+class Genesis:
+    def __init__(self, build=None, *, cooldown=0, delay=0, check_addresses=False, vote_end=VOTE_END):
+        build = Path(build or BUILD)
+        t = self.t = lp.LP()
+        t.vm, t.keys = LiteSVM(), {}
+        t.vm.add_program_from_file(PROGRAM, build / "futarchy_genesis.so")
+        manifest = json.loads((gov.ROOT / "programs.json").read_text(encoding="utf-8"))
+        pinned = next(row for row in manifest if row["entry"] == "Percolator.Incentives.entry")
+        binary = (build / pinned["file"]).read_bytes()
+        t.assertEqual(sha256(binary).hexdigest(), pinned["sha256"])
+        t.vm.add_program(gov.INCENTIVES, binary)
+        t.payer, t.alice, t.bob = (t.key() for _ in range(3))
+        for key, amount in ((t.payer, 1_000_000_000), (t.bob, 50_000_000)):
+            t.assertIsInstance(t.vm.airdrop(key, amount), TransactionMetadata)
+        t.vm.warp_to_slot(START)
+        t.dao = self.dao = t.create(88, PROGRAM)
+        t.mints = self.coin, self.quote = t.mint(t.dao), t.mint(t.dao)
+        self.ctx = bank.setup(t, build, cooldown=cooldown, delay=delay)
+        self.book = t.create(536, PROGRAM)
+        self.authority = pda(b"GGEN", self.book)
+        self.vault = t.wallet(self.coin, self.authority, SUPPLY)
+        t.pool = t.create(lp.SIZE, PROGRAM)
+        t.lp = pda(b"FSPT", t.pool)
+        self.lp_vault = t.wallet(self.coin, t.lp)
+        t.vaults = [self.lp_vault, t.wallet(self.quote, t.lp, TARGET)]
+        t.treasury = [t.wallet(mint, t.dao) for mint in t.mints]
+
+        self.distributor = t.create(208, gov.INCENTIVES)
+        self.mint_authority = pda(b"incm", self.distributor, program=gov.INCENTIVES)
+        t.send(Instruction(TOKEN, bytes([6, 0, 1]) + bytes(self.mint_authority),
+                           [meta(self.coin, "w"), meta(t.dao, "s")]))
+        t.assertEqual(Mint.from_bytes(t.data(self.coin)).mint_authority, self.mint_authority)
+        realm_auth = pda(b"govv", t.dao)
+        realm_vault = t.wallet(self.coin, realm_auth)
+        t.send(Instruction(PROGRAM, pack("<BQ", 20, gov.END - VOTE_END), [
+            meta(t.dao, "sw"), meta(self.coin), meta(realm_vault), meta(realm_auth)]))
+        t.assertEqual(t.data(t.dao)[:4], b"GVRL")
+        args = pack("<B4Q", 23, START, DEPOSIT_END - START, vote_end - START, DEADLINE - VOTE_END)
+        self.begin = Instruction(PROGRAM, args, [meta(self.book, "sw"), meta(t.dao, "s"), *(
+            meta(k) for k in (self.coin, self.vault, self.authority, self.quote, self.ctx.insurance,
+                              self.ctx.buffer, self.ctx.ins, t.pool, self.lp_vault, t.lp, self.distributor,
+                              self.mint_authority, gov.INCENTIVES))])
+        if check_addresses:
+            # Keep the valid PDA and vault accounts. Only change one seed.
+            # The entire initialization must roll back in both cases.
+            t.reject(timed.replace(self.begin, 12, meta(t.create(208, gov.INCENTIVES))))
+            t.reject(timed.replace(self.begin, 9, meta(t.create(lp.SIZE, PROGRAM))))
+            t.assertEqual(t.data(self.book), bytes(536))
+        t.send(self.begin)
+        t.assertEqual(t.data(self.book)[:4], b"GGEN")
+        t.assertEqual(unpack_from("<8Q", t.data(self.book), 8),
+                      (SUPPLY, SUPPLY, 0, 0, START, DEPOSIT_END, vote_end, vote_end + DEPOSIT_END - START))
+        self.voters = t.alice, t.bob
+        self.ballots, self.authors, self.recipients, self.wallets = {}, {}, {}, {}
+        for voter in self.voters:
+            self.ballot(voter)
+        self.plan = self.new_plan(t.key())
+
+    def ballot(self, owner):
+        if owner not in self.ballots:
+            t = self.t
+            ballot = pda(b"GBAL", self.book, owner)
+            payer = t.bob if owner != t.bob else t.payer
+            t.send(Instruction(PROGRAM, bytes([26]), [meta(ballot, "w"), meta(payer, "sw"),
+                                                       meta(self.book), meta(owner, "s"), meta(SYSTEM)]))
+            t.assertEqual(t.data(ballot)[:4], b"GBAL")
+            t.assertEqual(t.data(ballot)[24:88], bytes(self.book) + bytes(owner))
+            self.ballots[owner] = ballot
+        return self.ballots[owner]
+
+    def new_plan(self, author, terms=TERMS):
+        t = self.t
+        plan = t.create(192, PROGRAM)
+        t.send(Instruction(PROGRAM, pack("<B11Q", 24, *terms),
+                           [meta(self.book), meta(plan, "sw"), meta(author, "s")]))
+        self.authors[plan] = author
+        t.assertEqual(t.data(plan)[:4], b"GPLN")
+        t.assertEqual(unpack_from("<8Q", t.data(plan), 128), tuple(terms[3:]))
+        return plan
+
+    def append_ix(self, recipient, amount, plan=None):
+        plan = plan or self.plan
+        entry = self.t.create(80, PROGRAM)
+        return Instruction(PROGRAM, pack("<BBQ", 25, recipient == self.lp_vault, amount), [
+            meta(self.book), meta(plan, "w"), meta(self.authors[plan], "s"), meta(entry, "sw"), meta(recipient)])
+
+    def append(self, recipient, amount, plan=None):
+        ix = self.append_ix(recipient, amount, plan)
+        self.t.send(ix)
+        entry = ix.accounts[3].pubkey
+        self.recipients[entry] = recipient
+        self.t.assertEqual(self.t.data(entry)[8:], pack("<Q", amount) + bytes(plan or self.plan) + bytes(recipient))
+        return entry
+
+    def deposit(self, owner, kind, amount, *, min_shares=1):
+        return bank.deposit(self.t, self.ctx, owner, kind, amount, self.book,
+                            self.ballot(owner), min_shares=min_shares)
+
+    def vote_ix(self, owner, plan=None, back=True):
+        return Instruction(PROGRAM, bytes([28 if back else 29]), [
+            meta(self.book, "w"), meta(plan or self.plan, "w"), meta(self.ballot(owner), "w"), meta(owner, "s")])
+
+    def vote(self, owner, plan=None):
+        self.t.send(self.vote_ix(owner, plan))
+
+    def retract(self, owner, plan=None):
+        self.t.send(self.vote_ix(owner, plan, False))
+
+    def seal_ix(self, plan=None):
+        return Instruction(PROGRAM, bytes([30]), [meta(self.book, "w"), meta(plan or self.plan)])
+
+    def seal(self, plan=None):
+        t = self.t
+        end = word(t, self.book, 56)
+        if t.vm.get_clock().slot < end:
+            t.vm.warp_to_slot(end)
+        t.send(self.seal_ix(plan))
+        t.assertEqual(t.data(self.book)[5], 1)
+        t.assertEqual(t.data(self.book)[88:120], bytes(plan or self.plan))
+
+    def claim_ix(self, entry):
+        recipient = self.recipients[entry]
+        if recipient == self.lp_vault:
+            caller, dest = meta(self.dao), self.lp_vault
+        else:
+            if recipient not in self.wallets:
+                self.wallets[recipient] = self.t.wallet(self.coin, recipient)
+            caller, dest = meta(recipient, "s"), self.wallets[recipient]
+        return Instruction(PROGRAM, bytes([31]), [
+            meta(self.book, "w"), meta(entry, "w"), caller, meta(self.vault, "w"), meta(self.coin),
+            meta(dest, "w"), meta(self.authority), meta(TOKEN)])
+
+    def claim(self, entry):
+        t = self.t
+        ix = self.claim_ix(entry)
+        dest = ix.accounts[5].pubkey
+        prior, remaining, amount = t.balance(dest), word(t, self.book, 16), word(t, entry, 8)
+        t.send(ix)
+        t.assertEqual(t.balance(dest), prior + amount)
+        t.assertEqual(t.data(entry)[5], 1)
+        t.assertEqual(word(t, self.book, 16), remaining - amount)
+        return dest
+
+    def expire_ix(self):
+        return Instruction(PROGRAM, bytes([32]), [meta(self.book, "w"), meta(self.vault, "w"),
+                                                  meta(self.coin, "w"), meta(self.authority), meta(TOKEN)])
+
+    def install_ix(self, entry, plan=None, fee=FEE):
+        t = self.t
+        return Instruction(PROGRAM, pack("<BQQQ", 6, fee, 0, 0), [
+            meta(t.pool, "sw"), meta(t.dao, "s"),
+            *(meta(k) for k in (*t.mints, *t.vaults, *t.treasury, t.lp, self.book, plan or self.plan, entry))])
+
+    def install(self, entry, plan=None, fee=FEE):
+        t = self.t
+        t.send(self.install_ix(entry, plan, fee))
+        t.assertEqual(word(t, t.pool, 8), fee)
+        t.assertEqual(t.pools()[0], (*map(t.balance, t.vaults), 0, 0))
+        t.send(Instruction(PROGRAM, pack("<B6Q", 16, timed.INTERVAL, timed.DELAY,
+                                         *timed.limbs(timed.SCALE), *timed.limbs(timed.SCALE // 40)),
+                           [meta(t.pool, "w"), meta(t.dao, "s")]))
+
+    def propose(self, plan=None):
+        t = self.t
+        t.proposal_key = t.create(144, PROGRAM)
+        payload = pack("<BBBQ", 21, 1, 1, 42) + bytes(self.ctx.insurance) + bytes(self.ctx.ins)
+        t.send(Instruction(PROGRAM, payload, [
+            meta(t.dao, "w"), meta(t.proposal_key, "sw"), meta(self.coin)]))
+        t.assertEqual(t.data(t.proposal_key)[:4], b"GVRP")
+        t.assertEqual(word(t, t.proposal_key, 128), Mint.from_bytes(t.data(self.coin)).supply)
+        self.end = word(t, t.proposal_key, 120)
+        t.decision = pda(b"FDEC", t.proposal_key)
+        t.send(Instruction(PROGRAM, bytes([17]), [
+            meta(t.decision, "w"), meta(t.bob, "sw"), meta(t.proposal_key), meta(t.pool), meta(SYSTEM)]))
+        t.assertEqual(word(t, t.decision, 160), 0)
+        t.claims_by_asset = [t.claims(mint) for mint in t.mints]
+        t.records = [c[0] for c in t.claims_by_asset]
+        t.claim_mints = [m for c in t.claims_by_asset for m in c[3:]]
+        t.lp_wallets = [t.wallet(m, t.lp) for m in t.claim_mints]
+        custody = [meta(k) for k in (*t.vaults, *t.lp_wallets)]
+        t.launch = Instruction(PROGRAM, bytes([11]), [
+            meta(t.pool, "w"), meta(t.decision), meta(t.proposal_key), *map(meta, t.records), *custody,
+            meta(self.coin), meta(self.book), meta(plan or self.plan)])
+        t.close = Instruction(PROGRAM, bytes([12]), [meta(t.pool, "w"), meta(t.decision), *custody])
+        self.observe = Instruction(PROGRAM, bytes([19]), [meta(t.pool), meta(t.decision, "w")])
+        t.settle = gov.finalize(t.proposal_key, t.decision)
+
+    def lock(self, owner, amount):
+        """Return a signed-owner release instruction for this one ticket."""
+        t = self.t
+        ticket = t.create(144, PROGRAM)
+        auth = pda(b"FLCK", ticket)
+        escrow = t.wallet(self.coin, auth)
+        coins = self.wallets[owner]
+        accounts = [meta(t.proposal_key), meta(t.decision, "w"), meta(t.pool), meta(owner, "s"),
+                    meta(coins, "w"), meta(self.coin), meta(escrow, "w"), meta(auth), meta(TOKEN)]
+        old, balance = word(t, t.decision, 160), t.balance(coins)
+        t.send(Instruction(PROGRAM, pack("<BQ", 34, amount), [meta(ticket, "sw"), *accounts]))
+        t.assertEqual(t.data(ticket)[8:], pack("<Q", amount) + bytes(t.decision) + bytes(owner)
+                      + bytes(self.coin) + bytes(escrow))
+        t.assertEqual(word(t, t.decision, 160), old + amount)
+        t.assertEqual((t.balance(coins), t.balance(escrow)), (balance - amount, amount))
+        return Instruction(PROGRAM, bytes([35]), [meta(ticket, "w"), *accounts])
+
+    def launch(self):
+        self.t.launch_check()
+
+
+class Cycle(unittest.TestCase):
+    def test_two_reserves_distribution_and_expired_proposal(self):
+        g = Genesis(check_addresses=True)
+        t, (alice, bob) = g.t, g.voters
+        insurance = g.deposit(alice, 0, 100_000)
+        buffer = g.deposit(bob, 1, 100_000)
+        self.assertEqual(word(t, g.book, 24), 200_000)
+        self.assertEqual(t.balance(g.ctx.vault), 200_000)
+        for p in (insurance, buffer):
+            self.assertEqual(word(t, p.receipt, 8), 99_000)
+            self.assertEqual(word(t, p.ballot, 8), 100_000)
+
+        lp_entry = g.append(g.lp_vault, LP_COIN)
+        first = g.append(alice, 4_000_000)
+        t.reject(g.vote_ix(alice))
+        second = g.append(bob, 4_000_000)
+        self.assertEqual(word(t, g.plan, 8), SUPPLY)
+        t.reject(g.append_ix(alice, 1))
+        t.vm.warp_to_slot(DEPOSIT_END)
+        g.vote(alice)
+        g.vote(bob)
+        g.retract(bob)
+        self.assertEqual(word(t, g.plan, 16), 100_000)
+        g.vote(bob)
+        self.assertEqual(word(t, g.plan, 16), 200_000)
+        self.assertEqual(word(t, g.book, 32), 200_000)
+        g.seal()
+        self.assertEqual(word(t, g.book, 80), DEADLINE)
+        g.claim(second)
+        g.claim(lp_entry)
+        g.claim(first)
+        t.reject(g.claim_ix(first))
+        self.assertEqual((word(t, g.book, 16), t.balance(g.vault)), (0, 0))
+        self.assertEqual(sum(map(t.balance, (g.lp_vault, *g.wallets.values()))), SUPPLY)
+        self.assertEqual(Mint.from_bytes(t.data(g.coin)).supply, SUPPLY)
+
+        g.install(lp_entry)
+        g.propose()
+        # A fractional minimum requires another whole atom. Deposits from
+        # different owners add up, and each ticket refunds independently.
+        amount = SUPPLY * STAKE // 10_000
+        a = g.lock(alice, amount)
+        t.reject(t.launch)
+        b = g.lock(bob, 1)
+        g.launch()
+        t.reject(a)
+        t.vm.warp_to_slot(g.end)
+        t.reject(b)
+        t.send(g.observe)
+        self.assertEqual(t.data(t.decision)[5], 1)
+        t.send(t.settle)
+        self.assertEqual(t.data(t.decision)[4], lp.FAIL)
+        self.assertEqual(t.data(t.proposal_key)[7], 1)
+        t.send(b)
+        self.assertEqual(word(t, t.decision, 160), amount)
+        t.send(t.close)
+        t.closed((LP_COIN, TARGET, 0, 0))
+        t.send(a)
+        t.reject(a)
+        self.assertEqual(word(t, t.decision, 160), 0)
+        self.assertEqual([t.balance(g.wallets[k]) for k in g.voters], [4_000_000, 4_000_000])
+        self.assertEqual([t.balance(ix.accounts[7].pubkey) for ix in (a, b)], [0, 0])
+
+    def test_one_ballot_two_pools_and_queued_exit(self):
+        g = Genesis(delay=2)
+        t, (alice, bob) = g.t, g.voters
+        first = g.deposit(alice, 0, 100_000)
+        second = g.deposit(alice, 1, 75_000)
+        g.deposit(alice, 1, 25_000)
+        g.append(g.lp_vault, LP_COIN)
+        g.append(alice, SUPPLY - LP_COIN)
+        g.vote(alice)
+        self.assertEqual(word(t, g.plan, 16), 200_000)
+        t.reject(bank.exit_ix(g.ctx, first, op=36))
+        t.reject(bank.deposit_ix(t, g.ctx, alice, 1, 1_000, g.book, g.ballot(alice)))
+        g.retract(alice)
+        self.assertEqual(word(t, g.book, 32), 0)
+        t.reject(timed.replace(bank.exit_ix(g.ctx, first, op=36), 2, meta(bob, "s")))
+        bank.exit(t, g.ctx, first, op=36)
+        bank.exit(t, g.ctx, first, op=39)
+        t.reject(bank.exit_ix(g.ctx, first))
+        bank.exit(t, g.ctx, first, op=36)
+        t.reject(bank.exit_ix(g.ctx, first))
+        t.vm.warp_to_slot(START + 2)
+        self.assertEqual(bank.exit(t, g.ctx, first), 99_000)
+        self.assertEqual(word(t, second.ballot, 8), 100_000)
+        self.assertEqual(word(t, g.book, 24), 100_000)
+        g.vote(alice)
+        self.assertEqual(word(t, g.book, 32), 100_000)
+        g.seal()
+        bank.exit(t, g.ctx, second, op=36)
+        t.vm.warp_to_slot(VOTE_END + 2)
+        self.assertEqual(bank.exit(t, g.ctx, second), 99_000)
+        self.assertEqual(word(t, g.book, 24), 100_000)
+        self.assertEqual(word(t, second.ballot, 8), 0)
+
+    def test_retraction_after_vote_end(self):
+        g = Genesis()
+        t, (alice, _) = g.t, g.voters
+        g.deposit(alice, 0, 100_000)
+        g.append(g.lp_vault, SUPPLY)
+        g.vote(alice)
+        t.vm.warp_to_slot(VOTE_END)
+        t.reject(g.vote_ix(alice, back=False))
+        t.vm.warp_to_slot(TRIGGER_END - 1)
+        t.reject(g.vote_ix(alice, back=False))
+
+    def test_exact_half_turnout_and_exact_half_support(self):
+        for split in (False, True):
+            with self.subTest(split=split):
+                g = Genesis()
+                t, (alice, bob) = g.t, g.voters
+                first = g.deposit(alice, 0, 100_000)
+                second = g.deposit(bob, 1, 100_000)
+                g.append(g.lp_vault, SUPPLY)
+                g.vote(alice)
+                g.vote(alice)
+                if split:
+                    other = g.new_plan(bob)
+                    g.append(g.lp_vault, SUPPLY, other)
+                    g.vote(bob, other)
+                self.assertEqual(word(t, g.book, 32), 200_000 if split else 100_000)
+                self.assertEqual(word(t, g.plan, 16), 100_000)
+                t.vm.warp_to_slot(VOTE_END)
+                t.reject(g.vote_ix(bob))
+                # Bob abstained in the first case. Neither voter nor abstainer
+                # can reduce the denominator while a plan can still be sealed.
+                t.reject(bank.exit_ix(g.ctx, second))
+                t.reject(g.seal_ix())
+                if split:
+                    t.reject(g.seal_ix(other))
+                t.vm.warp_to_slot(TRIGGER_END - 1)
+                t.reject(bank.exit_ix(g.ctx, first))
+                t.reject(bank.exit_ix(g.ctx, second))
+                t.vm.warp_to_slot(TRIGGER_END)
+                frozen = t.data(g.book)[24:40]
+                self.assertEqual(frozen, pack("<QQ", 200_000, 200_000 if split else 100_000))
+                for p in (second, first):
+                    self.assertEqual(bank.exit(t, g.ctx, p), 99_000)
+                    self.assertEqual(word(t, p.ballot, 8), 0)
+                    self.assertEqual(t.data(g.book)[24:40], frozen)
+                self.assertEqual(t.balance(g.ctx.vault), 2_000)
+                t.reject(g.seal_ix())
+
+    def test_double_majority_by_one_atom_and_last_confirmation_slot(self):
+        g = Genesis()
+        t, (alice, bob) = g.t, g.voters
+        first = g.deposit(alice, 0, 50_001)
+        second = g.deposit(bob, 1, 50_000)
+        idle = g.deposit(t.key(), 0, 99_999)
+        other = g.new_plan(bob)
+        winner = g.append(g.lp_vault, SUPPLY)
+        loser = g.append(g.lp_vault, SUPPLY, other)
+        g.vote(alice)
+        g.vote(bob, other)
+        frozen = pack("<QQ", 200_000, 100_001)
+        self.assertEqual(t.data(g.book)[24:40], frozen)
+        last = TRIGGER_END - 1
+        t.vm.warp_to_slot(last)
+        t.reject(g.seal_ix(other))
+        t.reject(bank.exit_ix(g.ctx, idle))
+        g.seal()
+        deadline = last + (DEADLINE - VOTE_END)
+        self.assertEqual(word(t, g.book, 80), deadline)
+        for p, weight in ((idle, 0), (first, 50_001), (second, 50_000)):
+            bank.exit(t, g.ctx, p)
+            self.assertEqual(word(t, p.ballot, 8), 0)
+            self.assertEqual(word(t, p.ballot, 16), weight)
+            self.assertEqual(t.data(g.book)[24:40], frozen)
+        self.assertEqual((word(t, g.plan, 16), word(t, other, 16)), (50_001, 50_000))
+        t.vm.warp_to_slot(deadline - 1)
+        t.reject(g.claim_ix(loser))
+        g.claim(winner)
+        self.assertEqual(t.balance(g.lp_vault), SUPPLY)
+
+    def test_buffer_loss_before_vote_preserves_nominal_weight(self):
+        # The signed oracle updates and liquidation take 62 slots.
+        g = Genesis(vote_end=START + 70)
+        t, (alice, bob) = g.t, g.voters
+        g.deposit(alice, 0, 99_999)
+        buffer = g.deposit(bob, 1, 100_000)
+        g.append(g.lp_vault, SUPPLY)
+        bank.liquidate_short(t, g.ctx, 50_000)
+        self.assertLess(t.vm.get_clock().slot, word(t, g.book, 56))
+        self.assertEqual(word(t, g.ctx.market, 392), 50_000)
+        # Only Bob votes. His nominal deposit still clears quorum.
+        g.vote(bob)
+        self.assertEqual(word(t, g.plan, 16), 100_000)
+        g.seal()
+        self.assertEqual(bank.exit(t, g.ctx, buffer), 49_500)
+        self.assertEqual(t.data(g.book)[24:40], pack("<QQ", 199_999, 100_000))
+        self.assertEqual(word(t, buffer.ballot, 16), 100_000)
+
+    def test_buffer_receipt_after_real_core_liquidation(self):
+        for loss in (50_000, 100_000):
+            with self.subTest(loss=loss):
+                g = Genesis()
+                t, (alice, bob) = g.t, g.voters
+                insured = g.deposit(alice, 0, 100_000)
+                buffer = g.deposit(bob, 1, 100_000)
+                g.append(g.lp_vault, SUPPLY)
+                g.vote(alice)
+                g.vote(bob)
+                g.seal()
+                frozen = t.data(g.book)[24:40]
+                bank.liquidate_short(t, g.ctx, loss)
+                self.assertEqual(word(t, buffer.receipt, 8), 99_000)
+                if loss < 100_000:
+                    # 99,000 of 100,000 shares redeem against 50,000 cash.
+                    t.reject(bank.exit_ix(g.ctx, buffer, op=38))
+                    t.reject(bank.exit_ix(g.ctx, buffer, minimum=49_501))
+                    self.assertEqual(bank.exit(t, g.ctx, buffer, minimum=49_500), 49_500)
+                    self.assertEqual(word(t, g.ctx.market, 392), 500)
+                else:
+                    t.reject(bank.exit_ix(g.ctx, buffer))
+                    self.assertEqual(bank.exit(t, g.ctx, buffer, op=38), 0)
+                    t.reject(bank.exit_ix(g.ctx, buffer, op=38))
+                self.assertEqual(word(t, buffer.ballot, 8), 0)
+                self.assertEqual(word(t, insured.ballot, 8), 100_000)
+                self.assertEqual(word(t, insured.receipt, 8), 99_000)
+                self.assertEqual(t.data(g.book)[24:40], frozen)
+
+    def test_claim_at_last_slot_and_burn_only_unclaimed_atoms(self):
+        g = Genesis()
+        t, (alice, bob) = g.t, g.voters
+        g.deposit(alice, 0, 10_000)
+        lp_row = g.append(g.lp_vault, LP_COIN)
+        first = g.append(alice, 4_000_000)
+        second = g.append(bob, 4_000_000)
+        g.vote(alice)
+        t.reject(g.seal_ix())
+        g.seal()
+        t.reject(g.seal_ix())
+        t.reject(g.install_ix(lp_row))
+        g.claim(lp_row)
+        t.reject(g.install_ix(lp_row, fee=FEE + 1))
+        t.vm.warp_to_slot(DEADLINE - 1)
+        coins = g.claim(first)
+        # A transfer made separately from Genesis is outside the expiry burn.
+        t.send(Instruction(TOKEN, pack("<BQB", 12, 1, 6), [
+            meta(coins, "w"), meta(g.coin), meta(g.vault, "w"), meta(alice, "s")]))
+        t.reject(g.expire_ix())
+        t.vm.warp_to_slot(DEADLINE)
+        t.reject(g.claim_ix(second))
+        t.send(g.expire_ix())
+        self.assertEqual(word(t, g.book, 16), 0)
+        self.assertEqual(t.balance(g.vault), 1)
+        self.assertEqual(Mint.from_bytes(t.data(g.coin)).supply, SUPPLY - 4_000_000)
+        t.reject(g.claim_ix(second))
+        t.reject(g.expire_ix())
+
+    def test_launch_uses_current_supply_after_expiry_burn(self):
+        g = Genesis()
+        t, (alice, bob) = g.t, g.voters
+        g.deposit(alice, 0, 100_000)
+        lp_row = g.append(g.lp_vault, LP_COIN)
+        first = g.append(alice, 4_000_000)
+        unclaimed = 4_000_000
+        g.append(bob, unclaimed)
+        g.vote(alice)
+        g.seal()
+        g.claim(lp_row)
+        g.claim(first)
+        g.install(lp_row)
+        g.propose()
+        new_supply = SUPPLY - unclaimed
+        threshold = (new_supply * STAKE + 9_999) // 10_000
+        g.lock(alice, threshold - 1)
+        one = g.lock(alice, 1)
+        t.reject(t.launch)
+        t.vm.warp_to_slot(DEADLINE)
+        t.send(g.expire_ix())
+        self.assertEqual(Mint.from_bytes(t.data(g.coin)).supply, new_supply)
+        self.assertEqual(word(t, t.proposal_key, 128), SUPPLY)
+        t.send(one)
+        t.reject(t.launch)
+        g.lock(alice, 1)
+        g.launch()
+        self.assertEqual(word(t, t.decision, 160), threshold)
+
+    def test_prelaunch_retraction_then_pass_and_ticket_refund(self):
+        g = Genesis()
+        t, (alice, bob) = g.t, g.voters
+        g.deposit(alice, 0, 100_000)
+        lp_row = g.append(g.lp_vault, LP_COIN)
+        claimant = g.append(alice, SUPPLY - LP_COIN)
+        g.vote(alice)
+        g.seal()
+        g.claim(lp_row)
+        coins = g.claim(claimant)
+        g.install(lp_row)
+        g.propose()
+        threshold = (SUPPLY * STAKE + 9_999) // 10_000
+        prior = g.lock(alice, threshold)
+        t.reject(timed.replace(prior, 4, meta(bob, "s")))
+        t.send(prior)
+        t.reject(prior)
+        self.assertEqual(t.balance(coins), SUPPLY - LP_COIN)
+        t.reject(t.launch)
+        refund = g.lock(alice, threshold)
+        g.launch()
+        t.reject(refund)
+
+        # Buy PASS claims with actual split USDC. This trader only needs
+        # conditional quote tokens to trade and conditional COIN to receive.
+        live = timed.live
+        quote = t.wallet(g.quote, alice, 250_000)
+        trader = []
+        for i, source in enumerate((coins, quote)):
+            yes, no = t.claims_by_asset[i][3:]
+            trader.append((source, t.wallet(yes, alice), t.wallet(no, alice)))
+        t.send(t.claim_action(1, pack("<BQ", 3, 250_000), alice, trader[1]))
+        order = Order(t, trader)
+        t.send(live.BUDGET, order.swap(live.PASS, live.BUY, 250_000))
+        self.assertGreater(t.balance(trader[0][live.PASS]), 0)
+        tick = Instruction(PROGRAM, bytes([18]), [meta(t.pool, "w"), meta(t.decision)])
+        t.vm.warp_to_slot(VOTE_END + timed.DELAY + timed.INTERVAL)
+        t.send(tick)
+        t.vm.warp_to_slot(g.end)
+        t.send(g.observe)
+        t.reject(refund)
+        t.send(t.settle)
+        self.assertEqual(t.data(t.decision)[4], live.PASS)
+        self.assertEqual(t.data(t.proposal_key)[4], 1)
+        t.send(refund)
+        self.assertEqual(t.balance(coins), SUPPLY - LP_COIN)
+        self.assertEqual(word(t, t.decision, 160), 0)
+        t.reject(refund)
+        expected = live.branch(t.pools(), live.PASS)
+        for i in (0, 1):
+            if any(t.balance(k) for k in t.lp_wallets[2 * i:2 * i + 2]):
+                t.send(Instruction(PROGRAM, bytes([13 + i]), [
+                    meta(t.pool), meta(t.decision), meta(t.lp), *order.asset(i), meta(TOKEN), meta(PROGRAM)]))
+        t.send(t.close)
+        t.closed(expected)
+        for i in (0, 1):
+            t.send(t.claim_action(i, bytes([5]), alice, trader[i]))
+        self.assertEqual(t.balance(coins) + t.balance(g.lp_vault), SUPPLY)
+        self.assertEqual(t.balance(quote) + t.balance(t.vaults[1]), TARGET + 250_000)
+
+
+class Order:
+    """Reuse the live exchange ABI with the trader's Genesis-funded wallets."""
+    asset, swap = timed.live.History.asset, timed.live.History.swap
+
+    def __init__(self, t, wallets):
+        self.t, self.wallets = t, wallets
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", type=Path, default=BUILD)
+    args, remaining = parser.parse_known_args()
+    BUILD = args.build
+    unittest.main(argv=[__file__, *remaining])

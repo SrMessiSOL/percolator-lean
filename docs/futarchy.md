@@ -7,7 +7,9 @@ and Incentives have no new instructions or privileges.
 **Development only.** The standalone settlement tests supply both records
 in LiteSVM. The [timed entry](futarchy-live.md) opens a realm and proposal,
 creates its own decision record, trades on three markets and seals the
-observations. The proof for the full governance history remains open.
+observations. The [Genesis entry](futarchy-genesis.md) adds insurance-backed
+voting, COIN distribution and the activation threshold. The proof for the
+full governance history remains open.
 
 ## What to review
 
@@ -17,11 +19,11 @@ observations. The proof for the full governance history remains open.
   reads, the decision, the declared writes and handler bounds
 
 The settlement takes exactly two writable accounts, a 144-byte GVRP and
-a 160-byte FDEC. The instruction is a single byte, 0. The observation binds
+a 168-byte FDEC. The instruction is a single byte, 0. The observation binds
 the proposal key, number, realm and voting deadline. Its two integer TWAPs
 use the same scale and window. Each has two 64-bit words. The low words
 are at offsets 88 and 96, the high words at 112 and 120. The timed entry
-binds its pool at offset 128.
+binds its pool at offset 128. Genesis tracks locked COIN at offset 160.
 
 PASS requires a strictly higher TWAP, positive prices and no recorded gap.
 An unsealed record is refused. Timed seals even when observations are

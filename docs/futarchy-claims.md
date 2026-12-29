@@ -60,7 +60,7 @@ The [integrated LP program](futarchy-lp.md) binds two vault records and
 four conditional wallets to the pool when a proposal launches. It reuses
 the same redemption handler. [Live and Timed](futarchy-live.md) add trading
 against this liquidity. Timed also opens the realm and proposal, creates
-the 160-byte FDEC and seals the two observed prices. Do not fund these
+the 168-byte FDEC and seals the two observed prices. Do not fund these
 draft programs on a network.
 
 ## Reproduce

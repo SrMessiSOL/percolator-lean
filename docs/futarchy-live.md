@@ -7,9 +7,10 @@ trading for comparison with MetaDAO. Its tests supply the observation
 record. Each test loads one entry in a fresh LiteSVM bank.
 
 **Development only.** Timed reuses the original governance handlers for
-realm and proposal creation. Genesis, stake-based admission, selection
+realm and proposal creation. The [Genesis entry](futarchy-genesis.md)
+adds the election and checks locked COIN when opening PASS/FAIL. Selection
 of the canonical claim pair and later governance changes to the fee
-are outside these handlers.
+remain separate work.
 
 ## Running a timed decision
 
@@ -100,8 +101,9 @@ continue to require a positive quantity.
 ## Observation rules and storage
 
 [Clock initialization](../Percolator/Futarchy/Impl/ClockInit.lean) creates
-one 160-byte decision PDA per proposal using `[b"FDEC", proposal]`. Bytes
-128–159 bind the pool. The current 736-byte FSPT extends the
+one 168-byte decision PDA per proposal using `[b"FDEC", proposal]`. Bytes
+128–159 bind the pool. Bytes 160–167 track aggregate COIN support for
+[Genesis admission](futarchy-genesis.md). The current 736-byte FSPT extends the
 [LP layout](futarchy-lp.md) with the following fields. Each u128 holds
 the low u64 followed by the high u64.
 

@@ -43,7 +43,7 @@ def ClockCreation : Prop := ∀ (v : Mandate) (slot : UInt64) (bump : UInt8),
   createDecision.contents v slot () bump = Decision.init
     { outcome := 0, liquidityGap := 0, reserved := 0, proposal := v.key, realm := v.realm
       proposalId := v.number, endSlot := v.deadline, passLow := 0, failLow := 0
-      coveredThrough := 0, passHigh := 0, failHigh := 0, pool := v.liquidity }
+      coveredThrough := 0, passHigh := 0, failHigh := 0, pool := v.liquidity, lockedCoin := 0 }
 
 open LP.Launch in
 /-- The decision must select this pool. Launch inherits the exact LP

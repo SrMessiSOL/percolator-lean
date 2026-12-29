@@ -32,7 +32,7 @@ theorem lpLaunchBinding : LPLaunchBinding := by
   intro slot a v
   dsimp only
   intro read
-  svm_query_ok [launchHandler, idle, Decision.q.outcome, Decision.q.liquidityGap, Decision.q.proposal,
+  svm_query_ok [launchHandler, launchWith, idle, Decision.q.outcome, Decision.q.liquidityGap, Decision.q.proposal,
     Decision.q.realm, Decision.q.proposalId, Decision.q.endSlot, Pool.q.dao, GovProposal.q.passed,
     GovProposal.q.pad, GovProposal.q.actionKind, GovProposal.q.realm, GovProposal.q.proposalId,
     GovProposal.q.votingEndSlot, Vault.q.decision, Vault.q.collateralMint, Pool.q.baseMint,
@@ -79,7 +79,7 @@ private theorem has_backing (v : Inventory) (s : Leg) :
 theorem lpBacking : LPBacking := by
   constructor
   · intro slot v t
-    simp [launchHandler, Scalar.eval_ok_bind, Scalar.eval_ok_require, has_backing]
+    simp [launchHandler, launchWith, Scalar.eval_ok_bind, Scalar.eval_ok_require, has_backing]
   · intro slot v s
     simp [closeHandler, Scalar.eval_ok_bind, Scalar.eval_ok_pure, has_backing]
 

@@ -124,8 +124,9 @@ structure Terms where
   minBase : UInt64
   minQuote : UInt64
 
-open Init in
-@[inline] def initHandler (sig : PdaSigner (Fin count)) (_ : UInt64) : Handler 1 (Fin count) 25 Terms Unit where
+@[inline] def initWith {n : Nat}
+    (pool dao baseMint quoteMint baseVault quoteVault baseTreasury quoteTreasury authority : Fin n)
+    (sig : PdaSigner (Fin n)) (_ : UInt64) : Handler 1 (Fin n) 25 Terms Unit where
   targets := fun _ => pool
   specs := [(pool, {signer := true, writable := true, owner := .program, tag := some (0, 0),
                     minSize := Pool.size, exactSize := some Pool.size}),
@@ -155,5 +156,9 @@ open Init in
     .quoteMint v.mintB, .baseVault v.vaultA, .quoteVault v.vaultB,
     .baseTreasury v.treasuryA, .quoteTreasury v.treasuryB, .minBase v.minBase, .minQuote v.minQuote]
   event := fun v _ _ => ⟨0, v.rate, v.x, v.y, 0⟩
+
+open Init in
+@[inline] def initHandler (sig : PdaSigner (Fin count)) (now : UInt64) : Handler 1 (Fin count) 25 Terms Unit :=
+  initWith pool dao baseMint quoteMint baseVault quoteVault baseTreasury quoteTreasury authority sig now
 
 end Percolator.Futarchy.Spot
