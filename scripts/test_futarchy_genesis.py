@@ -361,6 +361,69 @@ class Cycle(unittest.TestCase):
         self.assertEqual(word(t, g.book, 16), SUPPLY - LP_COIN)
         self.assertEqual(t.balance(g.vault), SUPPLY - LP_COIN)
 
+    def test_ballot_rewards_for_both_receipts_after_exit(self):
+        g = Genesis()
+        t, (alice, bob) = g.t, g.voters
+        insured = g.deposit(alice, 0, 100_000)
+        buffer = g.deposit(alice, 1, 100_000)
+        row = g.append(g.lp_vault, SUPPLY)
+        g.vote(alice)
+        g.seal()
+        g.claim(row)
+        t.send(g.emission_rent(), g.activate_emissions_ix(row))
+        cfg = g.distributor
+        opened = word(t, cfg, 136)
+        length = word(t, cfg, 128)
+        dest = t.wallet(g.coin, alice)
+        other = t.wallet(g.coin, bob)
+        ballot_before = t.data(insured.ballot)
+        routes = []
+        for p, cap in ((insured, 3_000), (buffer, 7_000)):
+            target = pda(b"inct", cfg, p.pool, program=gov.INCENTIVES)
+            epoch = pda(b"incp", target, bytes(8), program=gov.INCENTIVES)
+            checkpoint = pda(b"incc", cfg, p.receipt, program=gov.INCENTIVES)
+            t.send(Instruction(gov.INCENTIVES, pack("<BQ", 1, 0), [
+                meta(cfg, "w"), meta(target, "w"), meta(epoch, "w"), meta(t.bob, "sw"), meta(SYSTEM)]))
+            self.assertEqual(word(t, epoch, 48), cap)
+            accounts = [meta(g.book), meta(p.ballot), meta(alice, "s"), meta(cfg), meta(target),
+                        meta(p.receipt), meta(checkpoint, "w"), meta(gov.INCENTIVES)]
+            setup = Instruction(PROGRAM, bytes([42]), [
+                accounts[0], meta(p.ballot, "w"), *accounts[2:], meta(SYSTEM)])
+            rent = t.vm.minimum_balance_for_rent_exemption(160)
+            t.send(transfer(TransferParams(from_pubkey=t.payer, to_pubkey=checkpoint, lamports=rent)), setup)
+            self.assertEqual(t.data(checkpoint)[:4], b"INCK")
+            self.assertEqual(t.data(checkpoint)[72:136], bytes(p.receipt) + bytes(p.ballot))
+            submit = Instruction(PROGRAM, bytes([43, 0]), [*accounts, meta(epoch, "w")])
+            claim = Instruction(PROGRAM, bytes([44]), [*accounts, meta(epoch, "w"), meta(g.coin, "w"),
+                meta(dest, "w"), meta(g.mint_authority), meta(TOKEN)])
+            routes.append((p, cap, epoch, checkpoint, submit, claim))
+
+        self.assertEqual(t.data(insured.ballot), ballot_before)
+        t.vm.warp_to_slot(opened + length)
+        for p, cap, epoch, checkpoint, submit, claim in routes:
+            t.reject(timed.replace(submit, 2, meta(bob, "s")))
+            t.send(submit)
+            self.assertEqual(word(t, checkpoint, 152), 99_000)
+            self.assertEqual(word(t, epoch, 56), 99_000)
+            t.reject(claim)
+            self.assertEqual(bank.exit(t, g.ctx, p), 99_000)
+        self.assertEqual(word(t, insured.ballot, 8), 0)
+        t.vm.warp_to_slot(opened + length + length // 2)
+        t.reject(timed.replace(routes[0][-1], 6, meta(routes[1][3], "w")))
+        paid = 0
+        for p, cap, epoch, checkpoint, _, claim in routes:
+            t.reject(timed.replace(claim, 10, meta(other, "w")))
+            t.send(claim)
+            paid += cap
+            self.assertEqual(t.balance(dest), paid)
+            self.assertEqual(t.balance(other), 0)
+            self.assertEqual(t.data(checkpoint)[4], 1)
+            self.assertEqual(word(t, epoch, 64), cap)
+            self.assertEqual(Mint.from_bytes(t.data(g.coin)).supply, SUPPLY + paid)
+            t.reject(claim)
+        self.assertEqual(t.balance(g.lp_vault), SUPPLY)
+        self.assertEqual(word(t, g.book, 16), 0)
+
     def test_two_reserves_distribution_and_expired_proposal(self):
         g = Genesis(check_addresses=True)
         t, (alice, bob) = g.t, g.voters
