@@ -54,6 +54,7 @@ jobs:
           python -B scripts/test_futarchy.py build/futarchy_claims.so --incentives build/incentives_module.so -v
           python -B scripts/test_futarchy_flow.py --build build -v
       - name: Verify all three sets of promises and implementation boundaries
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py

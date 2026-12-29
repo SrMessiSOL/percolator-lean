@@ -23,6 +23,10 @@ structure Plan where
   pass : UInt64
   fail : UInt64
 
+/-- Keep selection outside the checked subtraction's control flow. -/
+@[noinline] def winningBalance (outcome : UInt8) (yes no : UInt64) : UInt64 :=
+  if outcome == 1 then yes else no
+
 @[inline] def plan (op : UInt8) (v : Balances) : Scalar Plan := do
   if op == 3 then
     Scalar.require (v.outcome == 0 && v.amount > 0) Err.invalidArgument
@@ -36,7 +40,7 @@ structure Plan where
   else
     Scalar.require (op == 5 && (v.outcome == 1 || v.outcome == 2) && (v.pass > 0 || v.fail > 0))
       Err.invalidArgument
-    let pay := if v.outcome == 1 then v.pass else v.fail
+    let pay := winningBalance v.outcome v.pass v.fail
     let locked ← checkedSub v.locked pay
     return ⟨locked, pay, v.pass, v.fail⟩
 
