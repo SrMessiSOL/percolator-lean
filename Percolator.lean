@@ -224,10 +224,15 @@ import Percolator.Matchers.Audit.MatchersAll
 import Percolator.Matchers.Audit.PropAmmWithCore
 import Percolator.Matchers.Audit.MatcherTrade
 import Percolator.Matchers.Audit.PropAmmTrade
+import Percolator.Matchers.Audit.LimitBookTrade
 import Percolator.Matchers.Proofs.CalleeRan
 import Percolator.Matchers.Proofs.MatcherTrade
 import Percolator.Matchers.Proofs.PropAmmTrade
 import Percolator.Matchers.Proofs.PropAmmTradeExample
+import Percolator.Matchers.Proofs.CanTradeFrame
+import Percolator.Matchers.Proofs.LimitBookTrade
+import Percolator.Matchers.Proofs.LimitBookTradeExample
+import Percolator.Matchers.Proofs.LimitBookTradeNV
 import Percolator.Core.Proofs.MakerIsSafe
 import Percolator.Core.Proofs.MakerIsSafeExample
 import Percolator.Matchers.Abi.LimitBook
