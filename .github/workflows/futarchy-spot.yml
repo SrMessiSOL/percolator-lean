@@ -51,14 +51,23 @@ jobs:
           lake env "$compiler" build Percolator.FutarchyTimedModule Percolator.Futarchy.Timed.dispatch -o build/futarchy_timed.so --certify &
           timed=$!
           wait "$live"
-          wait "$timed"
+          timed_status=0
+          wait "$timed" || timed_status=$?
           lake build --wfail Percolator.IncentivesModule
           lake env "$compiler" build Percolator.FutarchySpotModule Percolator.Futarchy.Spot.dispatch -o build/futarchy_spot.so --certify
           lake env "$compiler" build Percolator.FutarchyClaimsModule Percolator.Futarchy.Claims.dispatch -o build/futarchy_claims.so --certify
           lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry -o build/incentives_module.so --certify
           lake env "$compiler" build Percolator.FutarchyLPModule Percolator.Futarchy.LP.dispatch -o build/futarchy_lp.so --certify
+          if [ "$timed_status" != 0 ]; then
+            for op in configure issue start observe sealDecision openRealm propose; do
+              echo "====== $op ======"
+              lake env "$compiler" build Percolator.FutarchyTimedModule "Percolator.Futarchy.Timed.$op" -o "$RUNNER_TEMP/$op.so" --certify || echo "$op failed separately"
+            done
+          fi
           sha256sum build/*.so
+          exit "$timed_status"
       - name: Signed spot, claims, settlement, veto and Incentives tests in LiteSVM
+        if: ${{ !cancelled() && hashFiles('build/futarchy_live.so') != '' }}
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
@@ -75,16 +84,18 @@ jobs:
           python -B scripts/test_futarchy_lp.py --build build -v || failed=1
           exit "$failed"
       - name: Compare LP launch, recovery and direct spot with pinned MetaDAO Rust
-        if: ${{ !cancelled() && hashFiles('build/futarchy_live.so') != '' && hashFiles('build/futarchy_timed.so') != '' }}
+        if: ${{ !cancelled() && hashFiles('build/futarchy_live.so') != '' }}
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/venv/bin/activate"
           git init -q "$RUNNER_TEMP/metadao"
           git -C "$RUNNER_TEMP/metadao" fetch --quiet --depth 1 https://github.com/MetaDAOproject/programs.git 9736d016c3d1ee39560d8aee6a1148769f3e2e3a
-          python -B scripts/compare_live.py "$RUNNER_TEMP/metadao" --build build
-          python -B scripts/compare_timed.py "$RUNNER_TEMP/metadao" --build build
-          python -B scripts/compare_lp.py "$RUNNER_TEMP/metadao" --build build
-          python -B scripts/compare_spot.py "$RUNNER_TEMP/metadao" build/futarchy_spot.so
+          failed=0
+          python -B scripts/compare_live.py "$RUNNER_TEMP/metadao" --build build || failed=1
+          python -B scripts/compare_timed.py "$RUNNER_TEMP/metadao" --build build || failed=1
+          python -B scripts/compare_lp.py "$RUNNER_TEMP/metadao" --build build || failed=1
+          python -B scripts/compare_spot.py "$RUNNER_TEMP/metadao" build/futarchy_spot.so || failed=1
+          exit "$failed"
       - name: Verify promises and implementation boundaries
         if: ${{ !cancelled() }}
         run: |
