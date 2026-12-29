@@ -1,0 +1,23 @@
+import Percolator.FutarchyLPModule
+import Percolator.Futarchy.Impl.Live
+
+/-! Active spot and conditional trading under the DAO pool's own authority. -/
+set_option autoImplicit false
+
+namespace Percolator.Futarchy.Live
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DslGenericEntry
+
+def exchange (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Swap.count
+    (fun i => Handler.entryPda ((Spot.authorityOf Swap.pool Swap.authority).storedBump Swap.pool Spot.Pool.bumpOff)
+      swapHandler Err.invalidArgument (input := i)) Err.invalidArgument input)
+
+def rows : CheckedDispatch.OpcodeRows :=
+  [(0, settle), (1, cancel), (2, Claims.create), (3, Claims.split), (4, Claims.merge), (5, Claims.redeem),
+   (6, Spot.initializePool), (7, Spot.sell), (8, Spot.buy), (9, Spot.collectBase), (10, Spot.collectQuote),
+   (11, LP.launch), (12, LP.release), (13, LP.redeemBase), (14, LP.redeemQuote), (15, exchange)]
+
+def dispatch (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.dispatchRows rows Err.invalidInstructionData input)
+
+end Percolator.Futarchy.Live

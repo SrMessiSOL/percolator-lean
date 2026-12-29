@@ -1,4 +1,4 @@
-name: DAO LP, spot, claims and governance
+name: Live markets, LP and governance
 on:
   push:
     branches: [ci/futarchy-spot]
@@ -32,7 +32,7 @@ jobs:
           key: spot-lean-svm-linux-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
           enableCrossOsArchive: false
       - name: Build the locked modules
-        run: lake build --wfail Percolator.FutarchyLPModule Percolator.FutarchyClaimsModule Percolator.FutarchySpotModule Percolator.IncentivesModule
+        run: lake build --wfail Percolator.FutarchyLiveModule Percolator.FutarchyLPModule Percolator.FutarchyClaimsModule Percolator.FutarchySpotModule Percolator.IncentivesModule
       - name: Build native compiler
         run: lake build lean-svm:lean-svm
       - name: Certify LP, spot, claims and Incentives
@@ -40,6 +40,7 @@ jobs:
           set -euo pipefail
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.FutarchyLiveModule Percolator.Futarchy.Live.dispatch -o build/futarchy_live.so --certify
           lake env "$compiler" build Percolator.FutarchySpotModule Percolator.Futarchy.Spot.dispatch -o build/futarchy_spot.so --certify
           lake env "$compiler" build Percolator.FutarchyClaimsModule Percolator.Futarchy.Claims.dispatch -o build/futarchy_claims.so --certify
           lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry -o build/incentives_module.so --certify
@@ -50,6 +51,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           pip install --only-binary=:all: solders==0.29.0
+          python -B scripts/test_futarchy_live.py --build build -v
           python -B scripts/test_futarchy_spot.py build/futarchy_spot.so -v
           python -B scripts/test_futarchy_claims.py build/futarchy_claims.so -v
           python -B scripts/test_futarchy.py build/futarchy_claims.so --incentives build/incentives_module.so -v
@@ -61,6 +63,7 @@ jobs:
           source "$RUNNER_TEMP/venv/bin/activate"
           git init -q "$RUNNER_TEMP/metadao"
           git -C "$RUNNER_TEMP/metadao" fetch --quiet --depth 1 https://github.com/MetaDAOproject/programs.git 9736d016c3d1ee39560d8aee6a1148769f3e2e3a
+          python -B scripts/compare_live.py "$RUNNER_TEMP/metadao" --build build
           python -B scripts/compare_lp.py "$RUNNER_TEMP/metadao" --build build
           python -B scripts/compare_spot.py "$RUNNER_TEMP/metadao" build/futarchy_spot.so
       - name: Verify promises and implementation boundaries
@@ -68,6 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py
+          lake build --wfail Percolator.Verify.ImplCheck.FutarchyLive
           lake build --wfail Percolator.Verify.ImplCheck.FutarchyLP Percolator.Futarchy.Proofs.LP
           lake build --wfail Percolator.Futarchy.Proofs.Spot Percolator.Futarchy.Proofs.SpotBounds Percolator.Verify.ImplCheck.FutarchySpot
           lake build --wfail Percolator.Futarchy.Proofs.ClaimFlow Percolator.Futarchy.Proofs.ClaimBounds \
@@ -84,6 +88,7 @@ jobs:
             echo 'import Percolator.Verify.ImplCheck.FutarchySpot'
             echo 'import Percolator.Verify.ImplCheck.FutarchyLP'
             echo 'import Percolator.Futarchy.Proofs.LP'
+            echo 'import Percolator.Verify.ImplCheck.FutarchyLive'
             tail -n +2 scripts/AxiomAudit.lean
           } > FocusedAudit.lean
           lake env lean -DwarningAsError=true FocusedAudit.lean
