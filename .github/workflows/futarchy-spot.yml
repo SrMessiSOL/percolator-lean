@@ -37,10 +37,30 @@ jobs:
           path: .lake/build
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
-      - name: Check dependencies for governance history and read proofs
+      - name: Verify dispatch and history proofs 
         run: |
-          lake build --wfail LeanSVM.Verify.ChecksInside Percolator.FutarchyGenesisModule Percolator.Futarchy.Proofs.Resolve Percolator.RewardModule Percolator.TestMatcher
-          lake build --wfail Percolator.Incentives.Proofs.TargetOnce
+          lake build --wfail Percolator.Futarchy.Proofs.DispatchBounds Percolator.Futarchy.Proofs.GovernanceHistory
+      - name: Prepare actual optimized programs and inspect unsupported calls
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          lake build --wfail Percolator.TestMatcher Percolator.RewardModule Percolator.FutarchyGenesisModule
+          lake build lean-svm:lean-svm
+          mkdir -p build
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify --require-read-bounds
+          for name in reward genesis; do
+            mod=Percolator.RewardModule
+            root=Percolator.Reward.Handlers.dispatch
+            if [ "$name" = genesis ]; then mod=Percolator.FutarchyGenesisModule; root=Percolator.Futarchy.Genesis.dispatch; fi
+            lake env "$compiler" build "$mod" "$root" -o "build/$name.so" --certify --dump-ir > "build/$name.log"
+            sha256sum "build/$name.so"
+            sed -n '/^=== OPTIMIZED SbfIR ===/,$p' "build/$name.log" >"build/$name.opt"
+            head -n 42 "build/$name.opt"
+            grep -o -E 'syscall [a-zA-Z_0-9]+' "build/$name.opt" | sort | uniq -c
+            awk '/^fn / {name=$2} /syscall sol_invoke_signed_c/ {print name}' "build/$name.opt" | cut -d'(' -f1 | sort | uniq -c | head -60
+            grep -E '(read-bounds|refinement)' "build/$name.log"
+          done
       - name: Save this fork's Lean objects
         if: ${{ !cancelled() }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
