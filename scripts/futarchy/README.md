@@ -1,7 +1,8 @@
 # DAO spot and conditional markets
 
 [Markets.lean](Markets.lean) is an executable specification for a future
-Handler DSL implementation. It models a DAO with a single spot pool and at
+implementation of the coupled markets. The [standalone spot program](../../docs/futarchy-spot.md)
+already uses the Handler DSL. The model describes one spot pool and at
 most one active pair of decision markets. It holds balances as numbers.
 There are no on-chain transfers, signing authorities or SPL token vaults here.
 

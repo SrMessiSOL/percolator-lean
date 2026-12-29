@@ -1,4 +1,4 @@
-name: Spot validation
+name: Spot, conditional claims and governance
 on:
   push:
     branches: [ci/futarchy-spot]
@@ -31,26 +31,45 @@ jobs:
           path: .lake/packages/lean-svm/.lake/build
           key: spot-lean-svm-linux-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
           enableCrossOsArchive: false
-      - name: Check the spot promises and the implementation boundary
-        run: |
-          set -euo pipefail
-          python3 -B scripts/check_orphans.py
-          lake build --wfail Percolator.Futarchy.Proofs.Spot Percolator.Futarchy.Proofs.SpotBounds Percolator.Verify.ImplCheck.FutarchySpot
-          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
-          { echo 'import Percolator.Futarchy.Proofs.Spot'; echo 'import Percolator.Futarchy.Proofs.SpotBounds'; echo 'import Percolator.Verify.ImplCheck.FutarchySpot'; tail -n +2 scripts/AxiomAudit.lean; } > FocusedAudit.lean
-          lake env lean -DwarningAsError=true FocusedAudit.lean
+      - name: Build the locked modules
+        run: lake build --wfail Percolator.FutarchyClaimsModule Percolator.FutarchySpotModule Percolator.IncentivesModule
       - name: Build native compiler
         run: lake build lean-svm:lean-svm
-      - name: Certify the spot program
+      - name: Certify spot, claims and Incentives
         run: |
           set -euo pipefail
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           lake env "$compiler" build Percolator.FutarchySpotModule Percolator.Futarchy.Spot.dispatch -o build/futarchy_spot.so --certify
-          sha256sum build/futarchy_spot.so
-      - name: Signed spot and treasury tests in LiteSVM
+          lake env "$compiler" build Percolator.FutarchyClaimsModule Percolator.Futarchy.Claims.dispatch -o build/futarchy_claims.so --certify
+          lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry -o build/incentives_module.so --certify
+          sha256sum build/*.so
+      - name: Signed spot, claims, settlement, veto and Incentives tests in LiteSVM
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           pip install --only-binary=:all: solders==0.29.0
           python -B scripts/test_futarchy_spot.py build/futarchy_spot.so -v
+          python -B scripts/test_futarchy_claims.py build/futarchy_claims.so -v
+          python -B scripts/test_futarchy.py build/futarchy_claims.so --incentives build/incentives_module.so -v
+          python -B scripts/test_futarchy_flow.py --build build -v
+      - name: Verify all three sets of promises and implementation boundaries
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_orphans.py
+          lake build --wfail Percolator.Futarchy.Proofs.Spot Percolator.Futarchy.Proofs.SpotBounds Percolator.Verify.ImplCheck.FutarchySpot
+          lake build --wfail Percolator.Futarchy.Proofs.ClaimFlow Percolator.Futarchy.Proofs.ClaimBounds \
+            Percolator.Verify.ImplCheck.FutarchyClaims Percolator.Futarchy.Proofs.Resolve \
+            Percolator.Verify.ImplCheck.Futarchy Percolator.IncentivesModule
+          {
+            echo 'import Percolator.Futarchy.Proofs.Resolve'
+            echo 'import Percolator.Verify.ImplCheck.Futarchy'
+            echo 'import Percolator.Futarchy.Proofs.ClaimFlow'
+            echo 'import Percolator.Futarchy.Proofs.ClaimBounds'
+            echo 'import Percolator.Verify.ImplCheck.FutarchyClaims'
+            echo 'import Percolator.Futarchy.Proofs.Spot'
+            echo 'import Percolator.Futarchy.Proofs.SpotBounds'
+            echo 'import Percolator.Verify.ImplCheck.FutarchySpot'
+            tail -n +2 scripts/AxiomAudit.lean
+          } > FocusedAudit.lean
+          lake env lean -DwarningAsError=true FocusedAudit.lean

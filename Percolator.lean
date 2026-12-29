@@ -19,6 +19,10 @@ import Percolator.FutarchySpotModule
 import Percolator.Futarchy.Proofs.Spot
 import Percolator.Futarchy.Proofs.SpotBounds
 import Percolator.Verify.ImplCheck.FutarchySpot
+import Percolator.FutarchyClaimsModule
+import Percolator.Futarchy.Proofs.ClaimFlow
+import Percolator.Futarchy.Proofs.ClaimBounds
+import Percolator.Verify.ImplCheck.FutarchyClaims
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget
