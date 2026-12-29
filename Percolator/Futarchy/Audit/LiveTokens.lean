@@ -67,14 +67,14 @@ def LiveFunding : Prop :=
     (shortfall market out available).toNat =
       if market = 0 then 0 else out.toNat - available.toNat)
 
-/-- The program can only ask its own claim handler to merge input (4) or
-    split output (3). The LP authority is the sole signer in both calls. -/
+/-- The program can only ask its own claim handler to merge input (4),
+    split output (3) or acknowledge zero (22). Only the LP PDA signs. -/
 def LiveClaimCall : Prop := ∀ (split : Bool) (sig : PdaSigner (Fin count))
     (slot amount : UInt64) (p : Query.Cursor (Fin count)),
   let pick := fun x y => if split then x else y
   (claim split).toAfterSigned sig () slot amount p =
     invokeBoundExt .program 904 16 (p.slot thisProgram)
-      (.u8 (if split then 3 else 4) (.u64 amount .nil))
+      (.u8 (if amount == 0 then 22 else if split then 3 else 4) (.u64 amount .nil))
       (.cons (pick outRecord inRecord) true false <| .cons decision false false <|
        .cons authority false true <| .cons (pick outVault inVault) true false <|
        .cons (pick outMint inMint) false false <| .cons (pick outEscrow inEscrow) true false <|
@@ -102,9 +102,9 @@ def LiveTransfers : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64)
     if a.market == 0 then receive inMint inVault
     else if a.market == 1 then receive inPassMint inPass
     else receive inFailMint inFail
-    if a.mergeable != 0 then (claim false).toAfterSigned sig () slot a.mergeable p
+    (claim false).toAfterSigned sig () slot a.mergeable p
     let n := shortfall a.market t.out a.available
-    if n != 0 then (claim true).toAfterSigned sig () slot n p
+    (claim true).toAfterSigned sig () slot n p
     if a.market == 0 then send outMint outVault
     else if a.market == 1 then send outPassMint outPass
     else send outFailMint outFail)

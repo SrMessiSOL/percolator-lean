@@ -1,6 +1,6 @@
 import LeanSVM.Verify.DslBoundCpiExt
 import Percolator.Futarchy.Impl.CoupledMath
-import Percolator.Futarchy.Impl.ClaimVault
+import Percolator.Futarchy.Impl.ClaimTrade
 import Percolator.Futarchy.Impl.SpotPool
 
 /-! Signed transfers for three-market swaps. Classic SPL transfers do not
@@ -124,11 +124,27 @@ abbrev distinct : List (Fin count × Fin count) :=
   decimals := fun v => v.outDecimals
   programs := .classic
 
+-- Keep the same two self-calls on every execution path. A zero amount
+-- reaches a read-only receipt, never a zero-sized token transfer.
+@[noinline] def claimOp (split : Bool) (amount : UInt64) : UInt8 :=
+  if amount == 0 then 22 else if split then 3 else 4
+
+@[inline] def emptyHandler (_ : UInt64) : Handler 0 (Fin Claims.Move.count) 9 Unit Unit where
+  targets := nofun
+  specs := [(Claims.Move.user, {signer := true})]
+  errAlias := Err.invalidArgument
+  read := do
+    check ((← ixLen) == 9) Err.invalidInstructionData
+    check ((← arg 1) == 0) Err.invalidArgument
+  compute := fun _ _ => pure ()
+  fields := nofun
+  event := fun _ _ _ => ⟨22, 0, 0, 0, 0⟩
+
 /-- Fixed self-CPI into the existing claim handler, using the LP PDA as user.
     The 12 inner accounts are in exactly the order of Claims.Move. -/
 @[inline] def claim (split : Bool) : BoundCpiSpecExt (Fin count) Unit UInt64 :=
   .unsigned .program thisProgram 904 16
-    (fun _ _ amount => .u8 (if split then 3 else 4) (.u64 amount .nil))
+    (fun _ _ amount => .u8 (claimOp split amount) (.u64 amount .nil))
     (fun _ _ _ =>
       .cons (if split then outRecord else inRecord) true false <|
       .cons decision false false <| .cons authority false true <|
@@ -151,9 +167,9 @@ abbrev distinct : List (Fin count × Fin count) :=
     (p : Query.Cursor (Fin count)) : SolanaM Unit := do
   let views := Query.Cursor.fixed (id : AccountView → AccountView) p.ix p.pid
   (receiveInput p v.market).run v out views
-  if v.mergeable != 0 then (claim false).toAfterSigned sig () slot v.mergeable p
+  (claim false).toAfterSigned sig () slot v.mergeable p
   let needed := shortfall v.market out v.available
-  if needed != 0 then (claim true).toAfterSigned sig () slot needed p
+  (claim true).toAfterSigned sig () slot needed p
   (payOutput p v.market).run v out views
 
 end Swap
