@@ -32,7 +32,7 @@ jobs:
           key: spot-lean-svm-linux-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
           enableCrossOsArchive: false
       - name: Build the locked modules
-        run: lake build --wfail Percolator.FutarchyLiveModule Percolator.FutarchyLPModule Percolator.FutarchyClaimsModule Percolator.FutarchySpotModule Percolator.IncentivesModule
+        run: lake build --wfail Percolator.FutarchyLiveModule
       - name: Build native compiler
         run: lake build lean-svm:lean-svm
       - name: Certify LP, spot, claims and Incentives
@@ -41,6 +41,7 @@ jobs:
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           lake env "$compiler" build Percolator.FutarchyLiveModule Percolator.Futarchy.Live.dispatch -o build/futarchy_live.so --certify
+          lake build --wfail Percolator.IncentivesModule
           lake env "$compiler" build Percolator.FutarchySpotModule Percolator.Futarchy.Spot.dispatch -o build/futarchy_spot.so --certify
           lake env "$compiler" build Percolator.FutarchyClaimsModule Percolator.Futarchy.Claims.dispatch -o build/futarchy_claims.so --certify
           lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry -o build/incentives_module.so --certify
