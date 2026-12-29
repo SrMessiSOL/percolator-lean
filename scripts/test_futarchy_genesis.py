@@ -450,6 +450,7 @@ class Cycle(unittest.TestCase):
         t.reject(collect)
         g.claim(row)
         g.claim(other)
+        t.send(g.emission_rent(), g.activate_emissions_ix(row))
         t.reject(g.collect_ix(other))
         alternate = t.wallet(g.quote, t.lp, TARGET)
         t.reject(timed.replace(collect, 9, meta(alternate, "w")))
@@ -517,6 +518,26 @@ class Cycle(unittest.TestCase):
         self.assertEqual(word(t, g.ctx.market, 352), 0)
         t.reject(collect)
         self.assertEqual((word(t, g.ctx.market, 400), t.balance(t.vaults[1])), (3_997, TARGET))
+
+    def test_core_fees_stay_in_core_through_wind_down_and_resolution(self):
+        g = Genesis(core_fees=True, floors=(100_000, 100_000))
+        t, (alice, bob) = g.t, g.voters
+        g.deposit(alice, 0, 100_000)
+        g.deposit(bob, 1, 100_000)
+        row = g.append(g.lp_vault, SUPPLY)
+        g.vote(alice)
+        g.vote(bob)
+        g.seal()
+        g.claim(row)
+        m = g.ctx.market
+        accrued = bank.trade_round_trip(t, g.ctx)
+        self.assertGreater(accrued, TARGET)
+        t.vm.warp_to_slot(word(t, m, 288) + word(t, m, 264) + 1)
+        for op, status in ((14, 1), (16, 2)):
+            t.send(Instruction(g.ctx.core, bytes([op]), [meta(m, "w")]))
+            self.assertEqual(t.data(m)[4], status)
+            t.reject(g.collect_ix(row))
+            self.assertEqual((word(t, m, 400), t.balance(t.vaults[1])), (accrued, 0))
 
     def test_two_reserves_distribution_and_expired_proposal(self):
         g = Genesis(check_addresses=True)

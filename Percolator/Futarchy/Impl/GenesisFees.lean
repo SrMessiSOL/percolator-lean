@@ -33,7 +33,7 @@ structure Reserves where
 /-- Core interprets a zero ask as "take everything". Only a positive,
     fully covered amount can reach the CPI. -/
 @[inline] def payment (a : Reserves) (_ : UInt64) : Scalar UInt64 := do
-  Scalar.require (a.status == 0) refused
+  Scalar.require (a.status == Percolator.STATUS_ACTIVE) refused
   Scalar.require (a.insuranceFloor <= a.insured) refused
   Scalar.require (a.bufferFloor <= a.buffered) refused
   Scalar.require (0 < a.accrued) refused
@@ -79,8 +79,11 @@ structure Reserves where
     Handler 0 (Fin count) 1 Reserves UInt64 where
   targets := nofun
   specs := [(book, Book.account {}), (plan, Plan.account {}), (row, Entry.account {}),
-    (pool, {owner := .program, minSize := Spot.Pool.size, exactSize := some Spot.Pool.size, tag := some (0, 0)}), (insurance, Funding.poolSpec insProgram false),
-    (market, {owner := .account core, minSize := Market.size, exactSize := some Market.size, tag := some (0, 0x50544b4d), writable := true}),
+    (pool, {owner := .program, tag := some (0, 0),
+            minSize := Spot.Pool.size, exactSize := some Spot.Pool.size}),
+    (insurance, Funding.poolSpec insProgram false),
+    (market, {owner := .account core, tag := some (0, 0x50544b4d), writable := true,
+              minSize := Market.size, exactSize := some Market.size}),
     (quote, Spot.mintSpec), (dest, Spot.tokens quote true), (vault, {writable := true})]
   distinct := [(dest, vault), (auth, dest), (auth, vault)]
   errAlias := Err.invalidArgument

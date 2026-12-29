@@ -48,8 +48,17 @@ theorem genesisFeePayment : GenesisFeePayment := by
   refine ⟨active, insurance, buffer, ?_⟩
   have p := UInt64.lt_iff_toNat_lt.mp pos
   have g := UInt64.lt_iff_toNat_lt.mp gap
-  have sub : (v.target - v.balance).toNat = v.target.toNat - v.balance.toNat := by omega
-  split <;> omega
+  have sub : (v.target - v.balance).toNat = v.target.toNat - v.balance.toNat := by
+    rw [UInt64.toNat_sub_of_le]
+    exact UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt g)
+  simp only [apply_ite UInt64.toNat, UInt64.lt_iff_toNat_lt, sub]
+  split
+  · rename_i lt
+    rw [Nat.min_eq_left (Nat.le_of_lt lt)]
+    omega
+  · rename_i ge
+    rw [Nat.min_eq_right (Nat.le_of_not_gt ge)]
+    omega
 
 theorem genesisFeeInstruction : GenesisFeeInstruction :=
   fun _ _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
