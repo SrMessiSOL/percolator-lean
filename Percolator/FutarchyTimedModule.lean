@@ -46,7 +46,8 @@ def rows : CheckedDispatch.OpcodeRows :=
   [(0, settle), (1, cancel), (2, Claims.create), (3, Claims.split), (4, Claims.merge), (5, Claims.redeem),
    (6, Spot.initializePool), (7, Spot.sell), (8, Spot.buy), (9, Spot.collectBase), (10, Spot.collectQuote),
    (11, start), (12, LP.release), (13, LP.redeemBase), (14, LP.redeemQuote), (15, Live.exchange),
-   (16, configure), (17, issue), (18, observe), (19, sealDecision), (20, openRealm), (21, propose)]
+   (16, configure), (17, issue), (18, observe), (19, sealDecision), (20, openRealm), (21, propose),
+   (22, Live.emptyClaim)]
 
 def dispatch (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.dispatchRows rows Err.invalidInstructionData input)
