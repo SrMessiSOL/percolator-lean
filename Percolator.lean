@@ -12,6 +12,9 @@ import Percolator.Insurance.Impl.Deposit
 import Percolator.EwmaOracle
 import Percolator.Oracle.Impl.Ewma
 import Percolator.GovernanceModule
+import Percolator.FutarchyModule
+import Percolator.Futarchy.Proofs.Resolve
+import Percolator.Verify.ImplCheck.Futarchy
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget
