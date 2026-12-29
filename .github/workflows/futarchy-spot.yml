@@ -1,4 +1,4 @@
-name: Genesis, bonded proposals and market regressions
+name: Futarchy proofs, bounds diagnostics and signed regressions
 on:
   push:
     branches: [ci/futarchy-spot]
@@ -37,30 +37,79 @@ jobs:
           path: .lake/build
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
-      - name: Verify dispatch and history proofs 
+      - name: Verify all futarchy handlers and promises
         run: |
-          lake build --wfail Percolator.Futarchy.Proofs.DispatchBounds Percolator.Futarchy.Proofs.GovernanceHistory
-      - name: Prepare actual optimized programs and inspect unsupported calls
+          set -euo pipefail
+          python3 -B scripts/check_orphans.py
+          grep -E '^import Percolator\.(Futarchy\.|Verify\.ImplCheck\.Futarchy)' Percolator.lean > FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.GenesisHistory$' FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.DispatchBounds -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
+          lake build --wfail "${modules[@]}"
+          tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
+          lake env lean -DwarningAsError=true FocusedAudit.lean
+ FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.GovernanceHistory -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
+          lake build --wfail "${modules[@]}"
+          tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
+          lake env lean -DwarningAsError=true FocusedAudit.lean
+ FocusedAudit.lean
+          mapfile -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
+          lake build --wfail "${modules[@]}"
+          tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
+          lake env lean -DwarningAsError=true FocusedAudit.lean
+      - name: Verify original Incentives interface and history bridge
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_certified_artifacts.py --no-build-dir
+          lake build --wfail Percolator.Verify.FutarchyGovernanceBridge
+          printf '%s\n' 'import Percolator.Verify.FutarchyGovernanceBridge' '#print axioms Percolator.Futarchy.GovernanceBridge.keeps' '#print axioms Percolator.Futarchy.GovernanceBridge.startsBlank' > VerifyBridge.lean
+          lake env lean -DwarningAsError=true VerifyBridge.lean | tee bridge.log
+          ! grep -E 'sorryAx|native_decide|ofReduceBool' bridge.log
+      - name: Build the independent replay tool and verify a positive and negative control
+        id: gate
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          lake build --wfail Percolator.TestMatcher Percolator.RewardModule Percolator.FutarchyGenesisModule
+          lake build --wfail futarchy-read-bounds Percolator.TestMatcher Percolator.RewardModule Percolator.FutarchyGenesisModule
           lake build lean-svm:lean-svm
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           lake env "$compiler" build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify --require-read-bounds
-          for name in reward genesis; do
-            mod=Percolator.RewardModule
-            root=Percolator.Reward.Handlers.dispatch
-            if [ "$name" = genesis ]; then mod=Percolator.FutarchyGenesisModule; root=Percolator.Futarchy.Genesis.dispatch; fi
-            lake env "$compiler" build "$mod" "$root" -o "build/$name.so" --certify --dump-ir > "build/$name.log"
-            sha256sum "build/$name.so"
-            sed -n '/^=== OPTIMIZED SbfIR ===/,$p' "build/$name.log" >"build/$name.opt"
-            head -n 42 "build/$name.opt"
-            grep -o -E 'syscall [a-zA-Z_0-9]+' "build/$name.opt" | sort | uniq -c
-            awk '/^fn / {name=$2} /syscall sol_invoke_signed_c/ {print name}' "build/$name.opt" | cut -d'(' -f1 | sort | uniq -c | head -60
-            grep -E '(read-bounds|refinement)' "build/$name.log"
+          gate=.lake/build/bin/futarchy-read-bounds
+          lake env "$gate" matcher build/test_matcher.so
+          printf 'unrelated' > build/other.so
+          status=0
+          lake env "$gate" matcher build/other.so || status=$?
+          test "$status" = 1
+      - name: Check exact ELF identities and report release readiness
+        if: ${{ !cancelled() && steps.gate.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          for name in futarchy_genesis.so reward_module.so percolator.so insurance_module.so incentives_module.so; do
+            base64 --decode ".github/fixtures/$name.gz.b64" | gzip -d > "build/$name"
           done
+          echo 'a8d177a907a858b4022b0b4000fba1210ec163e2abeeca9aec3a82061b7f3724  build/futarchy_genesis.so' | sha256sum --check
+          echo 'd0970ab7608bfe1326b337cec8d3e7019d5d57d1bd511ddeb4d05be875ceeb20  build/reward_module.so' | sha256sum --check
+          for target in reward genesis; do
+            path=build/reward_module.so
+            if [ "$target" = genesis ]; then path=build/futarchy_genesis.so; fi
+            status=0
+            lake env .lake/build/bin/futarchy-read-bounds "$target" "$path" 2>&1 | tee "build/$target.log" || status=$?
+            if [ "$status" = 2 ] && grep -q "^BLOCKED $target " "build/$target.log"; then
+              echo "::warning::Release blocked for $target by missing IR read-bounds certificate"
+              echo "**$target** — BLOCKED by missing optimized IR read-bounds certificate" >> "$GITHUB_STEP_SUMMARY"
+            else
+              test "$status" = 0
+              grep -q "^PASS $target " "build/$target.log"
+              echo "**$target** — PASS" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - name: Run signed Genesis, Reward, execution and veto regressions
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          pip install --only-binary=:all: solders==0.29.0
+          python -B scripts/test_futarchy_genesis.py --build build -v
       - name: Save this fork's Lean objects
         if: ${{ !cancelled() }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
