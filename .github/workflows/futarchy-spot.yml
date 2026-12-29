@@ -37,7 +37,7 @@ jobs:
           path: .lake/build
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
-      - name: Verify all futarchy handlers and promises
+      - name: Verify every Genesis account count and all futarchy promises
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py
@@ -45,6 +45,7 @@ jobs:
           grep -q '^import Percolator.Futarchy.Proofs.GenesisHistory$' FocusedAudit.lean
           grep -q '^import Percolator.Futarchy.Proofs.DispatchBounds$' FocusedAudit.lean
           grep -q '^import Percolator.Futarchy.Proofs.GovernanceHistory$' FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.DispatchArity$' FocusedAudit.lean
           mapfile -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
           lake build --wfail "${modules[@]}"
           tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
@@ -53,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B scripts/check_certified_artifacts.py --no-build-dir
-          lake build --wfail Percolator.Verify.FutarchyGovernanceBridge
+          lake build --wfail Percolator.Verify.FutarchyGovernanceBridge Percolator.Proofs.ChecksInsideReward
           printf '%s\n' 'import Percolator.Verify.FutarchyGovernanceBridge' '#print axioms Percolator.Futarchy.GovernanceBridge.keeps' '#print axioms Percolator.Futarchy.GovernanceBridge.startsBlank' > VerifyBridge.lean
           lake env lean -DwarningAsError=true VerifyBridge.lean | tee bridge.log
           ! grep -E 'sorryAx|native_decide|ofReduceBool' bridge.log
@@ -82,17 +83,20 @@ jobs:
           done
           echo 'a8d177a907a858b4022b0b4000fba1210ec163e2abeeca9aec3a82061b7f3724  build/futarchy_genesis.so' | sha256sum --check
           echo 'd0970ab7608bfe1326b337cec8d3e7019d5d57d1bd511ddeb4d05be875ceeb20  build/reward_module.so' | sha256sum --check
+          bash -n scripts/check_futarchy_read_bounds.sh
+          bad=0
+          bash scripts/check_futarchy_read_bounds.sh build/missing || bad=$?
+          test "$bad" = 1
+          result=0
+          bash scripts/check_futarchy_read_bounds.sh build 2>&1 | tee build/decision.log || result=$?
+          test "$result" = 0 || test "$result" = 2
           for target in reward genesis; do
-            path=build/reward_module.so
-            if [ "$target" = genesis ]; then path=build/futarchy_genesis.so; fi
-            status=0
-            lake env .lake/build/bin/futarchy-read-bounds "$target" "$path" 2>&1 | tee "build/$target.log" || status=$?
-            if [ "$status" = 2 ] && grep -q "^BLOCKED $target " "build/$target.log"; then
+            if grep -q "^BLOCKED $target " build/decision.log; then
+              test "$result" = 2
               echo "::warning::Release blocked for $target by missing IR read-bounds certificate"
               echo "**$target** — BLOCKED by missing optimized IR read-bounds certificate" >> "$GITHUB_STEP_SUMMARY"
             else
-              test "$status" = 0
-              grep -q "^PASS $target " "build/$target.log"
+              grep -q "^PASS $target " build/decision.log
               echo "**$target** — PASS" >> "$GITHUB_STEP_SUMMARY"
             fi
           done

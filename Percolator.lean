@@ -49,6 +49,7 @@ import Percolator.Futarchy.Proofs.GenesisRewards
 import Percolator.Futarchy.Proofs.GenesisFees
 import Percolator.Futarchy.Proofs.Execution
 import Percolator.Futarchy.Proofs.DispatchBounds
+import Percolator.Futarchy.Proofs.DispatchArity
 import Percolator.Futarchy.Proofs.GovernanceHistory
 import Percolator.Verify.FutarchyGovernanceBridge
 import Percolator.IncentivesModule
