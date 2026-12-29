@@ -9,8 +9,9 @@ set_option autoImplicit false
 
 namespace Percolator.Futarchy.Live
 open LeanSVM LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128
-open LeanSVM.Math (select64)
 open Percolator.Futarchy.LP (Leg)
+
+@[noinline] def selectWord (b : Bool) (x y : UInt64) : UInt64 := if b then x else y
 
 structure Pools where
   spot : Leg
@@ -23,8 +24,8 @@ structure Trade where
 
 /-- Internally, base is the input and quote is the output. Flip back once at the end. -/
 @[inline] def pick (b : Bool) (x y : Leg) : Leg :=
-  ⟨select64 b x.base y.base, select64 b x.quote y.quote,
-   select64 b x.baseFees y.baseFees, select64 b x.quoteFees y.quoteFees⟩
+  ⟨selectWord b x.base y.base, selectWord b x.quote y.quote,
+   selectWord b x.baseFees y.baseFees, selectWord b x.quoteFees y.quoteFees⟩
 
 @[inline] def orient (buy : Bool) (p : Leg) : Leg :=
   pick buy ⟨p.quote, p.base, p.quoteFees, p.baseFees⟩ p
@@ -50,7 +51,7 @@ structure Book where
 @[inline] def conditionalGain (p : Book) (q : UInt64) : UInt64 :=
   let a := fill p.ay p.ax q
   let b := fill p.by_ p.bx q
-  let common := select64 (a < b) a b
+  let common := selectWord (a < b) a b
   let s := fill p.sx p.sy common
   let extra := fill (p.ax - a) (p.ay + q) (a - common)
   if s < q || p.by_ + q < q then 0 else s - q + extra
@@ -60,7 +61,7 @@ structure Book where
   let s := fill p.sy p.sx q
   let a := fill p.ax p.ay s
   let b := fill p.bx p.by_ s
-  let common := select64 (a < b) a b
+  let common := selectWord (a < b) a b
   if common < q then 0 else common - q
 
 /-- Try multiples of floor(direct / 100), stopping at the first non-improvement.
@@ -84,7 +85,7 @@ decreasing_by
   let x := fill s.quote s.base q
   let u := fill a.base a.quote x
   let v := fill b.base b.quote x
-  let common := select64 (u < v) u v
+  let common := selectWord (u < v) u v
   let spot := {s with base := s.base - x, quote := s.quote + q}
   let first := {a with base := a.base + x, quote := a.quote - u, quoteFees := a.quoteFees + (u - common)}
   let second := {b with base := b.base + x, quote := b.quote - v, quoteFees := b.quoteFees + (v - common)}
@@ -93,7 +94,7 @@ decreasing_by
 @[inline] def routeConditional (s a b : Leg) (q direct : UInt64) : Trade :=
   let u := fill a.quote a.base q
   let v := fill b.quote b.base q
-  let common := select64 (u < v) u v
+  let common := selectWord (u < v) u v
   let y := fill s.base s.quote common
   let r := fill (a.base - u) (a.quote + q) (u - common)
   let t := fill (b.base - v) (b.quote + q) (v - common)
@@ -152,7 +153,7 @@ decreasing_by
   Scalar.require (productOK a.base a.quote y.base y.quote) Err.invalidArgument
   Scalar.require (productOK b.base b.quote w.base w.quote) Err.invalidArgument
   conserve z a x y gross t.out
-  conserve z b x w (select64 isSpot gross 0) (select64 isSpot t.out 0)
+  conserve z b x w (selectWord isSpot gross 0) (selectWord isSpot t.out 0)
   return ⟨⟨orient buy x, orient buy (pick isFail w y), orient buy (pick isFail y w)⟩, t.out⟩
 
 end Percolator.Futarchy.Live

@@ -8,7 +8,8 @@ namespace Percolator.Futarchy.Live
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DslGenericEntry
 
 def exchange (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Swap.count
+  unroll_entry [Swap.specs, Swap.distinct, Swap.pay, Swap.claim, Swap.receiveInput, Swap.payOutput]
+    (CheckedDispatch.exactly Swap.count
     (fun i => Handler.entryPda ((Spot.authorityOf Swap.pool Swap.authority).storedBump Swap.pool Spot.Pool.bumpOff)
       swapHandler Err.invalidArgument (input := i)) Err.invalidArgument input)
 
