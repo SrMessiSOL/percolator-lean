@@ -48,6 +48,26 @@ svm_struct Pool marker "FSPT" where
   | failCoin : pubkey @ 480
   | passCash : pubkey @ 512
   | failCash : pubkey @ 544
+  | interval : u64 @ 576
+  | delaySlots : u64 @ 584
+  | initialLo : u64 @ 592
+  | initialHi : u64 @ 600
+  | capLo : u64 @ 608
+  | capHi : u64 @ 616
+  | startSlot : u64 @ 624
+  | lastSlot : u64 @ 632
+  | pObsLo : u64 @ 640
+  | pObsHi : u64 @ 648
+  | pSumLo : u64 @ 656
+  | pSumHi : u64 @ 664
+  | fObsLo : u64 @ 672
+  | fObsHi : u64 @ 680
+  | fSumLo : u64 @ 688
+  | fSumHi : u64 @ 696
+  | sObsLo : u64 @ 704
+  | sObsHi : u64 @ 712
+  | sSumLo : u64 @ 720
+  | sSumHi : u64 @ 728
 
 abbrev bad := Err.invalidAccountData
 abbrev vaultTag : UInt32 := 0x54505346 -- FSPT in little endian

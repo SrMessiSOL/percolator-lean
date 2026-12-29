@@ -88,7 +88,7 @@ class Flow(unittest.TestCase):
         return TokenAccount.from_bytes(self.data(key)).amount
 
     def test_spot_to_claims_to_veto(self):
-        pool = self.create(576, SPOT)
+        pool = self.create(736, SPOT)
         lp = Pubkey.find_program_address([b"FSPT", bytes(pool)], SPOT)[0]
         coin, usdc = self.mint(self.dao), self.mint(self.dao)
         x, y = 2_000_003, 1_000_007

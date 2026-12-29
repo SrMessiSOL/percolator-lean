@@ -49,7 +49,7 @@ def market(up=101, down=100, *, gap=0, key=PROPOSAL, realm=REALM, number=7,
            end=END, through=END, reserved=0):
     # FDEC stores both TWAP low limbs before coveredThrough, then both high limbs.
     return pack("<4sBBH32s32s7Q", b"FDEC", 0, gap, reserved, bytes(key), bytes(realm),
-                number, end, up & U64_MAX, down & U64_MAX, through, up >> 64, down >> 64)
+                number, end, up & U64_MAX, down & U64_MAX, through, up >> 64, down >> 64) + bytes(32)
 
 
 def status(data, value):

@@ -36,7 +36,7 @@ else:
 BUILD = gov.ROOT / "build"
 PROGRAM = gov.PROGRAM
 PASS, FAIL = 1, 2
-SIZE = 576
+SIZE = 736
 BPS = 37
 
 
@@ -131,13 +131,13 @@ class LP(unittest.TestCase):
         self.assertEqual(self.data(self.pool)[5], 1)
         bindings = (self.decision, *self.records)
         self.assertEqual(self.data(self.pool)[272:368], b"".join(map(bytes, bindings)))
-        self.assertEqual(self.data(self.pool)[448:], b"".join(map(bytes, self.lp_wallets)))
+        self.assertEqual(self.data(self.pool)[448:576], b"".join(map(bytes, self.lp_wallets)))
         self.assertEqual([self.data(k) for k in keys], before)
 
     def closed(self, expected):
         self.assertEqual(self.data(self.pool)[5], 0)
         self.assertEqual(self.data(self.pool)[272:368], bytes(96))
-        self.assertEqual(self.data(self.pool)[448:], bytes(128))
+        self.assertEqual(self.data(self.pool)[448:576], bytes(128))
         self.assertEqual([self.balance(k) for k in self.lp_wallets], [0] * 4)
         self.assertEqual(self.pools(), (expected, (0,) * 4, (0,) * 4))
         self.assertEqual([self.balance(k) for k in self.vaults],
