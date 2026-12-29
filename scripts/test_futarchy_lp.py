@@ -17,7 +17,9 @@ from solders.account import Account
 from solders.instruction import Instruction
 from solders.litesvm import LiteSVM
 from solders.pubkey import Pubkey
+from solders.system_program import ID as SYSTEM
 from solders.token import ID as TOKEN
+from solders.token.state import Mint
 from solders.transaction import Transaction
 from solders.transaction_metadata import FailedTransactionMetadata, TransactionMetadata
 from solders.transaction_status import InstructionErrorFieldless as Error
@@ -134,6 +136,51 @@ class LP(unittest.TestCase):
         self.assertEqual([self.balance(k) for k in self.vaults],
                          [expected[i] + expected[i + 2] for i in range(2)])
 
+    def claim_action(self, asset, data, user, wallets):
+        record, auth, escrow, yes, no = self.claims_by_asset[asset]
+        x, y, z = wallets
+        return Instruction(PROGRAM, data, [
+            meta(record, "w"), meta(self.decision), meta(user, "s"), meta(x, "w"),
+            meta(self.mints[asset]), meta(escrow, "w"), meta(yes, "w"), meta(y, "w"),
+            meta(no, "w"), meta(z, "w"), meta(auth), meta(TOKEN)])
+
+    def position(self, asset, passed, failed):
+        """Alice splits actual collateral and transfers claims to LP-owned accounts."""
+        amount = max(passed, failed)
+        record, auth, escrow, yes, no = self.claims_by_asset[asset]
+        mint = self.mints[asset]
+        alice = self.wallet(mint, self.alice, amount)
+        sources = [self.wallet(m, self.alice) for m in (yes, no)]
+        wallets = [self.wallet(m, self.lp) for m in (yes, no)]
+        self.send(self.claim_action(asset, pack("<BQ", 3, amount), self.alice, (alice, *sources)))
+        for m, src, dst, qty in zip((yes, no), sources, wallets, (passed, failed)):
+            if qty:
+                self.send(Instruction(TOKEN, pack("<BQB", 12, qty, 6), [
+                    meta(src, "w"), meta(m), meta(dst, "w"), meta(self.alice, "s")]))
+        self.assertEqual([self.balance(k) for k in wallets], [passed, failed])
+        return Instruction(PROGRAM, bytes([13 + asset]), [
+            meta(self.pool), meta(self.decision), meta(self.lp), meta(record, "w"),
+            meta(self.vaults[asset], "w"), meta(mint), meta(escrow, "w"),
+            meta(yes, "w"), meta(wallets[0], "w"), meta(no, "w"), meta(wallets[1], "w"),
+            meta(auth), meta(TOKEN), meta(PROGRAM)])
+
+    def redeem_check(self, ix, winner):
+        """Both LP claims burn. Only the winner moves collateral into the bound vault."""
+        keys = [a.pubkey for a in ix.accounts]
+        record, vault, escrow = keys[3], keys[4], keys[6]
+        mints, wallets = keys[7:11:2], keys[8:11:2]
+        supply = [Mint.from_bytes(self.data(m)).supply for m in mints]
+        balances = [self.balance(w) for w in wallets]
+        pay = balances[winner - 1]
+        cash, locked = self.balance(vault), self.balance(escrow)
+        self.send(ix)
+        self.assertEqual(self.balance(vault), cash + pay)
+        self.assertEqual(self.balance(escrow), locked - pay)
+        self.assertEqual(unpack_from("<Q", self.data(record), 8)[0], locked - pay)
+        self.assertEqual([self.balance(w) for w in wallets], [0, 0])
+        self.assertEqual([Mint.from_bytes(self.data(m)).supply for m in mints],
+                         [s - b for s, b in zip(supply, balances)])
+
     def test_odd_reserves_minimum_reuse_and_replay(self):
         initial = (101, 203, 0, 0)
         self.start(initial[:2], (50, 101))
@@ -185,28 +232,78 @@ class LP(unittest.TestCase):
         initial = self.pools()[0]
         self.proposal(FAIL)
         self.launch_check()
-        record, auth, escrow, yes, no = self.claims_by_asset[0]
+        _, _, escrow, yes, no = self.claims_by_asset[0]
         coin = self.mints[0]
         alice, bob = [[self.wallet(m, user, 151 if m == coin and user == self.alice else 0)
                        for m in (coin, yes, no)] for user in (self.alice, self.bob)]
 
-        def move(data, user, wallets):
-            x, y, z = wallets
-            return Instruction(PROGRAM, data, [
-                meta(record, "w"), meta(self.decision), meta(user, "s"), meta(x, "w"), meta(coin),
-                meta(escrow, "w"), meta(yes, "w"), meta(y, "w"), meta(no, "w"), meta(z, "w"),
-                meta(auth), meta(TOKEN)])
-
-        self.send(move(pack("<BQ", 3, 151), self.alice, alice))
+        self.send(self.claim_action(0, pack("<BQ", 3, 151), self.alice, alice))
         self.send(Instruction(TOKEN, pack("<BQB", 12, 151, 6), [
             meta(alice[2], "w"), meta(no), meta(bob[2], "w"), meta(self.alice, "s")]))
         self.assertEqual(self.balance(escrow), 151)
         self.vm.warp_to_slot(gov.END)
-        self.send(self.settle, move(b"\x05", self.bob, bob))
+        self.send(self.settle, self.claim_action(0, b"\x05", self.bob, bob))
         self.assertEqual(self.data(self.pool)[5], 1)
-        self.send(self.close, move(b"\x05", self.alice, alice))
+        self.send(self.close, self.claim_action(0, b"\x05", self.alice, alice))
         self.assertEqual([self.balance(k) for k in (*alice, *bob, escrow)], [0, 0, 0, 151, 0, 0, 0])
         self.closed(initial)
+
+    def test_lp_burns_both_sides_and_receives_only_winner(self):
+        self.start((101, 203))
+        for n, winner in enumerate((PASS, FAIL)):
+            self.proposal(winner, 7 + n, gov.END + n)
+            self.launch_check()
+            base = self.position(0, 17, 29)
+            loser = self.position(1, 0, 11) if winner == PASS else self.position(1, 11, 0)
+            self.reject(base)
+            self.vm.warp_to_slot(gov.END + n)
+            self.send(self.settle)
+            self.redeem_check(base, winner)
+            self.reject(base)
+            self.redeem_check(loser, winner)
+            self.send(self.close)
+            self.assertEqual(self.pools()[0], (101, 203, 0, 0))
+        # Extra SPL claims sent by a user are not automatically added to reserves.
+        self.assertEqual([self.balance(k) for k in self.vaults], [101 + 17 + 29, 203])
+
+    def test_lp_redemption_bindings_and_rollback(self):
+        self.start()
+        self.proposal(FAIL, 6)
+        other, other_settle = self.decision, self.settle
+        self.proposal()
+        self.launch_check()
+        base, quote = self.position(0, 43, 7), self.position(1, 19, 0)
+        alternate = self.wallet(self.mints[0], self.lp)
+        self.vm.warp_to_slot(gov.END)
+        self.send(self.settle, other_settle)
+        for index, item in [(1, meta(other)), (2, meta(self.alice)),
+                            (3, meta(self.records[1], "w")), (4, meta(alternate, "w")),
+                            (12, meta(SYSTEM)), (13, meta(SYSTEM))]:
+            with self.subTest(index=index):
+                self.reject(replace(base, index, item))
+        self.reject(Instruction(PROGRAM, b"\x0e", base.accounts))
+        self.reject(Instruction(PROGRAM, base.data + b"\x00", base.accounts))
+        self.reject(base, replace(quote, 4, meta(self.treasury[1], "w")))
+        self.redeem_check(base, PASS)
+        self.send(self.close)
+        # The quote wallets still contain valid claims, but the LP link expired.
+        self.reject(quote)
+
+    def test_release_waits_for_both_assets(self):
+        self.start((101, 203))
+        self.proposal()
+        self.launch_check()
+        # Snapshot after users paid the DAO in PASS claims on both assets.
+        self.patch(self.pool, 368, pack("<2Q", 55, 114))
+        base, quote = self.position(0, 5, 0), self.position(1, 13, 0)
+        self.vm.warp_to_slot(gov.END)
+        self.send(self.settle)
+        self.reject(self.close)
+        self.reject(base, self.close)
+        self.redeem_check(base, PASS)
+        self.reject(self.close)
+        self.send(quote, self.close)
+        self.closed((106, 216, 0, 0))
 
     def test_market_vault_and_proposal_bindings(self):
         self.start()
@@ -284,8 +381,9 @@ class LP(unittest.TestCase):
 def compare(spot, minimum, outcome, after=None):
     """Run a pinned Rust vector through signed launch and resolution instructions.
 
-    For supplied post-trade snapshots, inject the three ledgers and the SPL
-    backing after redemption of the winning branch. No swaps are simulated here.
+    For Rust post-trade snapshots, seed only the pre-resolution ledgers and
+    common SPL reserve. Real SPL splits back the difference between outcomes.
+    All further token movements use signed transactions.
     """
     t = LP()
     t.setUp()
@@ -299,16 +397,22 @@ def compare(spot, minimum, outcome, after=None):
         return None
     t.launch_check()
     launched = t.pools()
-    t.vm.warp_to_slot(gov.END)
-    t.send(t.settle)
-    t.assertEqual(t.data(t.decision)[4], outcome)
+    redemptions = []
     if after is not None:
         for offset, pool in zip((16, 368, 400), after):
             t.patch(t.pool, offset, pack("<4Q", *pool))
         for i, vault in enumerate(t.vaults):
-            amount = sum(p[i] + p[i + 2] for p in (after[0], after[outcome]))
-            t.patch(vault, 64, pack("<Q", amount))
-            t.patch(t.mints[i], 36, pack("<Q", amount))
+            cash, yes, no = (p[i] + p[i + 2] for p in after)
+            common = cash + min(yes, no)
+            t.patch(vault, 64, pack("<Q", common))
+            t.patch(t.mints[i], 36, pack("<Q", common))
+            if yes != no:
+                redemptions.append(t.position(i, max(0, yes - no), max(0, no - yes)))
+    t.vm.warp_to_slot(gov.END)
+    t.send(t.settle)
+    t.assertEqual(t.data(t.decision)[4], outcome)
+    for ix in redemptions:
+        t.redeem_check(ix, outcome)
     t.send(t.close)
     final = t.pools()[0]
     t.closed(final)
