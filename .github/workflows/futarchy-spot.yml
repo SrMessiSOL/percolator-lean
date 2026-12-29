@@ -68,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py
-          lake build --wfail Percolator.Verify.ImplCheck.FutarchyLP
+          lake build --wfail Percolator.Verify.ImplCheck.FutarchyLP Percolator.Futarchy.Proofs.LP
           lake build --wfail Percolator.Futarchy.Proofs.Spot Percolator.Futarchy.Proofs.SpotBounds Percolator.Verify.ImplCheck.FutarchySpot
           lake build --wfail Percolator.Futarchy.Proofs.ClaimFlow Percolator.Futarchy.Proofs.ClaimBounds \
             Percolator.Verify.ImplCheck.FutarchyClaims Percolator.Futarchy.Proofs.Resolve \
@@ -83,6 +83,7 @@ jobs:
             echo 'import Percolator.Futarchy.Proofs.SpotBounds'
             echo 'import Percolator.Verify.ImplCheck.FutarchySpot'
             echo 'import Percolator.Verify.ImplCheck.FutarchyLP'
+            echo 'import Percolator.Futarchy.Proofs.LP'
             tail -n +2 scripts/AxiomAudit.lean
           } > FocusedAudit.lean
           lake env lean -DwarningAsError=true FocusedAudit.lean
