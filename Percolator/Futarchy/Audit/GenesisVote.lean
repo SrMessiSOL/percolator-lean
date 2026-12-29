@@ -10,13 +10,12 @@ open Percolator.Futarchy.Genesis
 open Percolator.GovernanceModule (GovRealm realmSpec)
 
 open Propose in
-/-- The plan fixes both reserve floors in quote atoms and names the LP's
+/-- The plan names the independently funded LP's
     quote vault before any participant can vote for it. The realm bound
     to the book supplies the voting period for the proposed schedule. -/
 def GenesisPlanBinding : Prop := ∀ (slot : UInt64) (a : Query.Inputs (Fin count)) (v : Terms),
   (planHandler slot).read.eval a = .ok v →
-    UInt64.ofNat a.ix.size = 105 ∧ v.book = a.key book ∧ v.author = a.key author ∧
-    v.insuranceFloor = byteArrayReadU64 a.ix 89 ∧ v.bufferFloor = byteArrayReadU64 a.ix 97 ∧
+    UInt64.ofNat a.ix.size = 89 ∧ v.book = a.key book ∧ v.author = a.key author ∧
     v.quoteVault = a.key quoteVault ∧ (realm, realmSpec) ∈ (planHandler slot).specs ∧
     (Book.readBytes (a.acct book).data).dao = a.key realm ∧
     v.votingPeriod = (GovRealm.readBytes (a.acct realm).data).votingPeriodSlots ∧
@@ -45,7 +44,7 @@ def GenesisPlan : Prop := ∀ (v : Terms) (slot : UInt64),
     .support 0, .lpCoin 0, .entries 0, .stakeBps v.stake, .feeBps v.fee, .quoteTarget v.target,
     .initialReward v.initial, .ramp v.ramp, .terminal v.terminal, .epochSlots v.epoch,
     .delayEpochs v.delay, .maxTargets v.maxTargets, .insuranceWeight v.ins, .bufferWeight v.buf,
-    .insuranceFloor v.insuranceFloor, .bufferFloor v.bufferFloor, .quoteVault v.quoteVault]
+    .quoteVault v.quoteVault]
 
 open Percolator.Futarchy.Genesis.Append in
 def GenesisAppendBinding : Prop := ∀ (slot : UInt64) (a : Query.Inputs (Fin count)) (v : Row),

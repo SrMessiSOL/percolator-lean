@@ -67,9 +67,7 @@ svm_struct Plan marker "GPLN" where
   | maxTargets : u64 @ 168
   | insuranceWeight : u64 @ 176
   | bufferWeight : u64 @ 184
-  | insuranceFloor : u64 @ 192
-  | bufferFloor : u64 @ 200
-  | quoteVault : pubkey @ 208
+  | quoteVault : pubkey @ 192
 
 svm_struct Entry marker "GROW" where
   | lp : u8 @ 4

@@ -51,7 +51,8 @@ def GenesisIssue : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64)
     byteArrayReadPubkey coin 4 = a.key mintAuthority ∧
     v.mint = a.key mint ∧ v.vault = a.key vault ∧ v.lpVault = a.key lpVault ∧
     v.lpAuthority = a.key lpAuthority ∧ v.dao = a.key dao ∧
-    v.insurance = a.key insurance ∧ v.buffer = a.key buffer ∧ linked.eval a = .ok ()
+    v.insurance = a.key insurance ∧ v.buffer = a.key buffer ∧ linked.eval a = .ok () ∧
+    feeSource.eval a = .ok () ∧ auction.eval a = .ok ()
 
 open Begin in
 /-- The issuance authority uses the distributor under Incentives.

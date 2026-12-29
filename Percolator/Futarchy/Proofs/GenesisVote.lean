@@ -13,7 +13,7 @@ theorem genesisPlanBinding : GenesisPlanBinding := by
     DslPubkeyQuery.readKey] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
   obtain ⟨len, _, realm, rfl⟩ := h
-  exact ⟨len, rfl, rfl, rfl, rfl, rfl, .tail _ (.tail _ (.tail _ (.head _))),
+  exact ⟨len, rfl, rfl, rfl, .tail _ (.tail _ (.tail _ (.head _))),
     of_decide_eq_true realm, rfl, rfl, rfl⟩
 
 theorem genesisVetoWindow : GenesisVetoWindow := by

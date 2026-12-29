@@ -37,6 +37,11 @@ jobs:
           path: .lake/build
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
+      - name: Build the locked modules
+        id: modules
+        run: lake build --wfail Percolator.FutarchyGenesisModule
+      - name: Build native compiler
+        run: lake build lean-svm:lean-svm
       - name: Build the pinned Reward module
         run: |
           set -euo pipefail
@@ -46,7 +51,36 @@ jobs:
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           lake env "$compiler" build Percolator.RewardModule Percolator.Reward.Handlers.dispatch -o build/reward_module.so --certify
           echo "d0970ab7608bfe1326b337cec8d3e7019d5d57d1bd511ddeb4d05be875ceeb20  build/reward_module.so" | sha256sum --check
-          gzip -n -c build/reward_module.so | base64 -w 256 | sed 's/^/REWARD_FIXTURE /'
+      - name: Verify all futarchy handlers and promises
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_orphans.py
+          grep -E '^import Percolator\.(Futarchy\.|Verify\.ImplCheck\.Futarchy)' Percolator.lean > FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.GenesisHistory$' FocusedAudit.lean
+          mapfile -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
+          lake build --wfail "${modules[@]}"
+          tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
+          lake env lean -DwarningAsError=true FocusedAudit.lean
+      - name: Certify the integrated Genesis program
+        if: ${{ !cancelled() && steps.modules.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.FutarchyGenesisModule Percolator.Futarchy.Genesis.dispatch -o build/futarchy_genesis.so --certify
+          sha256sum build/futarchy_genesis.so
+          gzip -n -c build/futarchy_genesis.so | base64 -w 256 | sed 's/^/GENESIS_FIXTURE /'
+      - name: Run Genesis with pinned Core, Insurance, Reward and Incentives in LiteSVM
+        if: ${{ !cancelled() && hashFiles('build/futarchy_genesis.so') != '' }}
+        run: |
+          set -euo pipefail
+          for name in percolator.so insurance_module.so incentives_module.so; do
+            base64 --decode ".github/fixtures/$name.gz.b64" | gzip -d >"build/$name"
+          done
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          pip install --only-binary=:all: solders==0.29.0
+          python -B scripts/test_futarchy_genesis.py --build build -v
       - name: Save this fork's Lean objects
         if: ${{ !cancelled() }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
