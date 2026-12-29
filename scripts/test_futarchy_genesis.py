@@ -380,16 +380,13 @@ class Cycle(unittest.TestCase):
         routes = []
         for p, cap in ((insured, 3_000), (buffer, 7_000)):
             target = pda(b"inct", cfg, p.pool, program=gov.INCENTIVES)
-            epoch = pda(b"incp", target, bytes(8), program=gov.INCENTIVES)
+            epoch = self._reward_pool(g, target, 0, cap)
             checkpoint = pda(b"incc", cfg, p.receipt, program=gov.INCENTIVES)
-            t.send(Instruction(gov.INCENTIVES, pack("<BQ", 1, 0), [
-                meta(cfg, "w"), meta(target, "w"), meta(epoch, "w"), meta(t.bob, "sw"), meta(SYSTEM)]))
-            self.assertEqual(word(t, epoch, 48), cap)
             accounts = [meta(g.book), meta(p.ballot), meta(alice, "s"), meta(cfg), meta(target),
                         meta(p.receipt), meta(checkpoint, "w"), meta(gov.INCENTIVES)]
             setup = Instruction(PROGRAM, bytes([42]), [
                 accounts[0], meta(p.ballot, "w"), *accounts[2:], meta(SYSTEM)])
-            rent = t.vm.minimum_balance_for_rent_exemption(160)
+            rent = t.vm.minimum_balance_for_rent_exemption(160) - (t.vm.get_balance(checkpoint) or 0)
             t.send(transfer(TransferParams(from_pubkey=t.payer, to_pubkey=checkpoint, lamports=rent)), setup)
             self.assertEqual(t.data(checkpoint)[:4], b"INCK")
             self.assertEqual(t.data(checkpoint)[72:136], bytes(p.receipt) + bytes(p.ballot))

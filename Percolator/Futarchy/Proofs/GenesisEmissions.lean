@@ -16,7 +16,7 @@ theorem genesisEmissionElection : GenesisEmissionElection := by
     Plan.q.terminal, Plan.q.epochSlots, Plan.q.delayEpochs, Plan.q.maxTargets,
     Plan.q.insuranceWeight, Plan.q.bufferWeight, readOwner, readKey, pubkeyField] at ok
   dsimp (config := { instances := true }) only [Query.Key.get] at ok
-  obtain ⟨_, _, _, _, _, _, _, phase, winner, parent, entry, lp, paid, vault, ins, buf, asset, cfg, auth, inc, rfl⟩ := ok
+  obtain ⟨_, _, phase, winner, parent, entry, lp, paid, vault, ins, buf, asset, cfg, auth, inc, rfl⟩ := ok
   exact ⟨phase, of_decide_eq_true winner, of_decide_eq_true parent, of_decide_eq_true entry,
     lp, paid, of_decide_eq_true vault, of_decide_eq_true ins, of_decide_eq_true buf,
     of_decide_eq_true asset, of_decide_eq_true cfg, of_decide_eq_true auth,

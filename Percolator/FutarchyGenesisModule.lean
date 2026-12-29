@@ -105,7 +105,8 @@ def cancelExit (input : Ptr) : SolanaM Unit :=
       Funding.cancelHandler Err.invalidArgument (input := i)) Err.invalidArgument input)
 
 def startEmissions (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Emissions.Activate.count
+  unroll_entry [Emissions.allocate, Emissions.assign, Emissions.initCpi, Emissions.addPool]
+    (CheckedDispatch.exactly Emissions.Activate.count
     (fun i => Handler.entryPda Emissions.distributorCheck Emissions.activate
       Err.invalidArgument (input := i)) Err.invalidArgument input)
 

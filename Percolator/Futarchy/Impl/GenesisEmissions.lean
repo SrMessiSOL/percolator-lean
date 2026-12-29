@@ -83,8 +83,8 @@ structure Election where
   errAlias := Err.invalidArgument
   read := do
     check ((← ixLen) == 1) Err.invalidInstructionData
-    check (← keyIsZero (.owner distributor)) refused
-    check (← keyIsZero (.account sys)) refused
+    -- Both System invocations bind sys to the all-zero program id.
+    check (← same (.owner distributor) (.account sys)) refused
     check (0 < (← Book.q.phase book)) refused
     check (← same (Book.q.winner book) (.account plan)) refused
     check (← same (Plan.q.book plan) (.account book)) refused
