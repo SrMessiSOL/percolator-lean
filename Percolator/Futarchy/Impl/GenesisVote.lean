@@ -1,4 +1,5 @@
 import Percolator.Futarchy.Impl.GenesisBook
+import Percolator.Governance.Impl.Lock
 import LeanSVM.Verify.DslBranch
 import LeanSVM.Verify.DslArith
 
@@ -8,8 +9,9 @@ set_option autoImplicit false
 namespace Percolator.Futarchy.Genesis
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslArith
+open Percolator.GovernanceModule (GovRealm realmSpec)
 
-accounts Propose := book, plan, author, quoteVault
+accounts Propose := book, plan, author, quoteVault, realm
 structure Terms where
   start : UInt64
   endSlot : UInt64
@@ -29,14 +31,28 @@ structure Terms where
   insuranceFloor : UInt64
   bufferFloor : UInt64
   quoteVault : Pubkey
+  votingPeriod : UInt64
+
+/-- Activation counts epochs from the current epoch's start. Reserve the
+    partial epoch and a full epoch after voting. The longer application
+    window computed by Incentives must also fit in a slot count. -/
+@[inline] def vetoWindow (period epoch delay : UInt64) : Scalar Unit := do
+  Scalar.require (2 <= epoch) refused
+  Scalar.require (0 < period) refused
+  let votingEpochs ← checkedSub delay 2
+  let votingSlots ← mulDivFloor votingEpochs epoch 1
+  Scalar.require (period <= votingSlots) refused
+  let applicationEpochs ← checkedAdd delay 2
+  let _ ← mulDivFloor applicationEpochs epoch 1
+  pure ()
 
 @[inline] def policy (v : Terms) (slot : UInt64) : Scalar Unit := do
+  vetoWindow v.votingPeriod v.epoch v.delay
   Scalar.require (v.start <= slot && slot < v.endSlot) refused
   Scalar.require (0 < v.stake && v.stake <= 10000) refused
   Scalar.require (v.fee <= 10000) refused
   Scalar.require (0 < v.target) refused
   Scalar.require (0 < v.initial && v.initial <= v.terminal) refused
-  Scalar.require (2 <= v.epoch && 1 <= v.delay) refused
   Scalar.require (2 <= v.maxTargets && v.maxTargets <= 1024) refused
   let total ← checkedAdd v.ins v.buf
   Scalar.require (total <= 10000) refused
@@ -47,14 +63,17 @@ structure Terms where
 open Propose in
 @[inline] def planHandler (_ : UInt64) : Handler 1 (Fin count) 105 Terms Unit where
   targets := fun _ => plan
-  specs := [(book, Book.account {}), (plan, fresh Plan.size), (author, {signer := true})]
+  specs := [(book, Book.account {}), (plan, fresh Plan.size), (author, {signer := true}),
+    (realm, realmSpec)]
   errAlias := Err.invalidArgument
   read := do
     check ((← ixLen) == 105) Err.invalidInstructionData
     check ((← Book.q.phase book) == 0) refused
+    check (← same (Book.q.dao book) (.account realm)) refused
     return ⟨← Book.q.start book, ← Book.q.voteEnd book, ← readKey book, ← readKey author,
       ← arg 1, ← arg 9, ← arg 17, ← arg 25, ← arg 33, ← arg 41, ← arg 49, ← arg 57, ← arg 65,
-      ← arg 73, ← arg 81, ← arg 89, ← arg 97, ← readKey quoteVault⟩
+      ← arg 73, ← arg 81, ← arg 89, ← arg 97, ← readKey quoteVault,
+      ← word realm GovRealm.votingPeriodSlotsOff⟩
   compute := policy
   fields := fun _ a _ _ => Plan.set [.header, .book a.book, .author a.author, .allocated 0,
     .support 0, .lpCoin 0, .entries 0, .stakeBps a.stake, .feeBps a.fee, .quoteTarget a.target,

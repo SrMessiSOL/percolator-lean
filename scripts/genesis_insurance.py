@@ -61,6 +61,12 @@ def setup(t, build, *, cooldown=0, delay=0, trade_fee_bps=0, recipient=None):
         t.assertEqual(sha256(binary).hexdigest(), expected["sha256"], filename)
         t.vm.add_program(program, binary)
 
+    return create_pools(t, ins, core, cooldown=cooldown, delay=delay,
+                        trade_fee_bps=trade_fee_bps, recipient=recipient)
+
+
+def create_pools(t, ins, core, *, cooldown=0, delay=0, trade_fee_bps=0, recipient=None):
+    """Create another market under the same loaded program identities."""
     quote = t.mints[1]
     dex = t.create(80, core)
     vault = Pubkey.find_program_address([b"dvlt", bytes(dex)], core)[0]

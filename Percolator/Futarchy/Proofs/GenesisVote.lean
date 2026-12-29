@@ -9,9 +9,35 @@ open Percolator.Futarchy.Audit Percolator.Futarchy.Genesis
 
 theorem genesisPlanBinding : GenesisPlanBinding := by
   intro slot a v h
-  svm_query_ok [planHandler, Book.q.phase, Book.q.start, Book.q.voteEnd, DslPubkeyQuery.readKey] at h
-  obtain ⟨len, _, rfl⟩ := h
-  exact ⟨len, rfl, rfl, rfl, rfl, rfl⟩
+  svm_query_ok [planHandler, Book.q.phase, Book.q.dao, Book.q.start, Book.q.voteEnd,
+    DslPubkeyQuery.readKey] at h
+  dsimp (config := { instances := true }) only [Query.Key.get] at h
+  obtain ⟨len, _, realm, rfl⟩ := h
+  exact ⟨len, rfl, rfl, rfl, rfl, rfl, .tail _ (.tail _ (.tail _ (.head _))),
+    of_decide_eq_true realm, rfl, rfl, rfl⟩
+
+theorem genesisVetoWindow : GenesisVetoWindow := by
+  intro v slot h
+  simp only [planHandler, policy, Scalar.eval_ok_bind] at h
+  obtain ⟨_, window, _⟩ := h
+  simp only [vetoWindow, Scalar.eval_ok_bind, Scalar.eval_ok_require, decide_eq_true_eq] at window
+  obtain ⟨_, epoch, _, period, _, sub, _, voting, _, room, _, add, _, application, _⟩ := window
+  obtain ⟨delay, _, full⟩ := checkedSub_exact sub
+  obtain ⟨span, _, epochs⟩ := checkedAdd_exact add
+  have slots := (mulDivFloor_exact voting).2.2.1
+  have fits := (mulDivFloor_exact application).2.1
+  simp only [full, epochs, UInt64.reduceToNat, Nat.div_one] at slots fits
+  refine ⟨UInt64.le_iff_toNat_le.mp epoch, delay, UInt64.lt_iff_toNat_lt.mp period,
+    ?_, span, fits⟩
+  exact (UInt64.le_iff_toNat_le.mp room).trans_eq slots
+
+theorem genesisVetoMargin : GenesisVetoMargin := by
+  intro v slot elapsed ok current
+  obtain ⟨_, delay, _, room, _⟩ := genesisVetoWindow v slot ok
+  have splitDelay : v.delay.toNat * v.epoch.toNat =
+      (v.delay.toNat - 2) * v.epoch.toNat + 2 * v.epoch.toNat := by
+    rw [← Nat.add_mul, Nat.sub_add_cancel delay]
+  omega
 
 theorem genesisPlan : GenesisPlan := fun _ _ => ⟨rfl, rfl⟩
 
