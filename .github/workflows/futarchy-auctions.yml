@@ -50,7 +50,9 @@ jobs:
       - name: Exercise auctions, claims, activation, trading and burn against original Core
         run: |
           set -euo pipefail
-          base64 --decode .github/fixtures/percolator.so.gz.b64 | gzip -d > build/percolator.so
+          for name in percolator.so insurance_module.so incentives_module.so; do
+            base64 --decode ".github/fixtures/$name.gz.b64" | gzip -d > "build/$name"
+          done
           echo '66e481611c5b5c295e50e5b0b9704564c3973d0c4a5dd17260407e4a7f498ccd  build/percolator.so' | sha256sum --check
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"

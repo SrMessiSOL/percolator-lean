@@ -137,8 +137,8 @@ def bid (input : Ptr) : SolanaM Unit :=
     (fun i => Handler.entry bidHandler getClockSlot Err.invalidArgument (input := i)) Err.invalidArgument input)
 
 def settleAuction (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Settle.count
-    (fun i => Handler.entryPda (settleAuthority.storedBump Settle.config Percolator.Reward.Rec.Reward.pdaBumpOff)
+  unroll_entry (CheckedDispatch.exactly Percolator.Reward.Handlers.Settle.count
+    (fun i => Handler.entryPda (settleAuthority.storedBump Percolator.Reward.Handlers.Settle.config Percolator.Reward.Rec.Reward.pdaBumpOff)
       awardHandler Err.invalidArgument (input := i)) Err.invalidArgument input)
 
 def payout (input : Ptr) : SolanaM Unit :=

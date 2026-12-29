@@ -3,8 +3,8 @@
 
 python3 -B scripts/test_fee_auctions.py --build build -v   (solders==0.29.0)
 
-All accounts, fees and positions come from signed System, SPL, Core and
-Futarchy instructions. SPL creates test balances for bidders and traders.
+All state comes from signed instructions. FeeAuctions uses SPL starter balances.
+FirstEmission obtains its entire COIN supply from the original Incentives ELF.
 Amounts are token atoms. Market parameters and thresholds are test inputs.
 """
 
@@ -45,7 +45,7 @@ def replace(ix, index, account):
     return Instruction(ix.program_id, ix.data, accounts)
 
 
-class FeeAuctions(unittest.TestCase):
+class AuctionBank(unittest.TestCase):
     def key(self):
         k = Keypair()
         self.keys[k.pubkey()] = k
@@ -66,7 +66,7 @@ class FeeAuctions(unittest.TestCase):
             self.assertIsInstance(result.err(), TransactionErrorInstructionError)
             self.assertNotIn(result.err().err, (Error.ProgramFailedToComplete,
                                                 Error.ComputationalBudgetExceeded), result)
-            self.assertIn(f"Program {PROGRAM} invoke [1]", result.meta().logs())
+            self.assertIn(f"Program {ix.program_id} invoke [1]", result.meta().logs())
             self.assertEqual({k: self.vm.get_account(k) for k in touched}, before)
         else:
             self.assertIsInstance(result, TransactionMetadata)
@@ -106,15 +106,18 @@ class FeeAuctions(unittest.TestCase):
     def balances(self, *accounts):
         return tuple(self.balance(k) for k in accounts)
 
-    def setUp(self):
+    def load_pinned(self, program, filename):
+        manifest = json.loads((ROOT / "programs.json").read_text(encoding="utf-8"))
+        expected = next(row for row in manifest if row["file"] == filename)
+        binary = (BUILD / expected["file"]).read_bytes()
+        self.assertEqual(sha256(binary).hexdigest(), expected["sha256"])
+        self.vm.add_program(program, binary)
+
+    def setup_market(self, initial_coin, insurance_program=None):
         self.vm, self.keys = LiteSVM(), {}
         self.payer, self.dao, self.alice, self.bob = [self.key() for _ in range(4)]
         self.assertIsInstance(self.vm.airdrop(self.payer, 1_000_000_000), TransactionMetadata)
-        manifest = json.loads((ROOT / "programs.json").read_text(encoding="utf-8"))
-        expected = next(row for row in manifest if row["file"] == "percolator.so")
-        binary = (BUILD / expected["file"]).read_bytes()
-        self.assertEqual(sha256(binary).hexdigest(), expected["sha256"])
-        self.vm.add_program(CORE, binary)
+        self.load_pinned(CORE, "percolator.so")
         self.vm.add_program_from_file(PROGRAM, BUILD / "futarchy.so")
         self.coin, self.quote = self.mint(), self.mint()
         self.cfg, self.pool = self.create(392), self.create(736)
@@ -126,7 +129,9 @@ class FeeAuctions(unittest.TestCase):
             meta(self.dex, "sw"), meta(self.payer, "sw"), meta(self.quote), meta(self.vault, "w"),
             meta(TOKEN), meta(SYSTEM)]))
         terms = pack("<B10Q", 2, 1000, 500, 50, 20, 75, 10**12, 50, 1, 0, 10_000)
-        terms += bytes(self.reward) + bytes(self.key()) + bytes(self.key()) + bytes(self.payer)
+        self.insurance = self.key() if insurance_program is None else Pubkey.find_program_address(
+            [b"insp", bytes(self.market), bytes(8), bytes(8)], insurance_program)[0]
+        terms += bytes(self.reward) + bytes(self.insurance) + bytes(self.key()) + bytes(self.payer)
         self.send(Instruction(CORE, terms, [
             meta(self.dex, "w"), meta(self.market, "sw"), meta(self.quote), meta(self.payer)]))
         self.assertEqual(self.data(self.market)[80:112], bytes(self.reward))
@@ -139,7 +144,7 @@ class FeeAuctions(unittest.TestCase):
         self.assertEqual(self.data(self.cfg)[336:], bytes(56))
         self.base_lp, self.quote_lp = self.wallet(self.coin, self.lp), self.wallet(self.quote, self.lp)
         self.base_fees, self.quote_fees = self.wallet(self.coin, self.dao), self.wallet(self.quote, self.dao)
-        self.source = self.wallet(self.coin, self.alice, 1_000_000)
+        self.source = self.wallet(self.coin, self.alice, initial_coin)
         self.dest = self.wallet(self.quote, self.alice)
 
     def accrue(self, quantity=2_500_000):
@@ -238,6 +243,11 @@ class FeeAuctions(unittest.TestCase):
             meta(self.base_lp, "w"), meta(self.quote_lp, "w"), meta(self.quote), meta(self.dest, "w"),
             meta(self.lp), meta(TOKEN)])
 
+
+class FeeAuctions(AuctionBank):
+    def setUp(self):
+        self.setup_market(1_000_000)
+
     def test_two_prices_then_burn_and_delayed_claims(self):
         self.bind(6000)
         self.accrue()
@@ -313,6 +323,84 @@ class FeeAuctions(unittest.TestCase):
         self.claim(next_bid, 2500)
         self.assertEqual((self.word(self.cfg, 312), self.balance(self.cash)), (0, 2500))
         self.assertEqual(self.balances(self.base_lp, self.quote_lp), (2599, 2500))
+
+
+class FirstEmission(AuctionBank):
+    def setUp(self):
+        self.ins, self.inc = Pubkey.new_unique(), Pubkey.new_unique()
+        self.setup_market(0, insurance_program=self.ins)
+        self.load_pinned(self.ins, "insurance_module.so")
+        self.load_pinned(self.inc, "incentives_module.so")
+
+    def insurance_receipt(self):
+        self.send(Instruction(self.ins, pack("<B2Q", 0, 0, 0), [
+            meta(self.insurance, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
+            meta(self.quote), meta(CORE), meta(SYSTEM)]))
+        receipt = self.create(128, self.ins)
+        funds = self.wallet(self.quote, self.alice, 100_000)
+        self.send(Instruction(self.ins, pack("<B2Q", 1, 100_000, 1), [
+            meta(self.insurance, "w"), meta(receipt, "sw"), meta(self.alice, "s"),
+            meta(self.dex, "w"), meta(self.market, "w"), meta(funds, "w"), meta(self.quote),
+            meta(self.vault, "w"), meta(TOKEN), meta(CORE)]))
+        self.assertEqual(self.data(receipt)[:4], b"INSR")
+        self.assertEqual(self.word(receipt, 8), 99_000)
+        self.assertEqual(self.word(self.market, 368), 100_000)
+        return receipt
+
+    def first_claim(self, receipt):
+        def address(tag, *seeds):
+            return Pubkey.find_program_address([tag, *map(bytes, seeds)], self.inc)[0]
+
+        cfg = self.create(208, self.inc)
+        auth = address(b"incm", cfg)
+        self.send(Instruction(TOKEN, bytes([6, 0, 1]) + bytes(auth),
+                              [meta(self.coin, "w"), meta(self.dao, "s")]))
+        self.assertEqual(Mint.from_bytes(self.data(self.coin)).mint_authority, auth)
+        # One insurance target, 10k atoms per epoch and no ramp, for this test only.
+        schedule = pack("<B6Q", 0, 10_000, 0, 10_000, 32, 4, 1)
+        self.send(Instruction(self.inc, schedule + bytes(PROGRAM) + bytes(self.dao),
+                              [meta(cfg, "sw"), meta(self.coin), meta(auth)]))
+        target = address(b"inct", cfg, self.insurance)
+        self.send(Instruction(self.inc, pack("<BB32sQB", 5, 1, bytes(self.ins), 10_000, 1), [
+            meta(cfg, "sw"), meta(target, "w"), meta(self.payer, "sw"), meta(SYSTEM), meta(self.insurance)]))
+        start = self.word(cfg, 136)
+        epoch = address(b"incp", target, bytes(8))
+        self.send(Instruction(self.inc, pack("<BQ", 1, 0), [
+            meta(cfg, "w"), meta(target, "w"), meta(epoch, "w"), meta(self.payer, "sw"), meta(SYSTEM)]))
+        chk = address(b"incc", cfg, receipt)
+        self.assertIsInstance(self.vm.airdrop(self.alice, 10_000_000), TransactionMetadata)
+        self.send(Instruction(self.inc, bytes([13]), [
+            meta(cfg), meta(target), meta(chk, "w"), meta(receipt), meta(self.alice, "sw"), meta(SYSTEM)]))
+        self.vm.warp_to_slot(start + 32)
+        self.send(Instruction(self.inc, bytes([2, 0]), [
+            meta(cfg), meta(target), meta(epoch, "w"), meta(chk, "w"), meta(receipt), meta(self.alice, "s")]))
+        self.assertEqual(self.word(epoch, 56), 99_000)
+        claim = Instruction(self.inc, bytes([3]), [
+            meta(cfg), meta(epoch, "w"), meta(chk, "w"), meta(self.alice, "s"), meta(self.coin, "w"),
+            meta(self.source, "w"), meta(auth), meta(TOKEN)])
+        self.send(claim, reject=True)
+        self.assertEqual(self.supply(), 0)
+        self.vm.warp_to_slot(start + 48)
+        self.send(claim)
+        self.assertEqual((self.supply(), self.balance(self.source)), (10_000, 10_000))
+
+    def test_first_coin_to_protocol_pool(self):
+        self.assertEqual(self.supply(), 0)
+        self.bind(2500)
+        receipt = self.insurance_receipt()
+        self.first_claim(receipt)
+        self.accrue()
+        self.start(5000)
+        bid = self.bid(5000)
+        self.settle(paid=2500, rollover=5000, matched=2500, coin=5000)
+        self.send(self.activate_ix())
+        self.claim(bid, 2500)
+        self.assertEqual(self.balances(self.source, self.base_lp, self.escrow), (5000, 5000, 0))
+        self.assertEqual(self.balances(self.dest, self.quote_lp, self.cash), (2500, 2500, 5000))
+        self.assertEqual((self.supply(), self.word(self.market, 368), self.word(receipt, 8)),
+                         (10_000, 100_000, 99_000))
+        self.assertEqual(self.data(self.pool)[:4], b"FSPT")
+        self.assertEqual(unpack_from("<2Q", self.data(self.pool), 16), (5000, 2500))
 
 
 if __name__ == "__main__":
