@@ -258,7 +258,7 @@ def close_resolved(t, bank):
     return not held
 
 
-def resolve_and_close(t, bank, collect):
+def resolve_and_close(t, bank, collect, *, on_wind_down=None):
     """Resolve a flat market, claim its fees and check whether Core can close it."""
     m = bank.market
     fees = word(t, m, 400)
@@ -274,6 +274,8 @@ def resolve_and_close(t, bank, collect):
         t.assertEqual(t.data(m)[4], status)
         t.assertEqual(t.data(m)[80:112], recipient)
         t.assertEqual(word(t, m, 400), fees)
+        if status == 1 and on_wind_down is not None:
+            on_wind_down()
 
     resolved, balance = t.data(m), t.balance(bank.vault)
     t.assertFalse(close_resolved(t, bank))

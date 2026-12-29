@@ -38,6 +38,9 @@ theorem genesisLinkedPools : GenesisLinkedPools := by
 
 theorem genesisRealm : GenesisRealm := fun _ _ => .tail _ (.head _)
 
+theorem genesisAuctionAccounts : GenesisAuctionAccounts := fun _ _ =>
+  ⟨.tail _ (.tail _ (.head _)), .tail _ (.tail _ (.tail _ (.head _)))⟩
+
 theorem genesisIssue : GenesisIssue := by
   intro sig slot a v
   dsimp only

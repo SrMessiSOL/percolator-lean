@@ -37,6 +37,12 @@ def GenesisRealm : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64),
     (handler sig slot).specs
 
 open Begin in
+/-- The same opening handler checks both owners and exact layouts. -/
+def GenesisAuctionAccounts : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64),
+  (rewardConfig, rewardSpec) ∈ (handler sig slot).specs ∧
+  (market, marketSpec) ∈ (handler sig slot).specs
+
+open Begin in
 def GenesisIssue : Prop := ∀ (sig : PdaSigner (Fin count)) (slot : UInt64)
     (a : Query.Inputs (Fin count)) (v : Issue),
   let coin := (a.acct mint).data

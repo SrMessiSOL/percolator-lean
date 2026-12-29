@@ -394,6 +394,9 @@ class Cycle(unittest.TestCase):
         g = Genesis()
         t = g.t
         self.assertEqual(word(t, t.dao, 40), 60)
+        legacy = g.plan_ix(t.alice)
+        t.reject(Instruction(PROGRAM, bytes(legacy.data) + bytes(16), legacy.accounts))
+        t.reject(timed.replace(legacy, 1, meta(t.create(240, PROGRAM), "sw")))
         for length, delay in ((10, 7), (11, 7), (59, 3), (10, (1 << 64) - 1), (1 << 63, 3)):
             t.reject(g.plan_ix(t.alice, (*TERMS[:6], length, delay, *TERMS[8:])))
         for length, delay in ((10, 8), (11, 8), (59, 4), (60, 3)):
@@ -717,6 +720,41 @@ class Cycle(unittest.TestCase):
         self.assertEqual(t.balance(g.lp_vault), SUPPLY)
         self.assertEqual(word(t, g.book, 16), 0)
 
+    def test_native_auction_burns_and_pays_after_core_closes_without_any_lp(self):
+        # Standalone Toly programs. No Genesis program, DAO pool, or LP accounts.
+        t = lp.LP()
+        t.vm, t.keys = LiteSVM(), {}
+        t.payer, t.alice, t.bob = (t.key() for _ in range(3))
+        t.assertIsInstance(t.vm.airdrop(t.payer, 1_000_000_000), TransactionMetadata)
+        t.vm.warp_to_slot(START)
+        t.dao = t.key()
+        t.mints = coin, quote = (t.mint(t.dao), t.mint(t.dao))
+        source, dest = t.wallet(coin, t.alice, 10_001), t.wallet(quote, t.alice)
+        a = Auction(t, BUILD)
+        c = bank.setup(t, BUILD, trade_fee_bps=20, recipient=a.authority)
+        a.initialize(c, coin, epoch_slots=32, min_batch=6_000, rate=1_000_000, min_rate=1)
+
+        fees = bank.trade_round_trip(t, c, 2_500_000)
+        self.assertTrue(bank.resolve_and_close(t, c, a.start))
+        self.assertIsNone(t.vm.get_account(c.market))
+        self.assertEqual((a.pot, a.virtual), (fees, 10_000))
+        first = a.bid(t.alice, source, 10_000)
+        t.vm.warp_to_slot(a.end)
+        self.assertEqual(a.settle(), 5_000)
+        self.assertEqual((a.pending, a.rollover), (5_000, 5_000))
+
+        # A closed market can still auction its final sub-minimum rollover.
+        a.start()
+        self.assertEqual((a.pot, a.virtual, a.pending), (5_000, 0, 5_000))
+        final = a.bid(t.alice, source, 1)
+        t.vm.warp_to_slot(a.end)
+        self.assertEqual(a.settle(), 5_000)
+        self.assertEqual(a.claim(t.alice, final, dest), 5_000)
+        self.assertEqual(a.claim(t.alice, first, dest), 5_000)
+        self.assertEqual((a.pending, a.rollover, t.balance(a.quote_vault)), (0, 0, 0))
+        self.assertEqual((t.balance(dest), Mint.from_bytes(t.data(coin)).supply), (fees, 0))
+        a.reject(a.start_ix())
+
     def _auction_holders(self):
         g = Genesis(trade_fee_bps=20, lp_quote=0)
         alice, bob = g.voters
@@ -800,13 +838,62 @@ class Cycle(unittest.TestCase):
         # Reward reserves floor(20,000 / 5,002), then pays floor(10,000 / 5,002) twice.
         self.assertEqual((a.rollover, a.pending, t.balance(a.quote_vault)), (9_997, 1, 9_998))
 
+    def test_fees_earned_during_an_epoch_survive_resolution(self):
+        g = Genesis(trade_fee_bps=20, lp_quote=0)
+        t, c, a = g.t, g.ctx, g.auction
+        first = bank.trade_round_trip(t, c, 2_500_000)
+        a.start()
+        later = bank.trade_round_trip(t, c, 1_000_000)
+        self.assertEqual((a.active, word(t, c.market, 400)), (first, later))
+
+        def collect_last():
+            # The flat market is resolved but the first epoch is unsettled.
+            a.reject(a.start_ix())
+            self.assertEqual(a.settle(), 0)
+            self.assertEqual((a.rollover, word(t, c.market, 400)), (first, later))
+            a.start()
+
+        self.assertTrue(bank.resolve_and_close(t, c, collect_last))
+        self.assertEqual((a.pot, t.balance(a.quote_vault)), (first + later, first + later))
+        self.assertEqual(t.balance(t.vaults[1]), 0)
+
+    def test_reward_claims_live_fees_with_open_positions_and_funded_quote(self):
+        g = Genesis(trade_fee_bps=20)
+        t, c, a = g.t, g.ctx, g.auction
+        owners, positions = bank._fund_traders(t, c, 100_000_000)
+        bank._mark(t, c, 1_000_000)
+        bank._trade(t, c, owners, positions, 501_000_000)
+        before = t.data(c.market)
+        self.assertEqual((word(t, c.market, 352), word(t, c.market, 400)), (2, 2_004_000))
+        attempt = a.start_ix()
+        accounts = attempt.accounts
+        accounts[7] = meta(t.vaults[1], "w")
+        a.reject(Instruction(a.program, attempt.data, accounts))
+        a.start()
+        self.assertEqual(t.data(c.market), before[:400] + bytes(8) + before[408:])
+        self.assertEqual((a.pot, t.balance(a.quote_vault), t.balance(t.vaults[1])), (2_004_000, 2_004_000, TARGET))
+        bank._trade(t, c, owners[::-1], positions[::-1], 501_000_000)
+        self.assertEqual(word(t, c.market, 352), 0)
+
+    def test_either_reserve_alone_keeps_the_resolved_market_open(self):
+        for kind, balances in ((0, (1_000, 0)), (1, (0, 1_000))):
+            with self.subTest(kind=kind):
+                g = Genesis(trade_fee_bps=20)
+                t, c, a = g.t, g.ctx, g.auction
+                position = g.deposit(t.alice, kind, 100_000)
+                self.assertEqual(bank.exit(t, c, position), 99_000)
+                fees = bank.trade_round_trip(t, c, 1_000_000)
+                self.assertFalse(bank.resolve_and_close(t, c, a.start))
+                self.assertEqual((word(t, c.market, 368), word(t, c.market, 392)), balances)
+                self.assertEqual((word(t, c.market, 400), t.balance(a.quote_vault)), (0, fees))
+
     def test_resolved_market_without_deposits_closes_after_reward_collects_dust(self):
         g = Genesis(trade_fee_bps=20)
         t, c, a = g.t, g.ctx, g.auction
         fees = bank.trade_round_trip(t, c, 1_000_000)
         self.assertLess(fees, a.min_batch)
         a.reject(a.start_ix())
-        self.assertTrue(bank.resolve_and_close(t, c, a.start))
+        self.assertTrue(bank.resolve_and_close(t, c, a.start, on_wind_down=lambda: a.reject(a.start_ix())))
         self.assertIsNone(t.vm.get_account(c.market))
         self.assertEqual((a.pot, a.virtual, t.balance(a.quote_vault)), (fees, 0, fees))
         t.vm.warp_to_slot(a.end)
