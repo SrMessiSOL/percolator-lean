@@ -17,6 +17,7 @@ import Percolator.Futarchy.Proofs.Resolve
 import Percolator.Verify.ImplCheck.Futarchy
 import Percolator.FutarchySpotModule
 import Percolator.Futarchy.Proofs.Spot
+import Percolator.Futarchy.Proofs.SpotBounds
 import Percolator.Verify.ImplCheck.FutarchySpot
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
