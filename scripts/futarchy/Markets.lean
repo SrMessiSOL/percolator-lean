@@ -277,6 +277,36 @@ theorem collectAll (a b : Dao) (p : Pool) (spot : a.phase = .spot p) (ok : a.col
   · change (none : Option Dao) = some b at ok
     cases ok
 
+/-- A pending market never pays out unredeemed conditional fees. -/
+theorem noEarlyCollection (a : Dao) (v : Live) (pending : a.phase = .voting v) :
+    a.collect = none := by
+  simp [Dao.collect, pending]
+
+/-- No amount can be swept twice, even if the collection instruction is repeated. -/
+theorem collectOnce (a b : Dao) (ok : a.collect = some b) : b.collect = some b := by
+  cases phase : a.phase with
+  | voting v => rw [noEarlyCollection a v phase] at ok; cases ok
+  | spot p =>
+    simp [Dao.collect, phase, guard] at ok
+    split at ok
+    · rename_i fits
+      cases ok
+      simp [Dao.collect, guard, fits]
+    · change (none : Option Dao) = some b at ok
+      cases ok
+
+/-- Resolution counts spot fees plus exactly one branch of conditional fees, by asset. -/
+theorem redeemableFees (s : Pools) (winner : Outcome) (p : Pool) (ok : settle s winner = some p) :
+    let claim := match winner with | .pass => s.pass | .fail => s.fail
+    p.baseFees = s.spot.baseFees + claim.baseFees ∧
+    p.quoteFees = s.spot.quoteFees + claim.quoteFees := by
+  simp [settle, guard] at ok
+  split at ok
+  · cases ok
+    cases winner <;> exact ⟨rfl, rfl⟩
+  · change (none : Option Pool) = some p at ok
+    cases ok
+
 section Tests
 private def balanced : Pool := ⟨100000000, 100000000, 0, 0⟩
 private def three : Pools := ⟨balanced, balanced, balanced⟩

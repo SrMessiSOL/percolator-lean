@@ -24,8 +24,9 @@ the [original programs under their own license](https://github.com/metaDAOprojec
   An oracle without enough history cannot settle a proposal.
 - Return only the winner's reserves and fee balances to spot. All collectible
   fees go to the DAO treasury in their original assets. The model proves
-  that collection leaves reserves and the rate unchanged. In particular,
-  the DAO cannot spend both the PASS and the FAIL version of a fee.
+  that only winning fees can return, pending fees cannot be swept, a second
+  sweep cannot collect the same balances again, and a successful sweep
+  credits both assets in full without changing trading reserves or the rate.
 
 Genesis supplies the rate. Governance changes to that rate and a treasury
 spending policy are outside this model. The 50 bps used for comparison is
@@ -34,7 +35,7 @@ the upstream Rust fixture. It does not set a default for a DAO.
 ## Checks
 
 Run `lean -DwarningAsError=true scripts/futarchy/Markets.lean` with Lean
-4.36.0. This checks the collection theorem and executable examples.
+4.36.0. This checks four fee theorems and 24 executable examples.
 
 To compare swaps, use PowerShell 7 with Lean, rustc and Git on PATH.
 Provide a local clone containing commit `9736d016` of metaDAOproject/programs.
