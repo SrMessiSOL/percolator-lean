@@ -50,8 +50,6 @@ open Swap in
       .passBase p.base, .passQuote p.quote, .passBaseFees p.baseFees, .passQuoteFees p.quoteFees,
       .failBase f.base, .failQuote f.quote, .failBaseFees f.baseFees, .failQuoteFees f.quoteFees]
   after := fun v slot t p => Swap.pay sig v.payment slot t.out p
-  -- The instruction carries the venue and side. Avoid carrying either
-  -- discriminator across the three transfer branches for event logging.
-  event := fun _ _ _ => ⟨15, 0, 0, 0, 0⟩
+  event := fun v _ t => ⟨15, v.payment.market.toUInt64, v.payment.gross, t.out, v.rate⟩
 
 end Percolator.Futarchy.Live

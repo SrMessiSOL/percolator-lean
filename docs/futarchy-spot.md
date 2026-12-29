@@ -11,9 +11,9 @@ to an administrator or change a fee.
 
 ## What the signer authorizes
 
-The new 576-byte program-owned pool and the DAO authority both sign initialization.
+The new 736-byte program-owned pool and the DAO authority both sign initialization.
 The [integrated LP program](futarchy-lp.md) uses the same layout and handlers.
-Older 272-byte prototype accounts cannot be reused.
+Older 272-byte and 576-byte prototype accounts cannot be reused.
 The vault authority is the canonical program address for seeds `[b"FSPT", pool]`.
 The pool stores its bump. Use a fresh pool key and fund its two vaults before
 initialization. Initialization snapshots their balances as pricing reserves.
@@ -60,10 +60,9 @@ tests SPL execution and transaction rollback, including failure of the
 second transfer after a successful first transfer.
 
 This draft exercises a pre-funded pool. Wiring the signer and rate to Genesis,
-changing the rate through an approved proposal, admitting proposals and
-switching to the [three-market curve](../scripts/futarchy/Markets.lean)
-remain open. This program does not produce TWAPs or execute conditional swaps.
-Do not use it with real funds.
+changing the rate through an approved proposal and admitting proposals
+remain open. See [Live and Timed](futarchy-live.md) for conditional swaps
+and slot-based TWAPs. Do not use these drafts with real funds.
 
 ## Reproduce
 

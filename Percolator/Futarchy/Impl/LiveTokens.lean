@@ -97,22 +97,29 @@ abbrev distinct : List (Fin count × Fin count) :=
   return ⟨market, buy, gross, ← arg 11, ← Decision.q.endSlot decision, m, present,
     ← byte inMint 44, ← byte outMint 44, sig.bump⟩
 
-@[inline] def receiveInput (mint wallet : Fin count) : SplTransferCall (Fin count) Payment UInt64 where
-  tokProg := tokenProgram
-  src := source
-  mint := mint
-  dst := wallet
-  auth := .signer trader
+/-- Select the already checked roles before calling SPL. Each direction
+    has exactly one transfer site, including its program check. -/
+@[noinline] def venue (market : UInt8) (spot yes no : AccountView) : AccountView :=
+  if market == 0 then spot else if market == 1 then yes else no
+
+@[inline] def receiveInput (p : Query.Cursor (Fin count)) (market : UInt8) :
+    SplTransferCall AccountView Payment UInt64 where
+  tokProg := p.slot tokenProgram
+  src := p.slot source
+  mint := venue market (p.slot inMint) (p.slot inPassMint) (p.slot inFailMint)
+  dst := venue market (p.slot inVault) (p.slot inPass) (p.slot inFail)
+  auth := .signer (p.slot trader)
   amount := fun v _ => v.gross
   decimals := fun v => v.inDecimals
   programs := .classic
 
-@[inline] def payOutput (mint wallet : Fin count) : SplTransferCall (Fin count) Payment UInt64 where
-  tokProg := tokenProgram
-  src := wallet
-  mint := mint
-  dst := dest
-  auth := .pda authority Spot.vaultTag pool (fun v => v.bump)
+@[inline] def payOutput (p : Query.Cursor (Fin count)) (market : UInt8) :
+    SplTransferCall AccountView Payment UInt64 where
+  tokProg := p.slot tokenProgram
+  src := venue market (p.slot outVault) (p.slot outPass) (p.slot outFail)
+  mint := venue market (p.slot outMint) (p.slot outPassMint) (p.slot outFailMint)
+  dst := p.slot dest
+  auth := .pda (p.slot authority) Spot.vaultTag (p.slot pool) (fun v => v.bump)
   amount := fun _ out => out
   decimals := fun v => v.outDecimals
   programs := .classic
@@ -142,15 +149,12 @@ abbrev distinct : List (Fin count × Fin count) :=
     then transfer the complete quoted output including any arbitrage gain. -/
 @[inline] def pay (sig : PdaSigner (Fin count)) (v : Payment) (slot out : UInt64)
     (p : Query.Cursor (Fin count)) : SolanaM Unit := do
-  if v.market == 0 then (receiveInput inMint inVault).run v out p
-  else if v.market == 1 then (receiveInput inPassMint inPass).run v out p
-  else (receiveInput inFailMint inFail).run v out p
+  let views := Query.Cursor.fixed (id : AccountView → AccountView) p.ix p.pid
+  (receiveInput p v.market).run v out views
   if v.mergeable != 0 then (claim false).toAfterSigned sig () slot v.mergeable p
   let needed := shortfall v.market out v.available
   if needed != 0 then (claim true).toAfterSigned sig () slot needed p
-  if v.market == 0 then (payOutput outMint outVault).run v out p
-  else if v.market == 1 then (payOutput outPassMint outPass).run v out p
-  else (payOutput outFailMint outFail).run v out p
+  (payOutput p v.market).run v out views
 
 end Swap
 end Percolator.Futarchy.Live

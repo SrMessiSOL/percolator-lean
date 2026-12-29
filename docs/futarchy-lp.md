@@ -22,11 +22,12 @@ No fee rate or liquidity minimum is hardcoded.
 
 ## Accounts and operations
 
-Use a fresh 576-byte FSPT. The original spot fields occupy bytes 0–271.
+Use a fresh 736-byte FSPT. The original spot fields occupy bytes 0–271.
 The decision and two FCLM keys start at 272. The PASS and FAIL ledgers at
 368 and 400 each contain base, quote, base fees and quote fees as little-endian
 u64 values. The two minima start at 432. Four public keys starting at 448
 identify the pool's pCOIN, fCOIN, pUSDC and fUSDC wallets in that order.
+Bytes 576–735 hold the [sampling clock and observations](futarchy-live.md).
 A legacy pool needs a new account. This draft provides no migration.
 
 | Opcode | Operation | Accounts in order |
@@ -45,7 +46,8 @@ SPL wallets with the correct claim mints and pool authority. Rust initializes
 associated token accounts as needed. Here the four specific addresses are
 pinned at launch and remain fixed for the entire proposal.
 
-At the deadline use 0, then 13 and 14 for each nonempty pair, then 12.
+At the deadline seal with 19 if using Timed. Use 0, then 13 and 14 for
+each nonempty pair, then 12.
 These instructions can share one transaction. [The pool PDA](../Percolator/Futarchy/Impl/LPRedeem.lean)
 signs a call to opcode 5 of the same program. Both conditional balances burn,
 including the losing side, and only the winner pays into the original spot
@@ -62,14 +64,14 @@ Unsolicited transfers cannot increase recorded reserves.
 - [Handler promises](../Percolator/Futarchy/Audit/LP.lean) cover account
   binding, backing, updates, bounds and the requested signed CPI. Signed
   LiteSVM tests exercise the token program and transaction rollback.
-- The bank still supplies pending GVRP and FDEC records and observations.
-  Proposal issuance, Genesis configuration, stake admission and the trading
-  oracle remain separate work. Until admission selects a canonical pair,
-  launch accepts the first valid pair for a pending decision.
+- The standalone LP tests supply pending GVRP and FDEC records and
+  observations. Timed creates the records on chain. Genesis configuration
+  and stake admission remain separate work. Until admission selects a
+  canonical pair, launch accepts the first valid pair for a pending decision.
 - Direct spot trades and fee collection remain blocked during a live decision.
-  The three-market swap and arbitrage logic is still an
-  [executable model](../scripts/futarchy/Markets.lean). The integrated
-  program does not offer live PASS/FAIL swaps. Do not use with real funds.
+  [Live and Timed](futarchy-live.md) add opcode 15 for trading across all
+  three markets. Timed also computes the observations. Do not use with
+  real funds.
 
 ## Reproduce
 
