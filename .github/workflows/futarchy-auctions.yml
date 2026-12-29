@@ -1,0 +1,86 @@
+name: Fee-funded futarchy and protocol liquidity
+on:
+  push:
+    branches: [ci/futarchy-auctions]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean
+          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Resolve the locked dependency
+        run: |
+          lake env lean --version
+          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
+      - name: Restore the pinned lean-svm build
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: spot-lean-svm-linux-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          enableCrossOsArchive: false
+      - name: Restore this fork's Lean objects
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: timed-local-objects-v1-${{ github.sha }}
+          restore-keys: timed-local-objects-v1-
+      - name: Compile the auction and governance program
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_orphans.py
+          lake build --wfail Percolator.FutarchyModule Percolator.Verify.ImplCheck.Futarchy Percolator.Futarchy.Proofs.FeeAuction
+          lake build lean-svm:lean-svm
+          mkdir -p build
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch -o build/futarchy.so --certify
+          sha256sum build/futarchy.so
+      - name: Exercise auctions, claims, activation, trading and burn against original Core
+        run: |
+          set -euo pipefail
+          base64 --decode .github/fixtures/percolator.so.gz.b64 | gzip -d > build/percolator.so
+          echo '66e481611c5b5c295e50e5b0b9704564c3973d0c4a5dd17260407e4a7f498ccd  build/percolator.so' | sha256sum --check
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          pip install --only-binary=:all: solders==0.29.0
+          python -B scripts/test_fee_auctions.py --build build -v
+      - name: Verify all 29 account counts, read guards and futarchy promises
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_orphans.py
+          grep -E '^import Percolator\.(Futarchy\.|Verify\.ImplCheck\.Futarchy)' Percolator.lean > FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.FeeAuction$' FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.DispatchBounds$' FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.GovernanceHistory$' FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.DispatchArity$' FocusedAudit.lean
+          mapfile -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
+          lake build --wfail "${modules[@]}"
+          tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
+          lake env lean -DwarningAsError=true FocusedAudit.lean
+      - name: Verify original Incentives interface and history bridge
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_certified_artifacts.py --no-build-dir
+          lake build --wfail Percolator.Verify.FutarchyGovernanceBridge
+          printf '%s\n' 'import Percolator.Verify.FutarchyGovernanceBridge' '#print axioms Percolator.Futarchy.GovernanceBridge.keeps' '#print axioms Percolator.Futarchy.GovernanceBridge.startsBlank' > VerifyBridge.lean
+          lake env lean -DwarningAsError=true VerifyBridge.lean | tee bridge.log
+          ! grep -E 'sorryAx|native_decide|ofReduceBool' bridge.log
+      - name: Save this fork's Lean objects
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: timed-local-objects-v1-${{ github.sha }}
