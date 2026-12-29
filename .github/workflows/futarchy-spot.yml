@@ -1,4 +1,4 @@
-name: Futarchy proofs, bounds diagnostics and signed regressions
+name: Fee-funded futarchy and protocol liquidity
 on:
   push:
     branches: [ci/futarchy-spot]
@@ -37,12 +37,34 @@ jobs:
           path: .lake/build
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
-      - name: Verify every Genesis account count and all futarchy promises
+      - name: Compile the auction and governance program
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_orphans.py
+          lake build --wfail Percolator.FutarchyModule Percolator.Verify.ImplCheck.Futarchy Percolator.Futarchy.Proofs.FeeAuction
+          lake build lean-svm:lean-svm
+          mkdir -p build
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch -o build/futarchy.so --certify
+          sha256sum build/futarchy.so
+      - name: Exercise auctions, claims, activation, trading and burn against original Core
+        run: |
+          set -euo pipefail
+          for name in percolator.so insurance_module.so incentives_module.so; do
+            base64 --decode ".github/fixtures/$name.gz.b64" | gzip -d > "build/$name"
+          done
+          echo '66e481611c5b5c295e50e5b0b9704564c3973d0c4a5dd17260407e4a7f498ccd  build/percolator.so' | sha256sum --check
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          pip install --only-binary=:all: solders==0.29.0
+          python -B scripts/test_fee_auctions.py --build build -v
+      - name: Verify all 29 account counts, read guards and futarchy promises
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py
           grep -E '^import Percolator\.(Futarchy\.|Verify\.ImplCheck\.Futarchy)' Percolator.lean > FocusedAudit.lean
-          grep -q '^import Percolator.Futarchy.Proofs.GenesisHistory$' FocusedAudit.lean
+          grep -q '^import Percolator.Futarchy.Proofs.FeeAuction$' FocusedAudit.lean
           grep -q '^import Percolator.Futarchy.Proofs.DispatchBounds$' FocusedAudit.lean
           grep -q '^import Percolator.Futarchy.Proofs.GovernanceHistory$' FocusedAudit.lean
           grep -q '^import Percolator.Futarchy.Proofs.DispatchArity$' FocusedAudit.lean
@@ -54,58 +76,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B scripts/check_certified_artifacts.py --no-build-dir
-          lake build --wfail Percolator.Verify.FutarchyGovernanceBridge Percolator.Proofs.ChecksInsideReward
+          lake build --wfail Percolator.Verify.FutarchyGovernanceBridge
           printf '%s\n' 'import Percolator.Verify.FutarchyGovernanceBridge' '#print axioms Percolator.Futarchy.GovernanceBridge.keeps' '#print axioms Percolator.Futarchy.GovernanceBridge.startsBlank' > VerifyBridge.lean
           lake env lean -DwarningAsError=true VerifyBridge.lean | tee bridge.log
           ! grep -E 'sorryAx|native_decide|ofReduceBool' bridge.log
-      - name: Build the independent replay tool and verify a positive and negative control
-        id: gate
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          lake build --wfail futarchy-read-bounds Percolator.TestMatcher Percolator.RewardModule Percolator.FutarchyGenesisModule
-          lake build lean-svm:lean-svm
-          mkdir -p build
-          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify --require-read-bounds
-          gate=.lake/build/bin/futarchy-read-bounds
-          lake env "$gate" matcher build/test_matcher.so
-          printf 'unrelated' > build/other.so
-          status=0
-          lake env "$gate" matcher build/other.so || status=$?
-          test "$status" = 1
-      - name: Check exact ELF identities and report release readiness
-        if: ${{ !cancelled() && steps.gate.outcome == 'success' }}
-        run: |
-          set -euo pipefail
-          for name in futarchy_genesis.so reward_module.so percolator.so insurance_module.so incentives_module.so; do
-            base64 --decode ".github/fixtures/$name.gz.b64" | gzip -d > "build/$name"
-          done
-          echo 'a8d177a907a858b4022b0b4000fba1210ec163e2abeeca9aec3a82061b7f3724  build/futarchy_genesis.so' | sha256sum --check
-          echo 'd0970ab7608bfe1326b337cec8d3e7019d5d57d1bd511ddeb4d05be875ceeb20  build/reward_module.so' | sha256sum --check
-          bash -n scripts/check_futarchy_read_bounds.sh
-          bad=0
-          bash scripts/check_futarchy_read_bounds.sh build/missing || bad=$?
-          test "$bad" = 1
-          result=0
-          bash scripts/check_futarchy_read_bounds.sh build 2>&1 | tee build/decision.log || result=$?
-          test "$result" = 0 || test "$result" = 2
-          for target in reward genesis; do
-            if grep -q "^BLOCKED $target " build/decision.log; then
-              test "$result" = 2
-              echo "::warning::Release blocked for $target by missing IR read-bounds certificate"
-              echo "**$target** — BLOCKED by missing optimized IR read-bounds certificate" >> "$GITHUB_STEP_SUMMARY"
-            else
-              grep -q "^PASS $target " build/decision.log
-              echo "**$target** — PASS" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-      - name: Run signed Genesis, Reward, execution and veto regressions
-        run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          source "$RUNNER_TEMP/venv/bin/activate"
-          pip install --only-binary=:all: solders==0.29.0
-          python -B scripts/test_futarchy_genesis.py --build build -v
       - name: Save this fork's Lean objects
         if: ${{ !cancelled() }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809

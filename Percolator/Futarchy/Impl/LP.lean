@@ -68,12 +68,10 @@ structure Opening where
   pCash : Pubkey
   fCash : Pubkey
 
+open Launch in
 /-- Both claim pairs refer to the same pending decision for this DAO.
     All terms come from program records. The caller supplies no price or amount. -/
-@[inline] def launchWith {n : Nat}
-    (pool decision proposal baseClaims quoteClaims baseVault quoteVault
-      passCoin failCoin passCash failCash : Fin n) (_ : UInt64) :
-    Handler 1 (Fin n) 1 Opening (Leg × Leg) where
+@[inline] def launchHandler (_ : UInt64) : Handler 1 (Fin count) 1 Opening (Leg × Leg) where
   targets := fun _ => pool
   specs := [(pool, Pool.account {writable := true}), (decision, Decision.account {}),
     (proposal, proposalSpec false), (baseClaims, Vault.account {}), (quoteClaims, Vault.account {}),
@@ -118,11 +116,6 @@ structure Opening where
     .passBase t.2.base, .passQuote t.2.quote, .passBaseFees 0, .passQuoteFees 0,
     .failBase t.2.base, .failQuote t.2.quote, .failBaseFees 0, .failQuoteFees 0]
   event := fun _ _ t => ⟨11, t.1.base, t.1.quote, t.2.base, t.2.quote⟩
-
-open Launch in
-@[inline] def launchHandler (now : UInt64) : Handler 1 (Fin count) 1 Opening (Leg × Leg) :=
-  launchWith pool decision proposal baseClaims quoteClaims baseVault quoteVault
-    passCoin failCoin passCash failCash now
 
 accounts Close := pool, decision, baseVault, quoteVault, passCoin, failCoin, passCash, failCash
 

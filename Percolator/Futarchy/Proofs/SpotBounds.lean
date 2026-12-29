@@ -7,11 +7,11 @@ namespace Percolator.Futarchy.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query
 open Percolator.Futarchy.Audit Percolator.Futarchy.Spot
 
-theorem spotInitBounds : SpotInitBounds := by
+theorem spotBindBounds : SpotBindBounds := by
   intro sig slot
   constructor
-  · dsl_bounded initHandler sig slot
-  · dsl_safe initHandler sig slot
+  · dsl_bounded Seed.bindHandler sig slot
+  · dsl_safe Seed.bindHandler sig slot
 
 theorem spotSwapBounds : SpotSwapBounds := by
   intro buy sig slot

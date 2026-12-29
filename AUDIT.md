@@ -15,7 +15,7 @@ step that does not show there, and that every other file of a program is one of 
 |---|---|---|
 | Core: markets, portfolios, trades | [Impl/](Percolator/Core/Impl), [entries](Percolator/Core/Program.lean) | parts 2 and 3 below |
 | Matcher PropAMM | [Handlers](Percolator/PropAmm/Impl/Handlers.lean) | [PropAmm](Percolator/Matchers/Audit/PropAmm.lean); [what it can cost a maker in Core](Percolator/Matchers/Audit/PropAmmWithCore.lean); [that a trade goes through](Percolator/Matchers/Audit/PropAmmTrade.lean) |
-| Matcher limit order book | [Handlers](Percolator/LimitBook/Impl/Handlers.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean) |
+| Matcher limit order book | [Handlers](Percolator/LimitBook/Impl/Handlers.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean); [that a trade goes through](Percolator/Matchers/Audit/LimitBookTrade.lean) |
 | Insurance and buffer pools | [Impl/](Percolator/Insurance/Impl), [entries](Percolator/InsuranceModule.lean) | [all of them](Percolator/Insurance/Audit/InsuranceAll.lean) |
 | Reward auction | [Impl/](Percolator/Reward/Impl), [entries](Percolator/RewardModule.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean), [EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean), [Program](Percolator/Reward/Audit/Program.lean) |
 | Governance | [Impl/](Percolator/Governance/Impl), [entries](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
@@ -152,10 +152,12 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   any program as their Core: read it in the account before you deposit or bid.
   The pool's pages take Core's acceptance of a deposit or payout as a condition. What a share is worth over time
   ([ShareValue](Percolator/Insurance/Audit/ShareValue.lean)) is proved for pools whose Core is the real one.
-* **Only tested.** That a trade through Core with the limit order book goes through: tests and examples show it, it is
-  not proved in general. For our PropAMM it is proved ([PropAmmTrade](Percolator/Matchers/Audit/PropAmmTrade.lean)).
-  What a successful trade does is proved for any matcher
-  ([TradeOp23](Percolator/Core/Audit/TradeOp23.lean)). And compute units: the model does not count them.
+* **Trades with other matchers.** That a trade goes through is not proved for another matcher than our two. For the
+  book it is proved only for a call that is its own top-level instruction, and assumes that the instructions account
+  says which instruction runs ([LimitBookTrade](Percolator/Matchers/Audit/LimitBookTrade.lean); our PropAMM:
+  [PropAmmTrade](Percolator/Matchers/Audit/PropAmmTrade.lean)). What a successful trade does is proved for any matcher
+  ([TradeOp23](Percolator/Core/Audit/TradeOp23.lean)).
+* **Compute units.** The model does not count them.
 
 ## 6. How to check
 

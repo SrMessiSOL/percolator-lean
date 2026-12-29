@@ -9,7 +9,7 @@ project to the checked proposal transitions, derive the original
 GovernanceKeeps contract. No coin-voting history is used.
 
 The projection premise is explicit. Proving it for all transactions of
-Genesis.dispatch remains a distinct refinement obligation.
+Timed.dispatch remains a distinct refinement obligation.
 -/
 set_option autoImplicit false
 

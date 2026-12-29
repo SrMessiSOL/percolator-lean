@@ -42,15 +42,15 @@ theorem clockLaunch : ClockLaunch := by
   intro slot a v pair
   dsimp only
   intro h ok
-  svm_query_ok [startHandler, startWith, Decision.q.pool, Decision.q.coveredThrough, Pool.q.interval,
+  svm_query_ok [startHandler, Decision.q.pool, Decision.q.coveredThrough, Pool.q.interval,
     Pool.q.delaySlots, Pool.q.initialLo, Pool.q.initialHi] at h
   dsimp (config := { instances := true }) only [Query.Key.get] at h
   obtain ⟨opening, eligible, key, empty, step, rfl⟩ := h
-  simp only [startHandler, startWith, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require,
+  simp only [startHandler, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require,
     decide_eq_true_eq, exists_unit] at ok
   obtain ⟨_, computed, delay, interval, rfl⟩ := ok
   have early : slot < opening.deadline := by
-    simp only [LP.launchWith, Scalar.eval_ok_bind, Scalar.eval_ok_require,
+    simp only [LP.launchHandler, Scalar.eval_ok_bind, Scalar.eval_ok_require,
       decide_eq_true_eq, exists_unit] at computed
     exact computed.1
   rw [UInt64.lt_iff_toNat_lt, MathAuto.toNat_sub_eq (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp early))] at delay

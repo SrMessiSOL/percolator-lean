@@ -60,7 +60,7 @@ open Issue in
   contents := fun v _ _ _ => Decision.init
     { outcome := 0, liquidityGap := 0, reserved := 0, proposal := v.key, realm := v.realm
       proposalId := v.number, endSlot := v.deadline, passLow := 0, failLow := 0
-      coveredThrough := 0, passHigh := 0, failHigh := 0, pool := v.liquidity, lockedCoin := 0 }
+      coveredThrough := 0, passHigh := 0, failHigh := 0, pool := v.liquidity }
 
 open Issue in
 @[inline] def issueHandler (_ : UInt64) : Handler 0 (Fin count) 1 Mandate Unit where
@@ -87,41 +87,32 @@ structure Starting where
   interval : UInt64
   initial : Wide
 
-/-- Start the clock and reserve both assets in the same write. -/
-@[inline] def startWith {n : Nat}
-    (pool decision proposal baseClaims quoteClaims baseVault quoteVault
-      passCoin failCoin passCash failCash : Fin n) (now : UInt64) :
-    Handler 1 (Fin n) 1 Starting (LP.Leg × LP.Leg) :=
-  let lp := LP.launchWith pool decision proposal baseClaims quoteClaims baseVault quoteVault
-    passCoin failCoin passCash failCash now
-  { targets := lp.targets
-    specs := lp.specs
-    distinct := lp.distinct
-    errAlias := lp.errAlias
-    read := do
-      let a ← lp.read
-      check (← same (Decision.q.pool decision) (.account pool)) refused
-      check ((← Decision.q.coveredThrough decision) == 0) refused
-      let step ← Pool.q.interval pool
-      check (step > 0) refused
-      return ⟨a, ← Pool.q.delaySlots pool, step, ⟨← Pool.q.initialLo pool, ← Pool.q.initialHi pool⟩⟩
-    compute := fun v slot => do
-      let pair ← lp.compute v.opening slot
-      let length := v.opening.deadline - slot
-      Scalar.require (v.delay < length) refused
-      Scalar.require (v.interval < length) refused
-      return pair
-    fields := fun _ v slot pair => Pool.set [
-      .startSlot (slot + v.delay), .lastSlot slot,
-      .pObsLo v.initial.lo, .pObsHi v.initial.hi, .pSumLo 0, .pSumHi 0,
-      .fObsLo v.initial.lo, .fObsHi v.initial.hi, .fSumLo 0, .fSumHi 0,
-      .sObsLo v.initial.lo, .sObsHi v.initial.hi, .sSumLo 0, .sSumHi 0]
-      (lp.fields 0 v.opening slot pair)
-    event := fun v slot t => ⟨11, slot, v.opening.deadline, t.2.base, t.2.quote⟩ }
-
 open LP.Launch in
-@[inline] def startHandler (now : UInt64) : Handler 1 (Fin count) 1 Starting (LP.Leg × LP.Leg) :=
-  startWith pool decision proposal baseClaims quoteClaims baseVault quoteVault
-    passCoin failCoin passCash failCash now
+/-- Start the clock and reserve both assets in the same write. -/
+@[inline] def startHandler (now : UInt64) : Handler 1 (Fin count) 1 Starting (LP.Leg × LP.Leg) where
+  targets := fun _ => pool
+  specs := (LP.launchHandler now).specs
+  distinct := (LP.launchHandler now).distinct
+  errAlias := Err.invalidArgument
+  read := do
+    let a ← (LP.launchHandler now).read
+    check (← same (Decision.q.pool decision) (.account pool)) refused
+    check ((← Decision.q.coveredThrough decision) == 0) refused
+    let step ← Pool.q.interval pool
+    check (step > 0) refused
+    return ⟨a, ← Pool.q.delaySlots pool, step, ⟨← Pool.q.initialLo pool, ← Pool.q.initialHi pool⟩⟩
+  compute := fun v slot => do
+    let pair ← (LP.launchHandler now).compute v.opening slot
+    let length := v.opening.deadline - slot
+    Scalar.require (v.delay < length) refused
+    Scalar.require (v.interval < length) refused
+    return pair
+  fields := fun _ v slot pair => Pool.set [
+    .startSlot (slot + v.delay), .lastSlot slot,
+    .pObsLo v.initial.lo, .pObsHi v.initial.hi, .pSumLo 0, .pSumHi 0,
+    .fObsLo v.initial.lo, .fObsHi v.initial.hi, .fSumLo 0, .fSumHi 0,
+    .sObsLo v.initial.lo, .sObsHi v.initial.hi, .sSumLo 0, .sSumHi 0]
+    ((LP.launchHandler now).fields 0 v.opening slot pair)
+  event := fun v slot t => ⟨11, slot, v.opening.deadline, t.2.base, t.2.quote⟩
 
 end Percolator.Futarchy.Timed

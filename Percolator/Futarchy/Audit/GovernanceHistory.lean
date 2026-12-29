@@ -12,7 +12,7 @@ the actual read and compute queries on the records in the projection.
 
 The steps describe the net record updates, with no other creation, deletion
 or modification of proposals. This is a history of these transitions. It
-remains to prove that every successful call through Genesis.dispatch, every
+remains to prove that every successful call through Timed.dispatch, every
 CPI and unrelated transactions project to those steps or leave them alone.
 -/
 set_option autoImplicit false
