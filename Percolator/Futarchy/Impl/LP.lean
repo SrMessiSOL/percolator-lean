@@ -41,7 +41,19 @@ structure Inventory where
   Scalar.require (x <= v.baseBalance) refused
   Scalar.require (y <= v.quoteBalance) refused
 
-accounts Launch := pool, decision, proposal, baseClaims, quoteClaims, baseVault, quoteVault
+/-- Match a conditional wallet to its outcome mint and the authority of
+    the corresponding initialized spot vault. -/
+@[inline] def wallet {n : Nat} (acct vault : Fin n) (mint : Key (Fin n)) : Query (Fin n) 1 Unit := do
+  requireKeyEqConst (.owner acct) splTokenProgId refused
+  check (← same (.field acct 0) mint) refused
+  check (← same (.field acct 32) (.field vault 32)) refused
+  check ((← tag acct 72) == 0) refused
+  check ((← byte acct 108) == 1) refused
+  check ((← tag acct 109) == 0) refused
+  check ((← tag acct 129) == 0) refused
+
+accounts Launch := pool, decision, proposal, baseClaims, quoteClaims, baseVault, quoteVault,
+  passCoin, failCoin, passCash, failCash
 
 structure Opening where
   assets : Inventory
@@ -51,6 +63,10 @@ structure Opening where
   market : Pubkey
   coin : Pubkey
   cash : Pubkey
+  pCoin : Pubkey
+  fCoin : Pubkey
+  pCash : Pubkey
+  fCash : Pubkey
 
 open Launch in
 /-- Both claim pairs refer to the same pending decision for this DAO.
@@ -59,7 +75,8 @@ open Launch in
   targets := fun _ => pool
   specs := [(pool, Pool.account {writable := true}), (decision, Decision.account {}),
     (proposal, proposalSpec false), (baseClaims, Vault.account {}), (quoteClaims, Vault.account {}),
-    (baseVault, vaultSpec), (quoteVault, vaultSpec)]
+    (baseVault, vaultSpec), (quoteVault, vaultSpec),
+    (passCoin, vaultSpec), (failCoin, vaultSpec), (passCash, vaultSpec), (failCash, vaultSpec)]
   distinct := [(baseClaims, quoteClaims), (baseVault, quoteVault)]
   errAlias := Err.invalidArgument
   read := do
@@ -81,20 +98,30 @@ open Launch in
     check (← same (Vault.q.decision quoteClaims) (.account decision)) refused
     check (← same (Vault.q.collateralMint baseClaims) (Pool.q.baseMint pool)) refused
     check (← same (Vault.q.collateralMint quoteClaims) (Pool.q.quoteMint pool)) refused
+    wallet passCoin baseVault (Vault.q.passMint baseClaims)
+    wallet failCoin baseVault (Vault.q.failMint baseClaims)
+    wallet passCash quoteVault (Vault.q.passMint quoteClaims)
+    wallet failCash quoteVault (Vault.q.failMint quoteClaims)
     return ⟨← inventory pool baseVault quoteVault, ← Pool.q.minBase pool, ← Pool.q.minQuote pool,
-      deadline, ← readKey decision, ← readKey baseClaims, ← readKey quoteClaims⟩
+      deadline, ← readKey decision, ← readKey baseClaims, ← readKey quoteClaims,
+      ← readKey passCoin, ← readKey failCoin, ← readKey passCash, ← readKey failCash⟩
   compute := fun v slot => do
     Scalar.require (slot < v.deadline) refused
     backed v.assets v.assets.spot
     allocate v.assets.spot v.minBase v.minQuote
   fields := fun _ v _ t => Pool.set [.header v.assets.bump 1 0,
     .decision v.market, .baseClaims v.coin, .quoteClaims v.cash,
+    .passCoin v.pCoin, .failCoin v.fCoin, .passCash v.pCash, .failCash v.fCash,
     .base t.1.base, .quote t.1.quote,
     .passBase t.2.base, .passQuote t.2.quote, .passBaseFees 0, .passQuoteFees 0,
     .failBase t.2.base, .failQuote t.2.quote, .failBaseFees 0, .failQuoteFees 0]
   event := fun _ _ t => ⟨11, t.1.base, t.1.quote, t.2.base, t.2.quote⟩
 
-accounts Close := pool, decision, baseVault, quoteVault
+accounts Close := pool, decision, baseVault, quoteVault, passCoin, failCoin, passCash, failCash
+
+@[inline] def cleared {n : Nat} (acct : Fin n) (expected : Key (Fin n)) : Query (Fin n) 1 Unit := do
+  check (← same expected (.account acct)) refused
+  check ((← word acct 64) == 0) refused
 
 structure Closing where
   assets : Inventory
@@ -108,7 +135,8 @@ open Close in
 @[inline] def closeHandler (_ : UInt64) : Handler 1 (Fin count) 1 Closing Leg where
   targets := fun _ => pool
   specs := [(pool, Pool.account {writable := true}), (decision, Decision.account {}),
-    (baseVault, vaultSpec), (quoteVault, vaultSpec)]
+    (baseVault, vaultSpec), (quoteVault, vaultSpec),
+    (passCoin, vaultSpec), (failCoin, vaultSpec), (passCash, vaultSpec), (failCash, vaultSpec)]
   distinct := [(baseVault, quoteVault)]
   errAlias := Err.invalidArgument
   read := do
@@ -116,6 +144,10 @@ open Close in
     check (((← word pool 0) >>> 40) == 1) refused
     check (← same (Pool.q.decision pool) (.account decision)) refused
     check (← same (Decision.q.realm decision) (Pool.q.dao pool)) refused
+    cleared passCoin (Pool.q.passCoin pool)
+    cleared failCoin (Pool.q.failCoin pool)
+    cleared passCash (Pool.q.passCash pool)
+    cleared failCash (Pool.q.failCash pool)
     return ⟨← inventory pool baseVault quoteVault,
       ⟨← Pool.q.passBase pool, ← Pool.q.passQuote pool,
         ← Pool.q.passBaseFees pool, ← Pool.q.passQuoteFees pool⟩,
@@ -128,6 +160,7 @@ open Close in
     return s
   fields := fun _ v _ s => Pool.set [.header v.assets.bump 0 0,
     .decision Pubkey.zero, .baseClaims Pubkey.zero, .quoteClaims Pubkey.zero,
+    .passCoin Pubkey.zero, .failCoin Pubkey.zero, .passCash Pubkey.zero, .failCash Pubkey.zero,
     .base s.base, .quote s.quote, .baseFees s.baseFees, .quoteFees s.quoteFees,
     .passBase 0, .passQuote 0, .passBaseFees 0, .passQuoteFees 0,
     .failBase 0, .failQuote 0, .failBaseFees 0, .failQuoteFees 0]

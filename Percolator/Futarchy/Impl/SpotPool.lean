@@ -44,6 +44,10 @@ svm_struct Pool marker "FSPT" where
   | failQuoteFees : u64 @ 424
   | minBase : u64 @ 432
   | minQuote : u64 @ 440
+  | passCoin : pubkey @ 448
+  | failCoin : pubkey @ 480
+  | passCash : pubkey @ 512
+  | failCash : pubkey @ 544
 
 abbrev bad := Err.invalidAccountData
 abbrev vaultTag : UInt32 := 0x54505346 -- FSPT in little endian

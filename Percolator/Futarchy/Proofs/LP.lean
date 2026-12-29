@@ -21,6 +21,13 @@ theorem lpInventory : LPInventory := by
   obtain ⟨hx, hy, _, _, _, _, rfl⟩ := read
   exact ⟨of_decide_eq_true hx, of_decide_eq_true hy, rfl⟩
 
+theorem lpWallet : LPWallet := by
+  intro n a acct vault mint read
+  svm_query_ok [wallet] at read
+  dsimp (config := { instances := true }) only [Query.Key.get] at read
+  obtain ⟨_, m, auth, _, state, _⟩ := read
+  exact ⟨of_decide_eq_true m, of_decide_eq_true auth, state⟩
+
 theorem lpLaunchBinding : LPLaunchBinding := by
   intro slot a v
   dsimp only
@@ -32,22 +39,24 @@ theorem lpLaunchBinding : LPLaunchBinding := by
     Pool.q.quoteMint, Pool.q.minBase, Pool.q.minQuote, readKey] at read
   dsimp (config := { instances := true }) only [Query.Key.get] at read
   obtain ⟨_, status, pending, _, _, passed, pad, _, proposal, dao, realm, number, deadline,
-    x, y, mx, my, assets, ha, rfl⟩ := read
+    x, y, mx, my, p, f, u, w, assets, ha, rfl⟩ := read
   exact ⟨status, pending, passed, pad, of_decide_eq_true proposal, of_decide_eq_true dao,
     of_decide_eq_true realm, number, deadline, of_decide_eq_true x, of_decide_eq_true y,
-    of_decide_eq_true mx, of_decide_eq_true my, ha,
+    of_decide_eq_true mx, of_decide_eq_true my, p, f, u, w, ha,
     by rw [← (lpInventory _ _ _ _ _ _ ha).2.2]; rfl⟩
 
 theorem lpCloseBinding : LPCloseBinding := by
   intro slot a v
   dsimp only
   intro read
-  svm_query_ok [closeHandler, Pool.q.decision, Decision.q.realm, Pool.q.dao, Pool.q.passBase,
+  svm_query_ok [closeHandler, cleared, Pool.q.passCoin, Pool.q.failCoin, Pool.q.passCash, Pool.q.failCash,
+    Pool.q.decision, Decision.q.realm, Pool.q.dao, Pool.q.passBase,
     Pool.q.passQuote, Pool.q.passBaseFees, Pool.q.passQuoteFees, Pool.q.failBase, Pool.q.failQuote,
     Pool.q.failBaseFees, Pool.q.failQuoteFees, Decision.q.outcome] at read
   dsimp (config := { instances := true }) only [Query.Key.get] at read
-  obtain ⟨_, status, market, dao, assets, ha, rfl⟩ := read
-  exact ⟨status, of_decide_eq_true market, of_decide_eq_true dao, ha,
+  obtain ⟨_, status, market, dao, ⟨pc, a1⟩, ⟨fc, a2⟩, ⟨pq, a3⟩, ⟨fq, a4⟩, assets, ha, rfl⟩ := read
+  exact ⟨status, of_decide_eq_true market, of_decide_eq_true dao, of_decide_eq_true pc, a1,
+    of_decide_eq_true fc, a2, of_decide_eq_true pq, a3, of_decide_eq_true fq, a4, ha,
     by rw [← (lpInventory _ _ _ _ _ _ ha).2.2]; rfl⟩
 
 private theorem backed_iff (v : Inventory) (s : Leg) :
@@ -91,11 +100,13 @@ theorem lpRedemption : LPRedemption := by
   intro read
   cases isQuote <;> simp only [Redeem.handler, Bool.false_eq_true, ↓reduceIte] at read <;>
     svm_query_ok [Pool.q.decision, Pool.q.baseClaims, Pool.q.quoteClaims,
-      Pool.q.baseVault, Pool.q.quoteVault] at read
+      Pool.q.baseVault, Pool.q.quoteVault, Pool.q.passCoin, Pool.q.failCoin,
+      Pool.q.passCash, Pool.q.failCash] at read
   all_goals
     dsimp (config := { instances := true }) only [Query.Key.get] at read
-    obtain ⟨_, active, market, record, vault⟩ := read
-    exact ⟨active, of_decide_eq_true market, of_decide_eq_true record, of_decide_eq_true vault, rfl⟩
+    obtain ⟨_, active, market, record, vault, yes, no⟩ := read
+    exact ⟨active, of_decide_eq_true market, of_decide_eq_true record, of_decide_eq_true vault,
+      of_decide_eq_true yes, of_decide_eq_true no, rfl⟩
 
 theorem lpRedemptionBounds : LPRedemptionBounds := by
   intro isQuote sig slot

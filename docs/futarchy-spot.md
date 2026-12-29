@@ -2,7 +2,8 @@
 
 [SpotPool](../Percolator/Futarchy/Impl/SpotPool.lean) records the DAO's
 choice of two classic SPL mints, two funded vaults, two treasury accounts
-and one rate in basis points. [SpotTrade](../Percolator/Futarchy/Impl/SpotTrade.lean)
+and one rate in basis points, plus launch minima for each asset.
+[SpotTrade](../Percolator/Futarchy/Impl/SpotTrade.lean)
 declares both directions and fee collection. [SpotMath](../Percolator/Futarchy/Impl/SpotMath.lean)
 uses checked 128-bit intermediate products. The [entry point](../Percolator/FutarchySpotModule.lean)
 is a separate sBPF program. It has no instruction to move LP principal
@@ -10,7 +11,9 @@ to an administrator or change a fee.
 
 ## What the signer authorizes
 
-The new 272-byte program-owned pool and the DAO authority both sign initialization.
+The new 576-byte program-owned pool and the DAO authority both sign initialization.
+The [integrated LP program](futarchy-lp.md) uses the same layout and handlers.
+Older 272-byte prototype accounts cannot be reused.
 The vault authority is the canonical program address for seeds `[b"FSPT", pool]`.
 The pool stores its bump. Use a fresh pool key and fund its two vaults before
 initialization. Initialization snapshots their balances as pricing reserves.
@@ -26,7 +29,7 @@ reserves. There is no recovery instruction for those transfers.
 
 | Op | Data after the opcode | Accounts in order |
 | --- | --- | --- |
-| 0 Initialize | rate | pool WS, DAO S, base mint, quote mint, base vault, quote vault, base treasury, quote treasury, authority |
+| 0 Initialize | rate, minimum base, minimum quote | pool WS, DAO S, base mint, quote mint, base vault, quote vault, base treasury, quote treasury, authority |
 | 1 Sell base | gross, minimum out | pool W, trader S, source W, input mint, input vault W, output vault W, output mint, destination W, authority, SPL |
 | 2 Buy base | gross, minimum out | same roles with quote as input |
 | 3 Collect base | empty | pool W, base vault W, base mint, base treasury W, authority, SPL |

@@ -36,7 +36,7 @@ else:
 BUILD = gov.ROOT / "build"
 PROGRAM = gov.PROGRAM
 PASS, FAIL = 1, 2
-SIZE = 448
+SIZE = 576
 BPS = 37
 
 
@@ -106,11 +106,14 @@ class LP(unittest.TestCase):
             self.vm.set_account(key, Account(5_000_000, data, PROGRAM, False, gov.U64_MAX))
         self.claims_by_asset = [self.claims(m) for m in self.mints]
         self.records = [c[0] for c in self.claims_by_asset]
+        self.claim_mints = [mint for c in self.claims_by_asset for mint in c[3:]]
+        self.lp_wallets = [self.wallet(mint, self.lp) for mint in self.claim_mints]
+        custody = [meta(k) for k in (*self.vaults, *self.lp_wallets)]
         self.launch = Instruction(PROGRAM, b"\x0b", [
             meta(self.pool, "w"), meta(self.decision), meta(self.proposal_key),
-            *(meta(k) for k in (*self.records, *self.vaults))])
+            *(meta(k) for k in self.records), *custody])
         self.close = Instruction(PROGRAM, b"\x0c", [
-            meta(self.pool, "w"), meta(self.decision), *(meta(k) for k in self.vaults)])
+            meta(self.pool, "w"), meta(self.decision), *custody])
         self.settle = gov.finalize(self.proposal_key, self.decision)
 
     def pools(self):
@@ -119,7 +122,8 @@ class LP(unittest.TestCase):
 
     def launch_check(self):
         x, y, fx, fy = self.pools()[0]
-        before = [self.data(k) for k in (*self.vaults, *self.records)]
+        keys = (*self.vaults, *self.records, *self.lp_wallets)
+        before = [self.data(k) for k in keys]
         self.send(self.launch)
         half = (x // 2, y // 2, 0, 0)
         retained = (x - half[0], y - half[1], fx, fy)
@@ -127,11 +131,14 @@ class LP(unittest.TestCase):
         self.assertEqual(self.data(self.pool)[5], 1)
         bindings = (self.decision, *self.records)
         self.assertEqual(self.data(self.pool)[272:368], b"".join(map(bytes, bindings)))
-        self.assertEqual([self.data(k) for k in (*self.vaults, *self.records)], before)
+        self.assertEqual(self.data(self.pool)[448:], b"".join(map(bytes, self.lp_wallets)))
+        self.assertEqual([self.data(k) for k in keys], before)
 
     def closed(self, expected):
         self.assertEqual(self.data(self.pool)[5], 0)
         self.assertEqual(self.data(self.pool)[272:368], bytes(96))
+        self.assertEqual(self.data(self.pool)[448:], bytes(128))
+        self.assertEqual([self.balance(k) for k in self.lp_wallets], [0] * 4)
         self.assertEqual(self.pools(), (expected, (0,) * 4, (0,) * 4))
         self.assertEqual([self.balance(k) for k in self.vaults],
                          [expected[i] + expected[i + 2] for i in range(2)])
@@ -151,7 +158,7 @@ class LP(unittest.TestCase):
         mint = self.mints[asset]
         alice = self.wallet(mint, self.alice, amount)
         sources = [self.wallet(m, self.alice) for m in (yes, no)]
-        wallets = [self.wallet(m, self.lp) for m in (yes, no)]
+        wallets = self.lp_wallets[2 * asset:2 * asset + 2]
         self.send(self.claim_action(asset, pack("<BQ", 3, amount), self.alice, (alice, *sources)))
         for m, src, dst, qty in zip((yes, no), sources, wallets, (passed, failed)):
             if qty:
@@ -258,8 +265,11 @@ class LP(unittest.TestCase):
             self.reject(base)
             self.vm.warp_to_slot(gov.END + n)
             self.send(self.settle)
+            self.reject(self.close)
             self.redeem_check(base, winner)
             self.reject(base)
+            # Even the losing balance must be burned before releasing the LP.
+            self.reject(self.close)
             self.redeem_check(loser, winner)
             self.send(self.close)
             self.assertEqual(self.pools()[0], (101, 203, 0, 0))
@@ -285,9 +295,34 @@ class LP(unittest.TestCase):
         self.reject(Instruction(PROGRAM, base.data + b"\x00", base.accounts))
         self.reject(base, replace(quote, 4, meta(self.treasury[1], "w")))
         self.redeem_check(base, PASS)
+        self.reject(self.close)
+        self.redeem_check(quote, PASS)
         self.send(self.close)
-        # The quote wallets still contain valid claims, but the LP link expired.
         self.reject(quote)
+
+    def test_lp_wallet_bindings_and_atomic_finalization(self):
+        self.start((101, 203))
+        self.proposal(FAIL)
+        alternates = []
+        for i, mint in enumerate(self.claim_mints):
+            wrong_owner = self.wallet(mint, self.alice)
+            wrong_mint = self.wallet(self.claim_mints[i ^ 1], self.lp)
+            for key in (wrong_owner, wrong_mint):
+                self.reject(replace(self.launch, 7 + i, meta(key)))
+            alternates.append(self.wallet(mint, self.lp))
+        self.launch_check()
+        # The snapshot includes both assets paid to the DAO in conditional tokens.
+        self.patch(self.pool, 400, pack("<2Q", 59, 112))
+        base, quote = self.position(0, 3, 9), self.position(1, 5, 11)
+        self.vm.warp_to_slot(gov.END)
+        for i, key in enumerate(alternates):
+            redeem = base if i < 2 else quote
+            self.reject(self.settle, replace(redeem, 8 + 2 * (i % 2), meta(key, "w")))
+            # Even a valid LP wallet with the same mint cannot replace a recorded one.
+            self.reject(self.settle, base, quote, replace(self.close, 4 + i, meta(key)))
+        self.send(self.settle, base, quote, self.close)
+        self.assertEqual(self.data(self.decision)[4], FAIL)
+        self.closed((110, 214, 0, 0))
 
     def test_release_waits_for_both_assets(self):
         self.start((101, 203))
