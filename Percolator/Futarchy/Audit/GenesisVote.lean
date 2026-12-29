@@ -7,15 +7,34 @@ set_option autoImplicit false
 namespace Percolator.Futarchy.Audit
 open LeanSVM LeanSVM.Verify
 open Percolator.Futarchy.Genesis
+open Percolator.GovernanceModule (GovRealm realmSpec)
 
 open Propose in
 /-- The plan fixes both reserve floors in quote atoms and names the LP's
-    quote vault before any participant can vote for it. -/
+    quote vault before any participant can vote for it. The realm bound
+    to the book supplies the voting period for the proposed schedule. -/
 def GenesisPlanBinding : Prop := ∀ (slot : UInt64) (a : Query.Inputs (Fin count)) (v : Terms),
   (planHandler slot).read.eval a = .ok v →
     UInt64.ofNat a.ix.size = 105 ∧ v.book = a.key book ∧ v.author = a.key author ∧
     v.insuranceFloor = byteArrayReadU64 a.ix 89 ∧ v.bufferFloor = byteArrayReadU64 a.ix 97 ∧
-    v.quoteVault = a.key quoteVault
+    v.quoteVault = a.key quoteVault ∧ (realm, realmSpec) ∈ (planHandler slot).specs ∧
+    (Book.readBytes (a.acct book).data).dao = a.key realm ∧
+    v.votingPeriod = (GovRealm.readBytes (a.acct realm).data).votingPeriodSlots ∧
+    v.epoch = byteArrayReadU64 a.ix 49 ∧ v.delay = byteArrayReadU64 a.ix 57
+
+/-- A full veto fits between the two reserved epochs. Computing the
+    application span in Incentives cannot overflow either operation. -/
+def GenesisVetoWindow : Prop := ∀ (v : Terms) (slot : UInt64),
+  ((planHandler slot).compute v slot).eval = .ok () →
+    2 ≤ v.epoch.toNat ∧ 2 ≤ v.delay.toNat ∧ 0 < v.votingPeriod.toNat ∧
+    v.votingPeriod.toNat ≤ (v.delay.toNat - 2) * v.epoch.toNat ∧
+    v.delay.toNat + 2 < 2^64 ∧ (v.delay.toNat + 2) * v.epoch.toNat < 2^64
+
+/-- Even if the change is applied in the last slot of an epoch, a veto
+    started then can finish with a full epoch to spare before activation. -/
+def GenesisVetoMargin : Prop := ∀ (v : Terms) (slot : UInt64) (elapsed : Nat),
+  ((planHandler slot).compute v slot).eval = .ok () → elapsed < v.epoch.toNat →
+    elapsed + v.votingPeriod.toNat + v.epoch.toNat < v.delay.toNat * v.epoch.toNat
 
 /-- New plans start empty. Every positive support balance therefore belongs
     to a complete, immutable allocation, including its incentive terms. -/

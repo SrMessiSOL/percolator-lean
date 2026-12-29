@@ -1,4 +1,4 @@
-# Genesis, LP funding and bonded proposals
+# Genesis, LP funding and proposal execution
 
 The development entry point is `Percolator.Futarchy.Genesis.dispatch`. It reuses the
 [slot-based market](futarchy-live.md) under one program ID. Its opcodes 6 and 11
@@ -43,6 +43,8 @@ Account order is defined by the corresponding Lean `accounts` declaration.
 | 11 | activate | Check the aggregate threshold and start the existing half-reserve PASS/FAIL market atomically |
 | 36–39 | request, withdraw, forfeit, cancelExit | Use the Insurance withdrawal queue and the remaining value of each receipt |
 | 42–44 | checkpoint, submitScore, collectReward | Register one ballot receipt, submit its score and collect COIN under Incentives epoch rules |
+| 45–47 | applyRate, applyWeight, addTarget | Apply a settled decision to the elected Incentives distributor |
+| 48–50 | revokeRate, revokeWeight, revokeTarget | Cancel a pending change after a successful veto and op 1 |
 
 ## Vote and exit boundaries
 
@@ -148,6 +150,91 @@ remains locked through expiry until the recorded PASS or FAIL. Each owner
 can recover the full quantity exactly once. Settlement and release of the
 LP use the existing slot TWAP rules, including FAIL for missing observations.
 
+### Minimum time for a veto
+
+For new plans op 24 now requires a fifth, read-only account, the book's
+`GVRL` realm. The program reads its immutable voting period. The proposer
+cannot supply a shorter period. The instruction and plan still occupy 105
+and 240 bytes respectively. Older clients must pass the extra account.
+The check applies at plan submission. It does not migrate existing accounts.
+
+Let `P` be the realm's voting period in slots, `L` the epoch length and
+`D` the activation delay in epochs. A plan is admissible only if
+`(D − 2) × L ≥ P`. Equivalently the minimum delay is `ceil(P / L) + 2`.
+The plan also checks that the distributor's application span fits in a u64.
+
+Incentives counts from the start of the epoch in which someone applies
+the approved change. Even with only one slot left in that epoch, a full
+voting period and an extra epoch fit before activation. The margin covers
+the time spent opening and executing a veto. It cannot guarantee that
+sponsors lock enough COIN, that a market has liquidity or that anyone
+submits the transactions.
+
+For example, with 60 slots per vote and 10 slots per epoch, the minimum
+delay is eight epochs. If epoch zero starts at slot 40 and op 45 runs in
+slot 109, the change becomes effective in slot 180. A veto opened at 109
+ends at 169. Its cancellation can still execute in slot 179. Slot 180 is
+too late. These are test parameters.
+
+### Executing a decision
+
+1. Seal both TWAPs with op 19. Resolve the decision with op 0. The execution
+   instructions require a covered, gap-free PASS for this exact pool, realm,
+   proposal key, proposal ID and deadline. The first valid ID is zero.
+2. Refund tickets and release the LP independently. Releasing the LP clears
+   its current decision pointer. The settled decision retains the pool key.
+   An expired or unaffordable action cannot prevent release.
+3. Submit the appropriate one-byte instruction below. Anyone may pay the
+   rent. The program takes the action and economic terms from the stored
+   proposal. It cannot forward a caller-selected instruction or sign as the DAO.
+4. Inspect the pending change and activation epoch in the original distributor.
+   Opening a pool for the effective epoch reveals the actual budget. Applying
+   a proposal does not mint tokens.
+
+The first five accounts are always the Genesis book, settled decision,
+approved proposal, writable distributor and Incentives program, in that
+order. In rows 48–50 the approved proposal and decision refer to the veto.
+Append the following accounts in order. W means writable and S means signer.
+All other accounts are read-only.
+
+| Genesis | Approved action | Remaining accounts | Incentives |
+| --- | --- | --- | --- |
+| 45 | Change the emission rate | applied marker W, payer WS, System | 4 |
+| 46 | Change an existing target weight | applied marker W, payer WS, System, target W | 12 |
+| 47 | Add a target | payer WS, System, target W, rewarded account | 9 |
+| 48 | Veto a pending rate | original proposal | 8 |
+| 49 | Veto a pending weight | original proposal, target W | 10 |
+| 50 | Veto a pending addition | original proposal, target W, original rent payer W | 11 |
+
+For op 21, action 2 specifies a rate in basis points. Action 1 names the
+existing `inct` account in `targetKey`. Action 0 instead names the rewarded
+account and supplies the receipt program, kind and weight. Incentives derives
+the target with `[b"inct", distributor, rewarded]`. Adding a target requires
+a free seat and sufficient reserved weight. A reduction can release weight
+when the new epoch pool opens. The existing 10,000 bps ceiling still applies.
+
+Submit the change strictly before `votingEnd + (D + 2) × L`. The
+effective epoch is the epoch of application plus `D`, regardless of when
+the market settled. Incentives owns the pending fields and proposal ordering.
+A newer change to the same setting can supersede an older pending change.
+The applied marker for ops 45 and 46 uses `[b"inca", distributor, proposal]`.
+Incentives op 7 returns its rent once the application window has closed.
+For op 47 the target itself records the addition.
+
+To veto, submit action 3 with the original proposal key in `targetKey` and
+its proposal ID in `newValue`. Win a separate decision. If the original
+action was never applied, op 1 alone marks it vetoed and stops application.
+For a pending change, send op 1 and op 48, 49 or 50 **in the same transaction**.
+The second instruction checks the veto and the original proposal, then
+asks Incentives to cancel the matching pending change. A late cancellation
+fails and rolls back both instructions. Sending op 1 alone does not undo an
+existing pending change. A veto cannot reverse an activated change.
+
+These routes reuse the public [Incentives entry](../Percolator/IncentivesModule.lean).
+It also accepts a valid governance record directly. The extra decision
+checks describe the Genesis routes. They do not change the external
+program or create a new execution registry.
+
 ## What the tests establish
 
 The [history promises](../Percolator/Futarchy/Audit/GenesisHistory.lean)
@@ -171,6 +258,15 @@ the following boundary cases. Values are test inputs measured in token atoms.
 | Voter submits Insurance and Buffer scores, then exits before payment | The voter collects 3,000 and 7,000 COIN atoms once. The initial LP balance stays unchanged. |
 | 10,000,003 outstanding COIN and a 100 bps threshold | 100,000 locked atoms fall short. A second sponsor can supply the last atom. |
 | 4,000,000 atoms burned before activation | The same threshold now requires 60,001 atoms. Each ticket can be refunded once under the activation rules. |
+| Veto vote of 60 slots, 10 slots per epoch | Delay 7 is rejected. Delay 8 is accepted. Substituting a different realm with a shorter period fails. |
+| Approved rate, existing weight or new Insurance target | Only the first application succeeds. The effective cap reflects the approved value from the activation epoch. |
+| FAIL, expired PASS or weight sum of 10,001 bps | The distributor remains unchanged. The LP is released and the sponsor recovers the ticket. |
+| Two consecutive votes on the same LP | Each pending change can be vetoed through the last slot before activation. At activation the two-instruction transaction rolls back. |
+
+The [execution promises](../Percolator/Futarchy/Audit/Execution.lean) specify
+the accepted decision, the original proposal named by a veto and the exact
+instruction sent on each route. [GenesisVetoMargin](../Percolator/Futarchy/Audit/GenesisVote.lean)
+quantifies over every possible slot offset within the application epoch.
 
 ## Reproduce
 
@@ -185,7 +281,7 @@ lake build --wfail Percolator.Futarchy.Proofs.GenesisHistory \
   Percolator.Futarchy.Proofs.GenesisFunding Percolator.Futarchy.Proofs.GenesisOpen \
   Percolator.Futarchy.Proofs.GenesisEmissions Percolator.Futarchy.Proofs.GenesisRewards \
   Percolator.Futarchy.Proofs.GenesisFees Percolator.Futarchy.Proofs.GenesisVote \
-  Percolator.Futarchy.Proofs.GenesisMarkets
+  Percolator.Futarchy.Proofs.GenesisMarkets Percolator.Futarchy.Proofs.Execution
 lake build lean-svm:lean-svm
 lake env .lake/packages/lean-svm/.lake/build/bin/lean-svm build \
   Percolator.FutarchyGenesisModule Percolator.Futarchy.Genesis.dispatch \
@@ -199,9 +295,9 @@ live in [Proofs](../Percolator/Futarchy/Proofs). Signed LiteSVM transactions
 exercise the external token and reserve programs. The Lean arithmetic and
 handler promises do not model those external programs' execution. Source DSL
 bounds, compiler refinement and the separate IR read-bounds checker are
-distinct checks. The pinned compiler certified refinement of the 295,424-byte
+distinct checks. The pinned compiler certified refinement of the 329,192-byte
 Genesis ELF. The optimized IR read-bounds check returned `NOT CERTIFIED`.
-The [fork validation run](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52456286852)
-checked all 142 scoped futarchy promises and ran 65 LiteSVM tests, including
-17 Genesis cases. Its Genesis ELF SHA-256 is
-`a88560b3f548d79b8c49c1a3457ae40cb0f84aa0bc245bad04b43cb7a6465411`.
+The [fork validation run](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52458612174)
+checked all 153 scoped futarchy promises and ran 69 LiteSVM tests, including
+21 Genesis cases. Its Genesis ELF SHA-256 is
+`9a8e08decf8a3565f664a24237cc6b21eb91ce97d51a0c921dbdf2fda7e3f86c`.

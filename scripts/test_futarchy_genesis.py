@@ -34,7 +34,7 @@ BUILD, PROGRAM = lp.BUILD, gov.PROGRAM
 START, DEPOSIT_END, VOTE_END, TRIGGER_END, DEADLINE = 20, 30, 40, 50, 60
 SUPPLY, LP_COIN, TARGET = 10_000_003, 2_000_003, 2_000_003
 STAKE, FEE = 100, lp.BPS
-TERMS = (STAKE, FEE, TARGET, 10_000, 100, 20_000, 10, 2, 2, 3_000, 7_000)
+TERMS = (STAKE, FEE, TARGET, 10_000, 100, 20_000, 10, 8, 2, 3_000, 7_000)
 
 
 def pda(tag, *keys, program=PROGRAM):
@@ -114,11 +114,17 @@ class Genesis:
             self.ballots[owner] = ballot
         return self.ballots[owner]
 
+    def plan_ix(self, author, terms=TERMS, floors=(0, 0)):
+        t = self.t
+        return Instruction(PROGRAM, pack("<B13Q", 24, *terms, *floors), [
+            meta(self.book), meta(t.create(240, PROGRAM), "sw"), meta(author, "s"),
+            meta(t.vaults[1]), meta(self.dao)])
+
     def new_plan(self, author, terms=TERMS, *, floors=(0, 0)):
         t = self.t
-        plan = t.create(240, PROGRAM)
-        t.send(Instruction(PROGRAM, pack("<B13Q", 24, *terms, *floors),
-                           [meta(self.book), meta(plan, "sw"), meta(author, "s"), meta(t.vaults[1])]))
+        ix = self.plan_ix(author, terms, floors)
+        plan = ix.accounts[1].pubkey
+        t.send(ix)
         self.authors[plan] = author
         t.assertEqual(t.data(plan)[:4], b"GPLN")
         t.assertEqual(unpack_from("<8Q", t.data(plan), 128), tuple(terms[3:]))
@@ -229,10 +235,12 @@ class Genesis:
                                          *timed.limbs(timed.SCALE), *timed.limbs(timed.SCALE // 40)),
                            [meta(t.pool, "w"), meta(t.dao, "s")]))
 
-    def propose(self, plan=None):
+    def propose(self, plan=None, *, action=1, value=42, target=None, target_kind=1, receipt_program=None):
         t = self.t
         t.proposal_key = t.create(144, PROGRAM)
-        payload = pack("<BBBQ", 21, 1, 1, 42) + bytes(self.ctx.insurance) + bytes(self.ctx.ins)
+        if target is None:
+            target = pda(b"inct", self.distributor, self.ctx.insurance, program=gov.INCENTIVES)
+        payload = pack("<BBBQ", 21, action, target_kind, value) + bytes(target) + bytes(receipt_program or self.ctx.ins)
         t.send(Instruction(PROGRAM, payload, [
             meta(t.dao, "w"), meta(t.proposal_key, "sw"), meta(self.coin)]))
         t.assertEqual(t.data(t.proposal_key)[:4], b"GVRP")
@@ -253,6 +261,46 @@ class Genesis:
         t.close = Instruction(PROGRAM, bytes([12]), [meta(t.pool, "w"), meta(t.decision), *custody])
         self.observe = Instruction(PROGRAM, bytes([19]), [meta(t.pool), meta(t.decision, "w")])
         t.settle = gov.finalize(t.proposal_key, t.decision)
+
+    def execution_accounts(self):
+        t = self.t
+        return [meta(self.book), meta(t.decision), meta(t.proposal_key),
+                meta(self.distributor, "w"), meta(gov.INCENTIVES)]
+
+    def execute_ix(self):
+        """Build the call from the recorded GVRP. Supply neither an amount nor an authority."""
+        t, cfg, inc = self.t, self.distributor, gov.INCENTIVES
+        p = t.data(t.proposal_key)
+        kind, key = p[5], Pubkey.from_bytes(p[48:80])
+        accounts = self.execution_accounts()
+        if kind == 0:
+            target = pda(b"inct", cfg, key, program=inc)
+            accounts += [meta(t.bob, "sw"), meta(SYSTEM), meta(target, "w"), meta(key)]
+        elif kind in (1, 2):
+            mark = pda(b"inca", cfg, t.proposal_key, program=inc)
+            accounts += [meta(mark, "w"), meta(t.bob, "sw"), meta(SYSTEM)]
+            if kind == 1:
+                accounts.append(meta(key, "w"))
+        else:
+            raise ValueError("a veto requires the original proposal")
+        return Instruction(PROGRAM, bytes([47 - kind]), accounts)
+
+    def veto_ixs(self, original):
+        """Bundle the governance cancellation and its pending Incentives effect."""
+        t = self.t
+        p = t.data(original)
+        kind, key = p[5], Pubkey.from_bytes(p[48:80])
+        cancel = Instruction(PROGRAM, bytes([1]), [meta(t.proposal_key), meta(original, "w")])
+        accounts = self.execution_accounts() + [meta(original)]
+        if kind == 0:
+            target = pda(b"inct", self.distributor, key, program=gov.INCENTIVES)
+            payer = Pubkey.from_bytes(t.data(target)[136:168])
+            accounts += [meta(target, "w"), meta(payer, "w")]
+        elif kind == 1:
+            accounts.append(meta(key, "w"))
+        elif kind != 2:
+            raise ValueError("a veto cannot target a veto")
+        return cancel, Instruction(PROGRAM, bytes([50 - kind]), accounts)
 
     def lock(self, owner, amount):
         """Return a signed-owner release instruction for this one ticket."""
@@ -280,7 +328,7 @@ class Cycle(unittest.TestCase):
         g = Genesis()
         t, (alice, bob) = g.t, g.voters
         # Use a second plan with a non-divisible ramp, a cap and some weight left free.
-        terms = (STAKE, FEE, TARGET, 10_003, 137, 10_240, 10, 2, 3, 2_500, 7_000)
+        terms = (STAKE, FEE, TARGET, 10_003, 137, 10_240, 10, 8, 3, 2_500, 7_000)
         plan = g.new_plan(bob, terms)
         g.deposit(alice, 0, 100_000)
         lost = g.append(g.lp_vault, SUPPLY)
@@ -312,6 +360,232 @@ class Cycle(unittest.TestCase):
         self.assertEqual(t.data(pool), pack("<4s4x32s4Q32s", b"INCP", bytes(g.distributor),
                                             epoch, cap, 0, 0, bytes(target)))
         return pool
+
+    def _execution_setup(self, delay=8):
+        g = Genesis()
+        t, (alice, bob) = g.t, g.voters
+        # Leave one seat and 500 bps free for an AddTarget vote.
+        g.extra_reserve = bank.create_pools(t, g.ctx.ins, g.ctx.core).insurance
+        terms = (*TERMS[:7], delay, 3, 2_500, 7_000)
+        g.plan = g.new_plan(bob, terms)
+        g.deposit(alice, 0, 100_000)
+        row = g.append(g.lp_vault, LP_COIN)
+        holder = g.append(alice, SUPPLY - LP_COIN)
+        g.vote(alice)
+        g.seal()
+        g.claim(row)
+        g.claim(holder)
+        t.send(g.emission_rent(), g.activate_emissions_ix(row))
+        g.install(row)
+        self.assertEqual(word(t, g.distributor, 136), VOTE_END)
+        return g, alice
+
+    def test_plan_requires_full_veto_period_and_spare_epoch(self):
+        g = Genesis()
+        t = g.t
+        self.assertEqual(word(t, t.dao, 40), 60)
+        for length, delay in ((10, 7), (11, 7), (59, 3), (10, (1 << 64) - 1), (1 << 63, 3)):
+            t.reject(g.plan_ix(t.alice, (*TERMS[:6], length, delay, *TERMS[8:])))
+        for length, delay in ((10, 8), (11, 8), (59, 4), (60, 3)):
+            g.new_plan(t.alice, (*TERMS[:6], length, delay, *TERMS[8:]))
+        # A different, valid realm cannot shorten this book's voting period.
+        other = t.create(88, PROGRAM)
+        authority = pda(b"govv", other)
+        escrow = t.wallet(g.coin, authority)
+        t.send(Instruction(PROGRAM, pack("<BQ", 20, 10), [
+            meta(other, "sw"), meta(g.coin), meta(escrow), meta(authority)]))
+        t.reject(timed.replace(g.plan_ix(t.alice, (*TERMS[:7], 3, *TERMS[8:])), 4, meta(other)))
+
+    def _settle_action(self, g, owner, passed=True):
+        """Trade the requested side, finalize its TWAP and release the LP for reuse."""
+        t, live = g.t, timed.live
+        side = live.PASS if passed else live.FAIL
+        plan = Pubkey.from_bytes(t.data(g.book)[88:120])
+        supply = Mint.from_bytes(t.data(g.coin)).supply
+        coins = g.wallets[owner]
+        before = t.balance(coins)
+        refund = g.lock(owner, (supply * word(t, plan, 24) + 9_999) // 10_000)
+        g.launch()
+
+        # A small order keeps the second round inside the oracle's price cap.
+        amount = t.pools()[side][1] // 200
+        quote = t.wallet(g.quote, owner, amount)
+        trader, totals = [], []
+        for i, source in enumerate((coins, quote)):
+            yes, no = t.claims_by_asset[i][3:]
+            trader.append((source, t.wallet(yes, owner), t.wallet(no, owner)))
+            totals.append(t.balance(t.vaults[i]) + (before if i == 0 else amount))
+        t.send(t.claim_action(1, pack("<BQ", 3, amount), owner, trader[1]))
+        order = Order(t, trader)
+        swap = timed.replace(order.swap(side, live.BUY, amount), 2, meta(owner, "s"))
+        t.send(live.BUDGET, swap)
+        bought = t.balance(trader[0][side])
+        self.assertGreater(bought, 0)
+
+        # Each launch resets the observation window relative to the current slot.
+        start, last = unpack_from("<QQ", t.data(t.pool), 624)
+        self.assertEqual(last, t.vm.get_clock().slot)
+        self.assertEqual(start, last + timed.DELAY)
+        tick = start + timed.INTERVAL
+        self.assertLess(tick, g.end)
+        t.vm.warp_to_slot(tick)
+        t.send(Instruction(PROGRAM, bytes([18]), [meta(t.pool, "w"), meta(t.decision)]))
+        t.vm.warp_to_slot(g.end)
+        t.send(g.observe)
+        self.assertEqual(t.data(t.decision)[5], 0)
+        self.assertEqual(word(t, t.decision, 104), g.end)
+        yes, no = (word(t, t.decision, off) + (word(t, t.decision, off + 24) << 64)
+                   for off in (88, 96))
+        self.assertGreater(min(yes, no), 0)
+        self.assertGreater(yes if passed else no, no if passed else yes)
+        t.send(t.settle)
+        self.assertEqual(t.data(t.decision)[4], side)
+        proposal = t.data(t.proposal_key)
+        self.assertEqual((proposal[4], proposal[7]), (passed, not passed))
+        t.send(refund)
+        self.assertEqual(t.balance(coins), before)
+        self.assertEqual(word(t, t.decision, 160), 0)
+
+        expected = live.branch(t.pools(), side)
+        for i in (0, 1):
+            if any(t.balance(k) for k in t.lp_wallets[2 * i:2 * i + 2]):
+                t.send(Instruction(PROGRAM, bytes([13 + i]), [
+                    meta(t.pool), meta(t.decision), meta(t.lp), *order.asset(i), meta(TOKEN), meta(PROGRAM)]))
+        t.send(t.close)
+        t.closed(expected)
+        for i, wallets in enumerate(trader):
+            t.send(t.claim_action(i, bytes([5]), owner, wallets))
+            self.assertEqual(t.balance(wallets[0]) + t.balance(t.vaults[i]), totals[i])
+        self.assertEqual((t.balance(coins), t.balance(quote)), (before + bought, 0))
+
+    def test_execute_pass_once_and_read_effective_caps(self):
+        for kind, value in ((2, 7_500), (1, 2_750), (0, 250)):
+            with self.subTest(action=kind):
+                g, alice = self._execution_setup()
+                t, cfg = g.t, g.distributor
+                reserve = g.extra_reserve if kind == 0 else g.ctx.insurance
+                target = pda(b"inct", cfg, reserve, program=gov.INCENTIVES)
+                g.propose(action=kind, value=value, target=(reserve, target, cfg)[kind])
+                call = g.execute_ix()
+                t.reject(call)
+                self._settle_action(g, alice)
+                proposal = t.data(t.proposal_key)
+                self.assertEqual(word(t, t.proposal_key, 40), 0)
+                t.reject(timed.replace(call, 4, meta(g.ctx.ins)))
+                t.reject(Instruction(PROGRAM, call.data + bytes([1]), call.accounts))
+                if kind == 1:
+                    alternate = pda(b"inct", cfg, g.ctx.buffer, program=gov.INCENTIVES)
+                    t.reject(timed.replace(call, 8, meta(alternate, "w")))
+                if kind == 0:
+                    t.reject(timed.replace(call, 8, meta(g.ctx.buffer)))
+                # Submit in the last slot of the epoch, not at its start.
+                t.vm.warp_to_slot(g.end + 9)
+                t.send(call)
+                t.reject(call)
+                self.assertEqual(t.data(t.proposal_key), proposal)
+                start, length, delay = word(t, cfg, 136), word(t, cfg, 128), word(t, cfg, 144)
+                epoch = (t.vm.get_clock().slot - start) // length + delay
+                self.assertGreater(start + epoch * length - t.vm.get_clock().slot, 60 + length)
+                if kind == 0:
+                    self.assertEqual(t.data(target)[8:104], bytes(cfg) + bytes(reserve) + bytes(g.ctx.ins))
+                    self.assertEqual(word(t, cfg, 184), 3)
+                else:
+                    mark = call.accounts[5].pubkey
+                    expiry = g.end + (delay + 2) * length
+                    self.assertEqual(t.data(mark), pack("<4s4x32s32sQQ32s", b"INCA", bytes(cfg),
+                                     bytes(t.proposal_key), 0, expiry, bytes(t.bob)))
+                account, offset = (cfg, 168) if kind == 2 else (target, 112)
+                self.assertEqual(unpack_from("<QQ", t.data(account), offset), (value, epoch))
+                if kind != 0:
+                    t.vm.warp_to_slot(start + (epoch - 1) * length)
+                    self._reward_pool(g, target, epoch - 1, (10_000 + (epoch - 1) * 100) // 4)
+                t.vm.warp_to_slot(start + epoch * length)
+                budget = 10_000 + epoch * 100
+                rate, weight = (value, 2_500) if kind == 2 else (10_000, value)
+                self._reward_pool(g, target, epoch, (budget * rate // 10_000) * weight // 10_000)
+                self.assertEqual(Mint.from_bytes(t.data(g.coin)).supply, SUPPLY)
+                if kind != 0:
+                    t.vm.warp_to_slot(expiry)
+                    t.send(Instruction(gov.INCENTIVES, bytes([7]), [meta(mark, "w"), meta(t.bob, "w")]))
+                    self.assertEqual(t.vm.get_balance(mark) or 0, 0)
+                    t.reject(call)
+
+    def test_failed_expired_or_over_budget_action_never_blocks_release(self):
+        for case in ("failed", "expired", "over-budget"):
+            with self.subTest(case=case):
+                g, alice = self._execution_setup()
+                t, cfg = g.t, g.distributor
+                target = pda(b"inct", cfg, g.ctx.insurance, program=gov.INCENTIVES)
+                # 3,001 plus the Buffer's 7,000 would exceed the shared cap by one.
+                g.propose(action=1, target=target, value=3_001 if case == "over-budget" else 2_750)
+                apply = g.execute_ix()
+                before = t.data(cfg), t.data(target)
+                self._settle_action(g, alice, passed=case != "failed")
+                if case == "expired":
+                    t.vm.warp_to_slot(g.end + (word(t, cfg, 144) + 2) * word(t, cfg, 128))
+                t.reject(apply)
+                self.assertEqual((t.data(cfg), t.data(target)), before)
+                self.assertIsNone(t.vm.get_account(apply.accounts[5].pubkey))
+                self.assertEqual(word(t, t.decision, 160), 0)
+                self.assertEqual(t.data(t.pool)[5], 0)
+
+    def test_veto_before_and_at_incentive_activation(self):
+        for kind, value in ((2, 7_500), (1, 2_750), (0, 250)):
+            for at_activation in (False, True):
+                with self.subTest(action=kind, at_activation=at_activation):
+                    g, alice = self._execution_setup(delay=8)
+                    t, cfg = g.t, g.distributor
+                    reserve = g.extra_reserve if kind == 0 else g.ctx.insurance
+                    target = pda(b"inct", cfg, reserve, program=gov.INCENTIVES)
+                    key = (reserve, target, cfg)[kind]
+                    initial = t.data(cfg)
+                    old_target = t.vm.get_account(target)
+                    start, length = word(t, cfg, 136), word(t, cfg, 128)
+                    g.propose(action=kind, value=value, target=key, target_kind=1, receipt_program=g.ctx.ins)
+                    self._settle_action(g, alice, passed=True)
+                    original = t.proposal_key
+                    number = word(t, original, 40)
+                    t.send(g.execute_ix())
+                    epoch = (t.vm.get_clock().slot - start) // length + 8
+                    due = start + epoch * length
+                    record, offset = (cfg, 168) if kind == 2 else (target, 112)
+                    self.assertEqual(unpack_from("<QQ", t.data(record), offset), (value, epoch))
+                    self.assertEqual(word(t, record, 192 if kind == 2 else 128), number)
+                    self.assertEqual(word(t, cfg, 200), 9_500 if kind == 2 else 9_750)
+
+                    # A second market must elect the veto on the same LP.
+                    g.propose(action=3, target=original, value=number)
+                    self._settle_action(g, alice, passed=True)
+                    self.assertLess(t.vm.get_clock().slot, due)
+                    t.vm.warp_to_slot(due if at_activation else due - 1)
+                    ixs = g.veto_ixs(original)
+                    proposal = t.data(original)
+                    self.assertEqual(proposal[4], 1)
+                    self.assertEqual(t.data(t.proposal_key)[4:6], bytes([1, 3]))
+                    if at_activation:
+                        # reject checks that instruction two failed and all accounts rolled back.
+                        t.reject(*ixs)
+                        self.assertEqual(t.data(original), proposal)
+                        self.assertEqual(unpack_from("<QQ", t.data(record), offset), (value, epoch))
+                    else:
+                        if kind == 0:
+                            payer = Pubkey.from_bytes(t.data(target)[136:168])
+                            refund = t.vm.get_balance(payer) + t.vm.get_balance(target)
+                        t.send(*ixs)
+                        self.assertEqual(t.data(original), proposal[:4] + b"\x02" + proposal[5:])
+                        self.assertEqual(t.data(cfg), initial)
+                        if kind == 0:
+                            self.assertEqual(t.vm.get_balance(target) or 0, 0)
+                            self.assertEqual(t.vm.get_balance(payer), refund)
+                            continue
+                        self.assertEqual(t.vm.get_account(target), old_target)
+                        t.vm.warp_to_slot(due)
+
+                    # Check the effective budget, even when the rate is stored as pending.
+                    base = min(word(t, cfg, 120), word(t, cfg, 104) + epoch * word(t, cfg, 112))
+                    rate = value if at_activation and kind == 2 else 10_000
+                    weight = value if at_activation and kind != 2 else 2_500
+                    self._reward_pool(g, target, epoch, (base * rate // 10_000) * weight // 10_000)
 
     def test_elected_curve_weights_and_epoch_caps(self):
         g, (initial, step, terminal, length, delay, limit, ins, buf) = self._activate_rewards()
