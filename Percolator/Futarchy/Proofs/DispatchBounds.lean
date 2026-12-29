@@ -48,8 +48,7 @@ private theorem redeemRow : ChecksInside Claims.redeem := by
 
 private theorem bindPoolRow : ChecksInside Seed.bindPool := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
-  refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  dsl_bounded Seed.bindHandler s t
+  exact .exactly _ _ (.signed _ _ _ _ fun s t => (spotBindBounds s t).1)
 
 private theorem initAuctionRow : ChecksInside Seed.initAuction := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_

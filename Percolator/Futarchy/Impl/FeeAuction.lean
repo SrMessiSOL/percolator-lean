@@ -33,7 +33,7 @@ abbrev poolOff : UInt64 := 360
       .put poolOff 0 <| .put 368 0 <| .put 376 0 <| .put 384 0 <| setupWrites sig.bump a }
 
 @[inline] def bidHandler (_ : UInt64) : Handler 2 (Fin 7) 9 BidRead BidPlan :=
-  { submitBid with specs := widen Bid.config submitBid.specs }
+  { submitBid with specs := widen Bid.config submitBid.specs, read := bidRead }
 
 @[inline] def payoutHandler (slot : UInt64) : Handler 2 (Fin 9) 1 ClaimRead ClaimPlan :=
   { claimAndClose slot with specs := widen Claim.config (claimAndClose slot).specs }
@@ -51,7 +51,8 @@ structure Round where
   let available ← Scalar.add a.rollover a.claim
   Scalar.require (available >= a.minBatch || a.over) RErr.belowMinBatch
   let budget := if r.matched < r.goal then available / 2 else available
-  let opened ← startPlan { a with claim := budget, rollover := 0, minBatch := if r.matched < r.goal then 0 else a.minBatch } slot
+  let minimum := if r.matched < r.goal then 0 else a.minBatch
+  let opened ← startPlan { a with claim := budget, rollover := 0, minBatch := minimum } slot
   let rest ← Scalar.sub available opened.pot
   return { opened with rest := rest }
 
