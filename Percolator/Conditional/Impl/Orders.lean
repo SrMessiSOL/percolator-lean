@@ -1,4 +1,4 @@
-import Percolator.Conditional.Book
+import Percolator.Conditional.Impl.Book
 
 /-!
 # Collateralized orders and receipt posting
@@ -251,15 +251,5 @@ open Post in
   event := fun v _ b => ⟨20, v.world, b.fill, b.fee, b.pending⟩
 
 end Orders
-
-def placeOrder (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Orders.Place.count
-    (fun i => Handler.entry Orders.placeHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
-
-def postOrder (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Orders.Post.count
-    (fun i => Handler.entry Orders.postHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
 
 end Percolator.Conditional

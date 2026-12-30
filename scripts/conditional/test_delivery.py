@@ -7,6 +7,41 @@ from bank import TOKEN, ADD_TARGET, SET_WEIGHT, SET_RATE, CORE
 from solders.instruction import Instruction
 
 
+class WindDown(Market):
+    def test_core_resolution_keeps_both_conditional_holds(self):
+        # Accrue a second set of fees, then leave both books empty
+        # while the original and veto budgets are still reserved.
+        self.accrue()
+        proposal = self.propose()
+        decision = self.open_decision(proposal)
+        self.assertEqual(len(self.data(self.market)), 464)
+        self.assertEqual(self.word(self.market, 456), 0)
+        self.assertEqual(self.word(self.market, 400), 10_000)
+        self.assertEqual(self.word(self.cfg, 304), 9_800)
+        last, age = self.word(self.market, 288), self.word(self.market, 264)
+        wind_down = Instruction(CORE, bytes([14]), [meta(self.market, "w")])
+        resolve = Instruction(CORE, bytes([16]), [meta(self.market, "w")])
+        self.vm.warp_to_slot(last + age)
+        self.send(wind_down, reject=True)
+        self.vm.warp_to_slot(last + age + 1)
+        self.send(wind_down)
+        self.assertEqual(self.word(self.market, 456), last + age + 1)
+        self.send(resolve, reject=True)
+        self.vm.warp_to_slot(last + age + 2)
+        self.send(resolve)
+        self.assertEqual(self.data(self.market)[4], 2)
+        self.assertEqual(self.collect(), 10_000)
+        self.assertEqual(unpack_from("<2Q", self.data(decision), 168), (100, 100))
+        self.assertEqual(self.word(self.cfg, 304), 19_800)
+        self.assertEqual(self.balance(self.cash), 20_000)
+        self.vm.warp_to_slot(self.word(decision, 160))
+        self.send(self.finalize_ix(decision, proposal))
+        self.assertEqual((self.word(decision, 200), self.word(decision, 176)), (VOID, 0))
+        self.assertEqual(self.word(self.cfg, 304), 20_000)
+        self.assertEqual(self.supply(), 10_000)
+        self.start(20_000)
+
+
 class Delivery(Market):
     """Each trace starts with a real approval and two independently reserved caps."""
 

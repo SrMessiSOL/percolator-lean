@@ -1,4 +1,4 @@
-import Percolator.Conditional.Veto
+import Percolator.Conditional.Impl.Veto
 import Percolator.Reward.Proofs.ScalarFacts
 
 /-!

@@ -6,6 +6,7 @@ on:
     paths:
       - 'Percolator/Conditional/**'
       - 'Percolator/Conditional.lean'
+      - 'Percolator/Verify/ImplCheck/Conditional.lean'
       - 'scripts/conditional/**'
       - '.github/workflows/conditional-reward.yml'
 permissions:
@@ -41,7 +42,16 @@ jobs:
           lake env lean --version
           test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
       - name: Restore the pinned proof dependencies
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809
+        id: proofs
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Build the pinned verification tools
+        run: lake build LeanSVM.Verify.DslAuto LeanSVM.Verify.HandlerMeets LeanSVM.Svm.Checker
+      - name: Cache proof dependencies independently of the candidate
+        if: steps.proofs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
         with:
           path: .lake/packages/lean-svm/.lake/build
           key: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
@@ -49,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           lake build --wfail Percolator.Conditional
-          lake env lean -DwarningAsError=true Percolator/Conditional.lean
+          lake env lean -DwarningAsError=true Percolator/Verify/ImplCheck/Conditional.lean
       - name: Replay the B closure in a fresh Lean kernel
         run: bash scripts/check-kernel.sh Percolator.Conditional
   svm:

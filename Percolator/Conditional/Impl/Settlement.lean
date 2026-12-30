@@ -1,5 +1,5 @@
-import Percolator.Conditional.Funding
-import Percolator.Conditional.Batches
+import Percolator.Conditional.Impl.Funding
+import Percolator.Conditional.Impl.Batches
 import LeanSVM.Verify.DslPdaStoredBump
 
 /-! Resolve only complete paired books. Users post receipts after the
@@ -136,10 +136,5 @@ open Finish in
   event := fun _ _ r => ⟨19, r.outcome, r.spend, r.burn, r.held⟩
 
 end Close
-
-def finishDecision (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Close.Finish.count
-    (fun i => Handler.entryPda (Close.auth.storedBump Close.Finish.config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      Close.handler Err.invalidArgument (input := i)) Err.invalidArgument input)
 
 end Percolator.Conditional

@@ -1,4 +1,4 @@
-import Percolator.Conditional.Funding
+import Percolator.Conditional.Impl.Funding
 import LeanSVM.Verify.DslPdaCanonical
 import LeanSVM.Verify.DslPdaExt
 import LeanSVM.Verify.DslPubkeyQuery
@@ -139,8 +139,8 @@ open Decision in
   kind == SET_RATE || kind == SET_WEIGHT
 
 open Decision Percolator.Incentives in
-@[inline] def decisionHandler (now : UInt64) : Handler 3 (Fin count) 1 View Plan :=
-  let base := handler 9 decision terms config proposal (fun kind => do
+@[inline] def decisionBase (now : UInt64) : Handler 3 (Fin count) 1 View Plan :=
+  handler 9 decision terms config proposal (fun kind => do
     check (acceptsKind kind) bad
     check (← same (.owner watch) (Terms.q.incProgram terms)) bad
     Query.branch (kind == SET_WEIGHT)
@@ -151,9 +151,6 @@ open Decision Percolator.Incentives in
         check (← same (IncentiveTarget.q.cfg watch) (Terms.q.incentives terms)) bad)
       (do check (← same (.account watch) (Terms.q.incentives terms)) bad)
     readKey mark) now
-  { base with after := fun _ _ _ p => do
-      let _ ← appliedAddress.run p
-      pure () }
 
 accounts Addition := decision, terms, config, proposal, incKey, rewardedKey, watch, distributor
 
@@ -166,10 +163,8 @@ open Addition in
   account := watch
 
 open Addition in
-/-- The external address is checked in the same atomic instruction.
-    No signer for the distributor is created. -/
-@[inline] def additionHandler (now : UInt64) : Handler 3 (Fin count) 1 View Plan :=
-  let base := handler 24 decision terms config proposal (fun kind => do
+@[inline] def additionBase (now : UInt64) : Handler 3 (Fin count) 1 View Plan :=
+  handler 24 decision terms config proposal (fun kind => do
     check (kind == ADD_TARGET) bad
     check ((← Query.size watch) == 0) bad
     requireKeyEqConst (.owner watch) systemProgId bad
@@ -177,20 +172,7 @@ open Addition in
     check (← same (Terms.q.incProgram terms) (.account distributor)) bad
     check (← same (GovProposal.q.targetKey proposal) (.account rewardedKey)) bad
     readKey watch) now
-  { base with after := fun _ _ _ p => do
-      let _ ← address.run p
-      pure () }
 
 end Opening
-
-def openDecision (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Opening.Decision.count
-    (fun i => Handler.entry Opening.decisionHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
-
-def openAddition (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Opening.Addition.count
-    (fun i => Handler.entry Opening.additionHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
 
 end Percolator.Conditional

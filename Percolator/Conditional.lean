@@ -1,6 +1,7 @@
-import Percolator.Conditional.Proofs.Program
+import Percolator.Verify.ImplCheck.Conditional
+import Percolator.Conditional.Proofs.OrderSafety
 import Percolator.Conditional.ReserveIndependence
-import Percolator.Conditional.ClearingProofs
+import Percolator.Conditional.Proofs.SealedFee
 import Percolator.Conditional.LockProofs
 import Percolator.Conditional.MathProofs
 import Percolator.Conditional.ClockProofs

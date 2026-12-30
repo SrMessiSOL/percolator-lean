@@ -1,7 +1,6 @@
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslArith
-import Percolator.Conditional.Book
-import Percolator.Conditional.Math
+import Percolator.Conditional.Impl.Book
+import Percolator.Conditional.Impl.Math
 
 /-!
 # Batch creation, peer clearing and slot-weighted evidence
@@ -207,23 +206,5 @@ open Pair in
   event := fun _ _ t => ⟨18, t.combined, t.gap, t.passSpent, t.failSpent⟩
 
 end Batches
-
-set_option maxHeartbeats 1200000 in
-def openBooks (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Batches.Pair.count
-    (fun i => Handler.entry Batches.openHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
-
-set_option maxHeartbeats 1200000 in
-def sealBook (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Batches.Seal.count
-    (fun i => Handler.entry Batches.sealHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
-
-set_option maxHeartbeats 1200000 in
-def combineBooks (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Batches.Pair.count
-    (fun i => Handler.entry Batches.combineHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
 
 end Percolator.Conditional

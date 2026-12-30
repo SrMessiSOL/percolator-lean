@@ -1,4 +1,4 @@
-import Percolator.Conditional.Clock
+import Percolator.Conditional.Impl.Clock
 
 /-! Meaning of the one-word result returned by the veto clock.
     These statements concern the exact scalar helpers used in the entry.

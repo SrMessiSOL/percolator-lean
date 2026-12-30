@@ -1,5 +1,5 @@
-import Percolator.Conditional.Layout
-import Percolator.RewardModule
+import Percolator.Conditional.Impl.Layout
+import Percolator.Reward.Impl.StartEpoch
 import Percolator.Governance.Impl.OpenRealm
 import Percolator.Governance.Impl.Propose
 
@@ -115,26 +115,5 @@ open Configure Percolator.GovernanceModule Percolator.Incentives in
   event := fun v _ n => ⟨8, n, v.pot, v.veto, v.exception⟩
 
 end Funding
-
-def collect (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Start.count
-    (fun i => Handler.entryPda (startAuthority.storedBump Start.config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      Funding.collectHandler Err.invalidArgument (input := i)) Err.invalidArgument input)
-
-def configure (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly Funding.Configure.count (fun i =>
-    unroll_entry (Handler.createEntry Funding.createTerms Funding.configureHandler Err.invalidArgument i))
-    Err.invalidArgument input
-
-open Percolator.GovernanceModule in
-def openRealm (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly OpenRealm.count
-    (fun i => Handler.entryPda OpenRealm.vaultAuthority OpenRealm.handler GErr.aliased (input := i))
-    Err.invalidArgument input)
-
-open Percolator.GovernanceModule in
-def propose (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Propose.count
-    (fun i => Handler.entry proposeHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
 end Percolator.Conditional

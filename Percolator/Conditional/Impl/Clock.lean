@@ -1,5 +1,5 @@
 import Percolator.Governance.Impl.Layout
-import Percolator.Conditional.Layout
+import Percolator.Conditional.Impl.Layout
 
 /-!
 # Exclusive deadline for a veto

@@ -1,4 +1,4 @@
-import Percolator.Conditional.Orders
+import Percolator.Conditional.Impl.Orders
 import Percolator.Reward.Proofs.ScalarFacts
 
 /-!

@@ -1,4 +1,4 @@
-import Percolator.Conditional.Math
+import Percolator.Conditional.Impl.Math
 
 /-!
 # Exact refinement of the conditional decision arithmetic

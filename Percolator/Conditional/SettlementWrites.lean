@@ -1,6 +1,4 @@
-import Percolator.Conditional.Orders
-import Percolator.Conditional.Custody
-import Percolator.Conditional.Veto
+import Percolator.Conditional.Program
 
 /-!
 # From conditional plans to declared writes and calls

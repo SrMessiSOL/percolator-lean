@@ -1,4 +1,4 @@
-import Percolator.Conditional.Book
+import Percolator.Conditional.Impl.Book
 
 /-!
 # The lowest tick with maximal external volume

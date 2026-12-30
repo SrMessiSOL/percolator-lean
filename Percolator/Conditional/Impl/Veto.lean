@@ -1,6 +1,6 @@
-import Percolator.Conditional.Opening
-import Percolator.Conditional.Settlement
-import Percolator.Conditional.Clock
+import Percolator.Conditional.Impl.Opening
+import Percolator.Conditional.Impl.Settlement
+import Percolator.Conditional.Impl.Clock
 
 /-! A veto draws only on the original hold. Its result and cancellation of
     an already scheduled action commit together, including any token burn. -/
@@ -210,26 +210,5 @@ open Remainder in
 @[inline] def childHold := release true decision terms config original target inc watch mark
 
 end Challenge
-
-def openVeto (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Challenge.Start.count
-    (fun i => Handler.entry Challenge.start getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
-
-def finishVeto (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Challenge.Finish.count
-    (fun i => Handler.entryPda
-      (Challenge.auth.storedBump Challenge.Finish.config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      Challenge.finish Err.invalidArgument (input := i)) Err.invalidArgument input)
-
-def releaseVeto (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Challenge.Unused.count
-    (fun i => Handler.entry Challenge.unusedHold getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
-
-def releaseRemainder (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Challenge.Remainder.count
-    (fun i => Handler.entry Challenge.childHold getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
 
 end Percolator.Conditional

@@ -1,13 +1,12 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.CreateHandlerForm
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPdaStoredBump
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.VerifiedCpiHandler
 import Percolator.Reward.Records
-import Percolator.Conditional.Layout
+import Percolator.Conditional.Impl.Layout
 
 /-!
 # Conditional auction collateral
@@ -156,32 +155,5 @@ structure Plan where
 
 end Move
 end Custody
-
-def openPosition (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly Custody.Open.count (fun i =>
-    unroll_entry (Handler.createEntry Custody.createPosition Custody.openHandler Err.invalidArgument i))
-    Err.invalidArgument input
-
-open Custody.Move
-
-def depositQuote (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly count
-    (fun i => Handler.entryPda (rewardAuthority.storedBump config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      putQuote Err.invalidArgument (input := i)) Err.invalidArgument input)
-
-def depositCoin (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly count
-    (fun i => Handler.entryPda (rewardAuthority.storedBump config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      putCoin Err.invalidArgument (input := i)) Err.invalidArgument input)
-
-def withdrawQuote (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly count
-    (fun i => Handler.entryPda (rewardAuthority.storedBump config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      takeQuote Err.invalidArgument (input := i)) Err.invalidArgument input)
-
-def withdrawCoin (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly count
-    (fun i => Handler.entryPda (rewardAuthority.storedBump config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      takeCoin Err.invalidArgument (input := i)) Err.invalidArgument input)
 
 end Percolator.Conditional

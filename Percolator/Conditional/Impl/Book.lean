@@ -1,4 +1,4 @@
-import Percolator.Conditional.Layout
+import Percolator.Conditional.Impl.Layout
 
 /-!
 # One conditional peer book
