@@ -10,92 +10,156 @@ set_option maxHeartbeats 5000000
 set_option maxRecDepth 8192
 
 namespace Percolator.Conditional.Reads
-open LeanSVM LeanSVM.Verify
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslPdaExt
 
 private theorem unrolled {raw expected : Ptr → SolanaM Unit} (e : raw = expected)
     (h : ChecksInside expected) : ChecksInside raw := e.symm ▸ h
 
+theorem collectBounded (s : PdaSigner (Fin 10)) (t : UInt64) :
+    (Funding.collectHandler s t).toUpdateN.Bounded := by
+  dsl_bounded Funding.collectHandler s t
+
 private theorem collectRow : ChecksInside collect := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  dsl_bounded Funding.collectHandler s t
+  exact collectBounded s t
+
+theorem openRealmBounded (s : PdaSigner (Fin Percolator.GovernanceModule.OpenRealm.count)) (t : UInt64) :
+    (Percolator.GovernanceModule.OpenRealm.handler s t).toUpdateN.Bounded := by
+  dsl_bounded Percolator.GovernanceModule.OpenRealm.handler s t
 
 private theorem openRealmRow : ChecksInside openRealm := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  dsl_bounded Percolator.GovernanceModule.OpenRealm.handler s t
+  exact openRealmBounded s t
+
+theorem proposeBounded (t : UInt64) :
+    (Percolator.GovernanceModule.proposeHandler t).toUpdateN.Bounded := by
+  dsl_bounded Percolator.GovernanceModule.proposeHandler t
 
 private theorem proposeRow : ChecksInside propose := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Percolator.GovernanceModule.proposeHandler t
+  exact proposeBounded t
+
+theorem configureBounded (t : UInt64) :
+    (Funding.configureHandler t).toUpdateN.Bounded := by
+  dsl_bounded Funding.configureHandler t
 
 private theorem configureRow : ChecksInside configure := by
   refine unrolled (congrArg (fun run => CheckedDispatch.exactly Funding.Configure.count run Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) ?_
   refine .exactly _ _ (.create _ _ _ fun t => ?_)
-  dsl_bounded Funding.configureHandler t
+  exact configureBounded t
+
+theorem openDecisionBounded (t : UInt64) :
+    (Opening.decisionHandler t).toUpdateN.Bounded := by
+  dsl_bounded Opening.decisionHandler t
 
 private theorem openDecisionRow : ChecksInside openDecision := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Opening.decisionHandler t
+  exact openDecisionBounded t
+
+theorem openPositionBounded (t : UInt64) :
+    (Custody.openHandler t).toUpdateN.Bounded := by
+  dsl_bounded Custody.openHandler t
 
 private theorem openPositionRow : ChecksInside openPosition := by
   refine unrolled (congrArg (fun run => CheckedDispatch.exactly Custody.Open.count run Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) ?_
   refine .exactly _ _ (.create _ _ _ fun t => ?_)
-  dsl_bounded Custody.openHandler t
+  exact openPositionBounded t
+
+theorem depositQuoteBounded (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64) :
+    (Custody.Move.putQuote s t).toUpdateN.Bounded := by
+  dsl_bounded Custody.Move.putQuote s t
 
 private theorem depositQuoteRow : ChecksInside depositQuote := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  dsl_bounded Custody.Move.putQuote s t
+  exact depositQuoteBounded s t
+
+theorem depositCoinBounded (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64) :
+    (Custody.Move.putCoin s t).toUpdateN.Bounded := by
+  dsl_bounded Custody.Move.putCoin s t
 
 private theorem depositCoinRow : ChecksInside depositCoin := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  dsl_bounded Custody.Move.putCoin s t
+  exact depositCoinBounded s t
+
+theorem withdrawQuoteBounded (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64) :
+    (Custody.Move.takeQuote s t).toUpdateN.Bounded := by
+  dsl_bounded Custody.Move.takeQuote s t
 
 private theorem withdrawQuoteRow : ChecksInside withdrawQuote := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  dsl_bounded Custody.Move.takeQuote s t
+  exact withdrawQuoteBounded s t
+
+theorem withdrawCoinBounded (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64) :
+    (Custody.Move.takeCoin s t).toUpdateN.Bounded := by
+  dsl_bounded Custody.Move.takeCoin s t
 
 private theorem withdrawCoinRow : ChecksInside withdrawCoin := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  dsl_bounded Custody.Move.takeCoin s t
+  exact withdrawCoinBounded s t
+
+theorem openBooksBounded (t : UInt64) :
+    (Batches.openHandler t).toUpdateN.Bounded := by
+  dsl_bounded Batches.openHandler t
 
 private theorem openBooksRow : ChecksInside openBooks := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Batches.openHandler t
+  exact openBooksBounded t
+
+theorem placeOrderBounded (t : UInt64) :
+    (Orders.placeHandler t).toUpdateN.Bounded := by
+  dsl_bounded Orders.placeHandler t
 
 private theorem placeOrderRow : ChecksInside placeOrder := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Orders.placeHandler t
+  exact placeOrderBounded t
+
+theorem sealBookBounded (t : UInt64) :
+    (Batches.sealHandler t).toUpdateN.Bounded := by
+  dsl_bounded Batches.sealHandler t
 
 private theorem sealBookRow : ChecksInside sealBook := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Batches.sealHandler t
+  exact sealBookBounded t
+
+theorem combineBooksBounded (t : UInt64) :
+    (Batches.combineHandler t).toUpdateN.Bounded := by
+  dsl_bounded Batches.combineHandler t
 
 private theorem combineBooksRow : ChecksInside combineBooks := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Batches.combineHandler t
+  exact combineBooksBounded t
+
+theorem finishDecisionBounded (s : PdaSigner (Fin Close.Finish.count)) (t : UInt64) :
+    (Close.handler s t).toUpdateN.Bounded := by
+  dsl_bounded Close.handler s t
 
 private theorem finishDecisionRow : ChecksInside finishDecision := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  dsl_bounded Close.handler s t
+  exact finishDecisionBounded s t
+
+theorem postOrderBounded (t : UInt64) :
+    (Orders.postHandler t).toUpdateN.Bounded := by
+  dsl_bounded Orders.postHandler t
 
 private theorem postOrderRow : ChecksInside postOrder := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Orders.postHandler t
+  exact postOrderBounded t
 
 open LeanSVM.Verify.Query
 
@@ -107,7 +171,8 @@ private theorem applied {n : Nat} (x : Inputs (Fin n)) (terms original target in
   unfold VetoClock.wasApplied
   dsl_unfold_queries
   svm_query_bounds [VetoClock.wasApplied]
-  all_goals first | exact True.intro | (refine Nat.le_trans ?_ ht; decide)
+  all_goals first
+    | exact True.intro | (refine Nat.le_trans ?_ ht; decide)
     | (refine Nat.le_trans ?_ ho; decide)
 
 private theorem pending {n : Nat} (x : Inputs (Fin n)) (terms original target inc watch : Fin n)
@@ -118,7 +183,8 @@ private theorem pending {n : Nat} (x : Inputs (Fin n)) (terms original target in
   unfold VetoClock.targetPlan
   dsl_unfold_queries
   svm_query_bounds [VetoClock.targetPlan]
-  all_goals first | exact True.intro | (refine Nat.le_trans ?_ ht; decide)
+  all_goals first
+    | exact True.intro | (refine Nat.le_trans ?_ ht; decide)
     | (refine Nat.le_trans ?_ ho; decide) | (refine Nat.le_trans ?_ hp; decide)
 
 private theorem timing {n : Nat} (x : Inputs (Fin n)) (terms original target inc watch mark : Fin n)
@@ -132,13 +198,13 @@ private theorem timing {n : Nat} (x : Inputs (Fin n)) (terms original target inc
   generalize VetoClock.targetPlan terms original target inc watch = qp at p ⊢
   dsl_unfold_queries
   svm_query_bounds [Query.mulDiv, Query.add]
-  all_goals first | exact True.intro | exact a | apply p
+  all_goals first
+    | exact True.intro | exact a | apply p
     | (refine Nat.le_trans ?_ ht; decide) | (refine Nat.le_trans ?_ ho; decide)
     | (refine Nat.le_trans ?_ hp; decide)
 
-private theorem openVetoRow : ChecksInside openVeto := by
-  refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
-  refine .exactly _ _ (.handler _ _ fun t => ?_)
+theorem openVetoBounded (t : UInt64) :
+    (Challenge.start t).toUpdateN.Bounded := by
   refine (Challenge.start t).bounded ?wf (fun x _ sat _ => ?read)
   case wf => dsl_each decide
   case read =>
@@ -150,23 +216,37 @@ private theorem openVetoRow : ChecksInside openVeto := by
     svm_query_bounds [Challenge.start]
     all_goals first | exact clock | dsl_in_spec sat | exact True.intro
 
-private theorem finishVetoRow : ChecksInside finishVeto := by
+private theorem openVetoRow : ChecksInside openVeto := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
-  refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
+  refine .exactly _ _ (.handler _ _ fun t => ?_)
+  exact openVetoBounded t
+
+theorem finishVetoBounded (s : PdaSigner (Fin Challenge.Finish.count)) (t : UInt64) :
+    (Challenge.finish s t).toUpdateN.Bounded := by
   refine (Challenge.finish s t).bounded ?wf (fun x _ sat _ => ?read)
   case wf => dsl_each decide
   case read =>
     have clock := timing x Challenge.Finish.terms Challenge.Finish.original Challenge.Finish.target Challenge.Finish.inc Challenge.Finish.watch Challenge.Finish.mark
       (by dsl_in_spec sat) (by dsl_in_spec sat) (by dsl_in_spec sat)
+    have market : (Close.readMarket Challenge.Finish.decision Challenge.Finish.terms Challenge.Finish.config Challenge.Finish.proposal Challenge.Finish.escrow Challenge.Finish.mint Challenge.Finish.token).bounded x := by
+      unfold Close.readMarket
+      dsl_unfold_queries
+      svm_query_bounds [Close.readMarket]
+      all_goals first | dsl_in_spec sat | exact True.intro
     dsimp only [Challenge.finish]
+    generalize Close.readMarket Challenge.Finish.decision Challenge.Finish.terms Challenge.Finish.config Challenge.Finish.proposal Challenge.Finish.escrow Challenge.Finish.mint Challenge.Finish.token = m at market ⊢
     generalize VetoClock.timing Challenge.Finish.terms Challenge.Finish.original Challenge.Finish.target Challenge.Finish.inc Challenge.Finish.watch Challenge.Finish.mark = q at clock ⊢
     dsl_unfold_queries
     svm_query_bounds [Challenge.finish]
-    all_goals first | exact clock | dsl_in_spec sat | exact True.intro
+    all_goals first | exact market | exact clock | dsl_in_spec sat | exact True.intro
 
-private theorem releaseVetoRow : ChecksInside releaseVeto := by
+private theorem finishVetoRow : ChecksInside finishVeto := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
-  refine .exactly _ _ (.handler _ _ fun t => ?_)
+  refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
+  exact finishVetoBounded s t
+
+theorem releaseVetoBounded (t : UInt64) :
+    (Challenge.unusedHold t).toUpdateN.Bounded := by
   refine (Challenge.unusedHold t).bounded ?wf (fun x _ sat _ => ?read)
   case wf => dsl_each decide
   case read =>
@@ -178,14 +258,22 @@ private theorem releaseVetoRow : ChecksInside releaseVeto := by
     svm_query_bounds [Challenge.unusedHold]
     all_goals first | exact clock | dsl_in_spec sat | exact True.intro
 
+private theorem releaseVetoRow : ChecksInside releaseVeto := by
+  refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
+  refine .exactly _ _ (.handler _ _ fun t => ?_)
+  exact releaseVetoBounded t
+
+theorem openAdditionBounded (t : UInt64) :
+    (Opening.additionHandler t).toUpdateN.Bounded := by
+  dsl_bounded Opening.additionHandler t
+
 private theorem openAdditionRow : ChecksInside openAddition := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Opening.additionHandler t
+  exact openAdditionBounded t
 
-private theorem releaseRemainderRow : ChecksInside releaseRemainder := by
-  refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
-  refine .exactly _ _ (.handler _ _ fun t => ?_)
+theorem releaseRemainderBounded (t : UInt64) :
+    (Challenge.childHold t).toUpdateN.Bounded := by
   refine (Challenge.childHold t).bounded ?wf (fun x _ sat _ => ?read)
   case wf => dsl_each decide
   case read =>
@@ -196,6 +284,11 @@ private theorem releaseRemainderRow : ChecksInside releaseRemainder := by
     dsl_unfold_queries
     svm_query_bounds [Challenge.childHold]
     all_goals first | exact clock | dsl_in_spec sat | exact True.intro
+
+private theorem releaseRemainderRow : ChecksInside releaseRemainder := by
+  refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
+  refine .exactly _ _ (.handler _ _ fun t => ?_)
+  exact releaseRemainderBounded t
 
 theorem allRows : ∀ r ∈ rows, ChecksInside r.2 := by
   intro r member

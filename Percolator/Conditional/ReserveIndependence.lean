@@ -1,4 +1,4 @@
-import Percolator.Conditional.Program
+import Percolator.Conditional.ReadProofs
 import LeanSVM.Verify.Simd0460Bridge
 
 /-!
@@ -51,45 +51,71 @@ theorem serialized (h : Handler k ι len α β) (independent : Independent h)
 
 end General
 
-/- Each specialization takes the same boundedness obligation as the
-   corresponding handler in ChecksInside. Signed handlers are quantified
-   over the actual signer supplied by the address gate. -/
+/- Every local guarded read uses the very same proof as the dispatcher. -/
 
-theorem opening (t : UInt64) (ok : (Opening.decisionHandler t).toUpdateN.Bounded) :
-    Independent (Opening.decisionHandler t) := of_bounded _ ok
+theorem collectIndependent (s : PdaSigner (Fin 10)) (t : UInt64) :
+    Independent (Funding.collectHandler s t) := of_bounded _ (Reads.collectBounded s t)
 
-theorem addition (t : UInt64) (ok : (Opening.additionHandler t).toUpdateN.Bounded) :
-    Independent (Opening.additionHandler t) := of_bounded _ ok
+theorem openRealmIndependent (s : PdaSigner (Fin Percolator.GovernanceModule.OpenRealm.count)) (t : UInt64) :
+    Independent (Percolator.GovernanceModule.OpenRealm.handler s t) := of_bounded _ (Reads.openRealmBounded s t)
 
-theorem place (t : UInt64) (ok : (Orders.placeHandler t).toUpdateN.Bounded) :
-    Independent (Orders.placeHandler t) := of_bounded _ ok
+theorem proposeIndependent (t : UInt64) :
+    Independent (Percolator.GovernanceModule.proposeHandler t) := of_bounded _ (Reads.proposeBounded t)
 
-theorem «seal» (t : UInt64) (ok : (Batches.sealHandler t).toUpdateN.Bounded) :
-    Independent (Batches.sealHandler t) := of_bounded _ ok
+theorem configureIndependent (t : UInt64) :
+    Independent (Funding.configureHandler t) := of_bounded _ (Reads.configureBounded t)
 
-theorem combine (t : UInt64) (ok : (Batches.combineHandler t).toUpdateN.Bounded) :
-    Independent (Batches.combineHandler t) := of_bounded _ ok
+theorem openDecisionIndependent (t : UInt64) :
+    Independent (Opening.decisionHandler t) := of_bounded _ (Reads.openDecisionBounded t)
 
-theorem finish (s : PdaSigner (Fin Close.Finish.count)) (t : UInt64)
-    (ok : (Close.handler s t).toUpdateN.Bounded) :
-    Independent (Close.handler s t) := of_bounded _ ok
+theorem openPositionIndependent (t : UInt64) :
+    Independent (Custody.openHandler t) := of_bounded _ (Reads.openPositionBounded t)
 
-theorem post (t : UInt64) (ok : (Orders.postHandler t).toUpdateN.Bounded) :
-    Independent (Orders.postHandler t) := of_bounded _ ok
+theorem depositQuoteIndependent (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64) :
+    Independent (Custody.Move.putQuote s t) := of_bounded _ (Reads.depositQuoteBounded s t)
 
-theorem startVeto (t : UInt64) (ok : (Challenge.start t).toUpdateN.Bounded) :
-    Independent (Challenge.start t) := of_bounded _ ok
+theorem depositCoinIndependent (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64) :
+    Independent (Custody.Move.putCoin s t) := of_bounded _ (Reads.depositCoinBounded s t)
 
-theorem finishVeto (s : PdaSigner (Fin Challenge.Finish.count)) (t : UInt64)
-    (ok : (Challenge.finish s t).toUpdateN.Bounded) :
-    Independent (Challenge.finish s t) := of_bounded _ ok
+theorem withdrawQuoteIndependent (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64) :
+    Independent (Custody.Move.takeQuote s t) := of_bounded _ (Reads.withdrawQuoteBounded s t)
 
-theorem takeQuote (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64)
-    (ok : (Custody.Move.takeQuote s t).toUpdateN.Bounded) :
-    Independent (Custody.Move.takeQuote s t) := of_bounded _ ok
+theorem withdrawCoinIndependent (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64) :
+    Independent (Custody.Move.takeCoin s t) := of_bounded _ (Reads.withdrawCoinBounded s t)
 
-theorem takeCoin (s : PdaSigner (Fin Custody.Move.count)) (t : UInt64)
-    (ok : (Custody.Move.takeCoin s t).toUpdateN.Bounded) :
-    Independent (Custody.Move.takeCoin s t) := of_bounded _ ok
+theorem openBooksIndependent (t : UInt64) :
+    Independent (Batches.openHandler t) := of_bounded _ (Reads.openBooksBounded t)
 
+theorem placeOrderIndependent (t : UInt64) :
+    Independent (Orders.placeHandler t) := of_bounded _ (Reads.placeOrderBounded t)
+
+theorem sealBookIndependent (t : UInt64) :
+    Independent (Batches.sealHandler t) := of_bounded _ (Reads.sealBookBounded t)
+
+theorem combineBooksIndependent (t : UInt64) :
+    Independent (Batches.combineHandler t) := of_bounded _ (Reads.combineBooksBounded t)
+
+theorem finishDecisionIndependent (s : PdaSigner (Fin Close.Finish.count)) (t : UInt64) :
+    Independent (Close.handler s t) := of_bounded _ (Reads.finishDecisionBounded s t)
+
+theorem postOrderIndependent (t : UInt64) :
+    Independent (Orders.postHandler t) := of_bounded _ (Reads.postOrderBounded t)
+
+theorem openVetoIndependent (t : UInt64) :
+    Independent (Challenge.start t) := of_bounded _ (Reads.openVetoBounded t)
+
+theorem finishVetoIndependent (s : PdaSigner (Fin Challenge.Finish.count)) (t : UInt64) :
+    Independent (Challenge.finish s t) := of_bounded _ (Reads.finishVetoBounded s t)
+
+theorem releaseVetoIndependent (t : UInt64) :
+    Independent (Challenge.unusedHold t) := of_bounded _ (Reads.releaseVetoBounded t)
+
+theorem openAdditionIndependent (t : UInt64) :
+    Independent (Opening.additionHandler t) := of_bounded _ (Reads.openAdditionBounded t)
+
+theorem releaseRemainderIndependent (t : UInt64) :
+    Independent (Challenge.childHold t) := of_bounded _ (Reads.releaseRemainderBounded t)
+
+#print axioms serialized
+#print axioms finishVetoIndependent
 end Percolator.Conditional.ReserveReads

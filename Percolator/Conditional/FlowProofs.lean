@@ -103,7 +103,9 @@ private theorem side_totals {rows : List TicketRow}
     obtain ⟨firstQ, firstC⟩ := one (allRows t List.mem_cons_self)
     obtain ⟨restQ, restC⟩ := ih fun x hx => allRows x (List.mem_cons_of_mem _ hx)
     simp only [List.map_cons, List.sum_cons, firstQ, firstC, restQ, restC]
-    cases buy <;> simp only [Fills.amount, Fills.total, quoteFlow, coinFlow, Int.natCast_add] <;> constructor <;> omega
+    have neg (a b : Int) : -(a + b) = -a + -b := by omega
+    cases buy <;> simp only [Fills.amount, Fills.total, quoteFlow, coinFlow,
+      Int.natCast_add, neg, and_self] <;> first | rfl | exact ⟨rfl, rfl⟩
 
 theorem cross {bids asks : List TicketRow} (h : Crossing d level peer burn price lot bids asks) :
     ((bids ++ asks).map TicketRow.q).sum = (↑(burn.toNat * price.toNat) : Int) ∧

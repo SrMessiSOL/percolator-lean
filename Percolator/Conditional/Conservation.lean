@@ -67,13 +67,50 @@ theorem combine {v : Batches.CombineView} {slot : UInt64} {r : Batches.Totals}
   · simp only [cost, atoms, ↓reduceIte, a.passSpent, a.passBurn]
     exact append before one
 
+def last (v : Close.View) : Batches.Totals :=
+  ⟨v.prices.yes, v.prices.no, v.yesCost, v.noCost, v.yesBurn, v.noBurn, v.gap, v.combined⟩
+
+/-- A selected observation is read back from the same sealed book. -/
+structure FromSeal (o : Batches.Observation) (r : Batches.Sealed) : Prop where
+  price : o.price = r.price
+  volume : o.volume = r.volume
+  spent : o.spent = r.spent
+  burn : o.burn = r.burn
+
+/-- Build a witness from zero totals. Each step must actually seal the
+    winning book, account for the opposite receipts and combine the pair.
+    No equality about the final spend or burn is an input. -/
+inductive Pairs (won : Bool) : Batches.Totals → List TicketRow → Prop where
+  | nil : Pairs won ⟨⟨0, 0⟩, ⟨0, 0⟩, 0, 0, 0, 0, 0, 0⟩ []
+  | step {v : Batches.CombineView} {out : Batches.Totals} {s : Batches.SealView}
+      {r : Batches.Sealed} {sealSlot pairSlot : UInt64}
+      {prior bids asks other : List TicketRow}
+      (earlier : Pairs won v.prev prior)
+      (sealedOk : (Batches.sealPlan s sealSlot).eval = .ok r)
+      (link : FromSeal (if won then v.passBook else v.failBook) r)
+      (crossed : Crossing s.depth r.tick r.volume r.burn r.price v.lot bids asks)
+      (lost : ∀ t ∈ other, t.v.outcome ≠ t.v.world + 1)
+      (paired : (Batches.combinePlan v pairSlot).eval = .ok out) :
+      Pairs won out (prior ++ ((bids ++ asks) ++ other))
+
+theorem Pairs.covers {won : Bool} {totals : Batches.Totals} {rows : List TicketRow}
+    (pairs : Pairs won totals rows) : Covers rows (cost won totals) (atoms won totals) := by
+  induction pairs with
+  | nil => cases won <;> exact empty
+  | step _ sealedOk link crossed lost paired ih =>
+    apply combine won paired ih
+    have batch := book sealedOk crossed lost
+    have spent := link.spent
+    have burn := link.burn
+    cases won <;> simp only [Bool.false_eq_true, ↓reduceIte] at spent burn ⊢ <;>
+      rw [spent, burn] <;> exact batch
+
 /-- No postings on VOID. In particular the winner's book is not needed
     to prove refunds for a missing batch or late delivery. -/
 def Selected (v : Close.View) (slot deadline : UInt64) (won : Bool)
     (rows : List TicketRow) : Prop :=
   if ReserveProofs.voided v slot deadline then rows = [] else
-    Covers rows (Depth.pick won v.yesCost v.noCost).toNat
-      (Depth.pick won v.yesBurn v.noBurn).toNat
+    Pairs won (last v) rows
 
 theorem chosen {v : Close.View} {slot deadline : UInt64} {won veto : Bool} {r : Close.Result}
     {rows : List TicketRow}
@@ -88,7 +125,8 @@ theorem chosen {v : Close.View} {slot deadline : UInt64} {won veto : Bool} {r : 
     exact empty
   · rename_i live
     rw [Bool.eq_false_iff.mpr live]
-    exact selected
+    have h := selected.covers
+    cases won <;> exact h
 
 structure Ledger where
   cash : Nat
@@ -151,6 +189,7 @@ theorem withdrawn {v : Custody.Move.View} {slot : UInt64} {r : Custody.Move.Plan
 
 #print axioms book
 #print axioms combine
+#print axioms Pairs.covers
 #print axioms conserved
 #print axioms deposited
 #print axioms withdrawn
