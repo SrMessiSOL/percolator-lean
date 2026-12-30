@@ -164,7 +164,8 @@ fn insurance_stays_for_a_gain() {
     let tok = create_tok_acc(&mut w.svm, &w.mint, &insurer.pubkey(), 0);
     let take = |w: &World, amount| w.pay_ix(WITHDRAW_INSURANCE, btc, insurer.pubkey(), tok, amount);
     w.refused(take(&w, 104 * U + 1), &[&insurer], "the gain needs it");
-    w.send(take(&w, 104 * U), &[&insurer]).unwrap();
+    let (units, _) = w.send(take(&w, 104 * U), &[&insurer]).unwrap();
+    println!("       [core] insurance above what a gain needs: {units} CU");
     w.refused(take(&w, 1), &[&insurer], "the gain needs the rest");
     w.check();
 }
@@ -189,7 +190,8 @@ fn a_shortfall_is_shared() {
             w.refresh(o.pfl);
             assert_eq!(w.money(o), 200 * U, "nobody is paid before the end");
         }
-        w.wait(1); // not in the slot of the wind-down
+        w.refused(w.market_ix(RESOLVE, btc), &[], "in the slot of the wind-down");
+        w.wait(1);
         w.send(w.market_ix(RESOLVE, btc), &[]).unwrap();
         for o in order {
             w.send(w.claim_ix(btc, o.pfl), &[]).unwrap();
