@@ -57,14 +57,47 @@ private theorem different (d : Call) (ok : d.ok) : d.Distinct := by
   rwa [List.take_of_length_le (Nat.le_of_eq n)] at u
 
 private theorem safe (s : PdaSigner (Fin count)) (now : UInt64) : (checks s now).toUpdateN.Safe := by
-  dsl_safe Close.handler s now
+  refine (checks s now).safe
+    (tSpecs := vec3 (Session.account {writable := true})
+      (Percolator.Reward.Rec.Reward.account {writable := true}) (proposalSpec true))
+    (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun _ _ _ _ _ _ _ _ _ i => ?_)
+  · match i, j, ne with
+    | 0, 0, ne => exact absurd rfl ne
+    | 0, 1, _ => exact Or.inl (List.Mem.head _)
+    | 0, 2, _ => exact Or.inl (List.Mem.tail _ (List.Mem.head _))
+    | 1, 0, _ => exact Or.inr (List.Mem.head _)
+    | 1, 1, ne => exact absurd rfl ne
+    | 1, 2, _ => exact Or.inl (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
+    | 2, 0, _ => exact Or.inr (List.Mem.tail _ (List.Mem.head _))
+    | 2, 1, _ => exact Or.inr (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
+    | 2, 2, ne => exact absurd rfl ne
+  · match i with
+    | 0 => exact List.Mem.head _
+    | 1 => exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))
+    | 2 => exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
+  · match i with
+    | 0 => rfl
+    | 1 => rfl
+    | 2 => rfl
+  · match i with
+    | 0 => rfl
+    | 1 => rfl
+    | 2 => rfl
+  · match i with
+    | 0 => dsl_words
+    | 1 => dsl_words
+    | 2 => dsl_words
 
 private theorem bounded (s : PdaSigner (Fin count)) (now : UInt64) : (checks s now).toUpdateN.Bounded :=
   Reads.finishDecisionBounded s now
 
 private theorem sized : Handler.WellSized burnCall := by
   refine ⟨by decide, fun _ _ _ => ?_, by decide, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
-  all_goals exact Nat.le_of_ble_eq_true rfl
+  all_goals
+    simp only [burnCall, Close.burnSpec, BoundCpiSpecExt.unsigned]
+    first
+      | decide
+      | exact Nat.le_of_ble_eq_true rfl
 
 private theorem amounts {v : Close.View} {r : Close.Result} {slot : UInt64}
     (ok : (Close.settle v slot v.limit (gt v.prices.yes v.prices.no) false).eval = .ok r) :
