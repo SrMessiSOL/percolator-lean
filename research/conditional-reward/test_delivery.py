@@ -3,7 +3,7 @@ from struct import pack, unpack_from
 import unittest
 
 from test_svm import Market, PASS, FAIL, VOID, SYSTEM, address, meta, replace
-from bank import ADD_TARGET, SET_WEIGHT, SET_RATE, CORE
+from bank import TOKEN, ADD_TARGET, SET_WEIGHT, SET_RATE, CORE
 from solders.instruction import Instruction
 
 
@@ -238,6 +238,42 @@ class SignedDelivery(Delivery):
 
     def test_ceiling_strict(self):
         self.ceiling(FAIL)
+
+
+class FrozenRate(Delivery):
+    veto_pot = 600
+
+    def test_ordinary_reward_repricing_cannot_reprice_the_veto(self):
+        self.watch = self.target
+        self.proposal = self.propose()
+        self.original = self.open_decision(self.proposal)
+        self.mark = address(self.inc, b"inca", self.distributor, self.proposal)
+        self.assertEqual(self.word(self.original, 192), 1)
+        self.start(9_300)
+        receipt = self.create(120)
+        self.send(self.ix(2, [meta(self.cfg), meta(self.epoch, "w"), meta(receipt, "sw"),
+                               meta(self.alice, "s"), meta(self.source, "w"), meta(self.escrow, "w"),
+                               meta(TOKEN)], pack("<Q", 20)))
+        self.paired(self.original, 6, 5)
+        self.send(self.ix(3, [meta(self.cfg, "w"), meta(self.epoch, "w"), meta(self.reward),
+                               meta(self.escrow, "w"), meta(self.coin, "w"), meta(TOKEN)]))
+        self.assertEqual((self.word(self.cfg, 280), self.supply()), (2_000, 9_980))
+        self.send(self.finalize_ix(self.original, self.proposal))
+        self.counter = self.veto(self.proposal)
+        ix = self.open_veto_ix(self.counter)
+        self.send(ix)
+        d = ix.accounts[0].pubkey
+        # Recomputing from 2,000 instead of the original 1,000 would reserve two.
+        self.assertEqual((self.word(d, 168), self.word(d, 184)), (600, 1))
+        yes, no = self.open_books(d)
+        buyer, seller = self.user(0, 10), self.user(90, 10)
+        self.deposit(d, buyer, quote=10)
+        self.deposit(d, seller, coin=90, quote=10)
+        for book, price, lots in ((yes, 7, 90), (no, 5, 1)):
+            self.order(d, book, buyer, True, price, 1)
+            self.order(d, book, seller, False, price, lots)
+        self.seal(d, yes, no)
+        self.assertEqual((self.word(yes, 120), self.word(yes, 128)), (84, 588))
 
 
 class SignedCeilingException(Delivery):

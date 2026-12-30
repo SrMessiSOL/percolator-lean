@@ -124,12 +124,12 @@ open Finish in
     (config, target), (proposal, target), (decision, original)]
   errAlias := Err.invalidArgument
   read := do
-    let v ← Close.readMarket decision terms config proposal escrow mint token
     checkLink terms original target proposal
     check (← same (Session.q.original decision) (.account original)) bad
     check ((← Session.q.used original) == 1) bad
     check (← same (Terms.q.incProgram terms) (.account distributor)) bad
     let clock ← VetoClock.timing terms original target inc watch mark
+    let v ← Close.readMarket decision terms config proposal escrow mint token
     return ⟨v, ← Close.pair original, clock, ← GovProposal.q.actionKind target,
       ← GovProposal.q.targetKind target, ← Terms.q.low terms, ← Terms.q.step terms,
       ← Terms.q.period terms, ← Terms.q.exception terms⟩
@@ -175,9 +175,8 @@ structure Hold where
     check (← same (Session.q.proposal original) (.account target)) bad
     let outcome ← Session.q.outcome decision
     check (outcome != 0) bad
-    let linked ← Query.branch child (same (Session.q.original decision) (.account original))
-      (same (.account decision) (.account original))
-    check linked bad
+    let linked ← same (Session.q.original decision) (.account original)
+    check (if child then linked else true) bad
     let limit ← Query.branch (child && outcome == 1)
       (do
         check ((← GovProposal.q.passed target) == VETOED) bad

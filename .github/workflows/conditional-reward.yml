@@ -161,9 +161,9 @@ jobs:
         if: failure() && hashFiles('build/conditional.so') != '' && hashFiles('build/certified.so') == ''
         run: |
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          for entry in releaseRemainder finishVeto openVeto releaseVeto openDecision openAddition finishDecision sealBook combineBooks placeOrder postOrder collect configure openPosition withdrawCoin; do
+          for entry in releaseRemainder finishVeto openVeto releaseVeto openDecision; do
             echo "Checking $entry"
-            lake env "$compiler" build Percolator.Conditional.Program "Percolator.Conditional.$entry" -o "build/$entry.so" --certify 2>&1 | tail -c 1450 || true
+            lake env "$compiler" build Percolator.Conditional.Program "Percolator.Conditional.$entry" -o "build/$entry.so" --certify 2>&1 | tail -c 3600 || true
           done
       - name: Prove wide arithmetic
         if: always()
