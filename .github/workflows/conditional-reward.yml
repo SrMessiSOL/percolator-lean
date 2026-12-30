@@ -39,7 +39,7 @@ jobs:
       - name: Exercise books, settlement and expiry
         if: ${{ !cancelled() }}
         working-directory: research/conditional-reward
-        run: python3 -B -m unittest discover -v
+        run: python3 -B -m unittest -v test_auction test_escrows test_sensitivity test_relative_veto
   bridge:
     needs: check
     runs-on: ubuntu-24.04
@@ -111,5 +111,26 @@ jobs:
         with:
           path: .lake/packages/lean-svm/.lake/build
           key: conditional-reward-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Check DSL modules and wide arithmetic
-        run: lake build --wfail Percolator.Conditional.Funding Percolator.Conditional.Orders Percolator.Conditional.Custody Percolator.Conditional.Book Percolator.Conditional.MathProofs
+      - name: Build pinned compiler and upstream interfaces
+        run: |
+          lake build lean-svm:lean-svm Percolator.RewardModule Percolator.Futarchy.Impl.Resolve Percolator.Governance.Impl.Propose Percolator.Governance.Impl.OpenRealm
+      - name: Save compiler and handler dependencies
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: |
+            .lake/packages/lean-svm/.lake/build
+            .lake/build
+          key: conditional-dsl-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Check DSL modules
+        run: lake build --wfail Percolator.Conditional.Program
+      - name: Compile and certify the conditional entry
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so --certify
+          sha256sum build/conditional.so
+      - name: Prove wide arithmetic
+        if: always()
+        run: lake build --wfail Percolator.Conditional.MathProofs

@@ -77,7 +77,14 @@ private theorem expand (ah al bh bl : Nat) :
   simp only [Nat.add_mul, Nat.mul_add, high, middle, ← Nat.mul_assoc al bh]
   omega
 
-set_option maxRecDepth 12000 in
+private theorem shift_digit (digit : Wide) (a b : Nat) (h : value digit = a + b) :
+    digit.hi.toNat * 2^128 + digit.lo.toNat * 2^64 = a * 2^64 + b * 2^64 := by
+  calc
+    _ = value digit * 2^64 := by
+      simp only [value, Nat.add_mul, Nat.mul_assoc, show (2^64 * 2^64 : Nat) = 2^128 by decide]
+    _ = _ := by rw [h, Nat.add_mul]
+
+-- Recombine one carry at a time, keeping the two powers of the radix opaque.
 private theorem assemble (a b c d : Nat) (bottom left right top : Wide)
     (ha : value bottom = a)
     (hb : value left = b + bottom.hi.toNat)
@@ -85,8 +92,20 @@ private theorem assemble (a b c d : Nat) (bottom left right top : Wide)
     (hd : value top = d + left.hi.toNat + right.hi.toNat) :
     productValue ⟨⟨bottom.lo, right.lo⟩, top⟩ =
       d * 2^128 + c * 2^64 + b * 2^64 + a := by
-  simp only [productValue, value] at ha hb hc hd ⊢
-  omega
+  change value top * 2^128 + (right.lo.toNat * 2^64 + bottom.lo.toNat) = _
+  calc
+    _ = d * 2^128 + left.hi.toNat * 2^128 +
+        (right.hi.toNat * 2^128 + right.lo.toNat * 2^64) + bottom.lo.toNat := by
+      rw [hd, Nat.add_mul, Nat.add_mul]
+      ac_rfl
+    _ = d * 2^128 + c * 2^64 +
+        (left.hi.toNat * 2^128 + left.lo.toNat * 2^64) + bottom.lo.toNat := by
+      rw [shift_digit right _ _ hc]
+      ac_rfl
+    _ = _ := by
+      rw [shift_digit left _ _ hb, ← ha]
+      unfold value
+      ac_rfl
 
 theorem fullProduct_exact (x y : Wide) :
     productValue (fullProduct x y) = value x * value y := by

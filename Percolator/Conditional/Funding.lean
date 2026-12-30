@@ -73,8 +73,7 @@ open Configure Percolator.GovernanceModule Percolator.Incentives in
   specs := [(terms, {writable := true}), (payer, {signer := true, writable := true}),
     (realm, { realmSpec with signer := true }),
     (config, Percolator.Reward.Rec.Reward.account {signer := true}),
-    (inc, {owner := .account distributor, minSize := IncentiveConfig.size,
-      exactSize := some IncentiveConfig.size, tag := some (0, IncentiveConfig.marker)})]
+    (inc, {owner := .account distributor, minSize := IncentiveConfig.size, exactSize := some IncentiveConfig.size, tag := some (0, IncentiveConfig.marker)})]
   errAlias := Err.invalidArgument
   read := do
     check ((← ixLen) == 73) Err.invalidInstructionData

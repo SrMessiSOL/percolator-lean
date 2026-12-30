@@ -16,6 +16,7 @@ set_option maxRecDepth 4096
 namespace Percolator.Conditional
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslGenericEntry LeanSVM.Verify.DslMultiWrite
+open LeanSVM.Verify.DslPubkeyQuery (readKey)
 
 namespace Orders
 
