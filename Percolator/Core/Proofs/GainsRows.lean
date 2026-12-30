@@ -90,12 +90,6 @@ theorem Funds.of_record {c c' : Chain} {k x : Pubkey} {a b : Rec.Market} (before
   subst here before after
   exact ⟨size, stays⟩
 
-/-- Only the pool, the insurance, what is lent and the limit say what a market can pay. -/
-theorem funds_same {a b : Rec.Market} (cash : b.realizedPool = a.realizedPool) (held : b.insurance = a.insurance)
-    (lent : b.insFronted = a.insFronted) (limit : b.maxFrontBps = a.maxFrontBps) : funds b = funds a := by
-  unfold funds
-  rw [cash, held, lent, limit]
-
 theorem Funds.data {c c' : Chain} {pid dex k : Pubkey} (was : MarketOf c pid dex k)
     (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) : Funds c c' k := by
   have view : marketAt c' k = marketAt c k := by
