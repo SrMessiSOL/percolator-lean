@@ -72,7 +72,8 @@ def coreCall : Percolator.Core.Audit.PotPayout.Call .reward where
   unlinked := unlinked_nil
 
 private theorem coreAllowed : coreCall.Allowed := by
-  unfold Percolator.Core.Audit.PotPayout.Call.Allowed Attempt.Distinct IsRecord Percolator.Core.Audit.PotPayout.Countable
+  unfold Percolator.Core.Audit.PotPayout.Call.Allowed Attempt.Distinct IsRecord
+      Percolator.Core.Audit.PotPayout.Countable
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, ?_, ?_⟩
   all_goals

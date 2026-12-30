@@ -229,7 +229,8 @@ theorem resolve_bounded (now : UInt64) : (resolve now).toUpdateN.Bounded := by
 def seen (d : ResolveCall) : Impl.Resolve.Seen :=
   ⟨d.mkt.before.reserved, (byteArrayReadU64 d.mkt.old.data 0 >>> 48).toUInt16, d.mkt.before.totalPosPnl,
     d.mkt.before.realizedPool, d.mkt.before.insurance, d.mkt.before.buffer, d.mkt.before.rewardAccrued,
-    d.mkt.before.windDownSlot, decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero),
+    d.mkt.before.windDownSlot, decide (d.mkt.before.insuranceAuth = Pubkey.zero),
+        decide (d.mkt.before.bufferAuth = Pubkey.zero),
     decide (d.mkt.before.rewardRecipient = Pubkey.zero)⟩
 
 private theorem resolve_reads (d : ResolveCall) (v : Impl.Resolve.Seen)
@@ -237,7 +238,8 @@ private theorem resolve_reads (d : ResolveCall) (v : Impl.Resolve.Seen)
   simp only [resolve] at read
   reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
     Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
-    Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued, Rec.Market.q.windDownSlot,
+    Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
+        Rec.Market.q.windDownSlot,
     Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
     DslPubkeyQuery.keyIsZero, word] at read
   obtain ⟨_, _, _, value⟩ := read.2.2.2
@@ -272,7 +274,8 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
   have reads : (∃ v, (resolve d.c.slot).read.eval d.inputs = .ok v ∧ v =
         ⟨d.mkt.before.reserved, (byteArrayReadU64 d.mkt.old.data 0 >>> 48).toUInt16, d.mkt.before.totalPosPnl,
           d.mkt.before.realizedPool, d.mkt.before.insurance, d.mkt.before.buffer, d.mkt.before.rewardAccrued,
-          d.mkt.before.windDownSlot, decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero),
+          d.mkt.before.windDownSlot, decide (d.mkt.before.insuranceAuth = Pubkey.zero),
+              decide (d.mkt.before.bufferAuth = Pubkey.zero),
           decide (d.mkt.before.rewardRecipient = Pubkey.zero)⟩) ↔
       UInt64.ofNat d.ix.size = 1 ∧ d.mkt.before.status = STATUS_WINDDOWN ∧
       (d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.rawBasisLong = 0 ∧
@@ -282,7 +285,8 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
       simp only [resolve] at read
       reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
         Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
-        Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued, Rec.Market.q.windDownSlot,
+        Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
+            Rec.Market.q.windDownSlot,
         Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
     DslPubkeyQuery.keyIsZero, word] at read
       obtain ⟨len, status, ⟨⟨⟨⟨a, b⟩, c⟩, e⟩, f⟩, -⟩ := read
@@ -291,7 +295,8 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
       simp only [resolve]
       reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
         Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
-        Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued, Rec.Market.q.windDownSlot,
+        Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
+            Rec.Market.q.windDownSlot,
         Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
         DslPubkeyQuery.keyIsZero, word]
       exact ⟨_, ⟨len, status, ⟨⟨⟨⟨a, b⟩, c⟩, e⟩, f⟩, default, default, default, rfl⟩, rfl⟩

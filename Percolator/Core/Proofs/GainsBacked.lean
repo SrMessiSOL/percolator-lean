@@ -155,8 +155,8 @@ theorem poolFunds_is {t : Terms} {p : Pool} {funds : UInt64} (h : (poolFunds t p
   rw [e2]
   rfl
 
-/-- **Op 9.** After a withdrawal that `PotPayout.left` allows for insurance, the market can pay toward what it owes no less than
-before. So `insurance_changed` applies. -/
+/-- **Op 9.** After a withdrawal that `PotPayout.left` allows for insurance, the market can pay toward what it owes
+no less than before. So `insurance_changed` applies. -/
 theorem withdrawn {v : Percolator.Core.Impl.PotPayout.Seen} {rest : UInt64}
     (h : (Percolator.Core.Impl.PotPayout.left Percolator.Core.Impl.PotPayout.insuranceStays v).eval = .ok rest) :
     let t : Terms := ⟨0, 0, 0, 0, v.lendBps, false⟩

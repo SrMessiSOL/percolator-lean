@@ -216,7 +216,8 @@ private theorem funds_ok (v : Seen) (ins f : UInt64) : (Impl.PotPayout.funds v i
     have b := ins.toNat_lt
     have m := Percolator.Core.Proofs.Settle.sub_toNat (a := Impl.Settle.most) (b := ins) (by omega)
     have l := Percolator.Core.Proofs.Settle.least_toNat v.lent (Impl.Settle.most - ins)
-    have a := Percolator.Core.Proofs.Settle.add_toNat (a := ins) (b := Impl.Settle.least v.lent (Impl.Settle.most - ins)) (by omega)
+    have a := Percolator.Core.Proofs.Settle.add_toNat (a := ins) (b := Impl.Settle.least v.lent (Impl.Settle.most -
+        ins)) (by omega)
     omega
   simp only [Impl.PotPayout.funds, Impl.Settle.poolFunds, Scalar.eval_ok_bind]
   constructor
