@@ -69,10 +69,9 @@ theorem shortfallRefinement : ShortfallRefinement := by
   intro sig slot a released burned
   rw [shortfallCompute sig slot a released]
   unfold abandon
-  dsimp only [beforeRetirement]
-  by_cases h : a.terminal = true ∧ true = true ∧ a.matched.toNat < a.goal.toNat ∧
-      (a.carry.toNat + a.finalFees.toNat) / 2 < a.goal.toNat - a.matched.toNat
-  · rw [ite_eq_left h]
+  split
+  · rename_i h
+    dsimp only [beforeRetirement] at h ⊢
     obtain ⟨done, _, lt, gap⟩ := h
     constructor
     · rintro ⟨_, fits, _, eq, rest⟩
@@ -80,7 +79,8 @@ theorem shortfallRefinement : ShortfallRefinement := by
     · rintro ⟨fits, rest, model⟩
       have eq := congrArg (fun y : Nat × Book => y.2.rollover) (Option.some.inj model)
       exact ⟨done, fits, by omega, eq.symm, rest⟩
-  · rw [ite_eq_right h]
+  · rename_i h
+    dsimp only [beforeRetirement] at h
     constructor
     · rintro ⟨done, _, short, _, _⟩
       exact (h ⟨done, rfl, by omega, by omega⟩).elim
@@ -126,14 +126,17 @@ theorem shortfallOpening : ShortfallOpening := by
   refine ⟨?_, ?_, ?_⟩
   · exact (Nat.add_comm opened.pot.toNat rest.toNat).trans (diff.trans sum)
   · rintro rfl rfl
-    by_contra insufficient
+    apply Nat.le_of_not_lt
+    intro insufficient
     have impossible := (ceiling true goal matched available).mpr ⟨rfl, by omega⟩
     simp [effectiveGoal, impossible] at allowed
   · intro retired
     have ok : a.rollover.toNat + a.claim.toNat < 2^64 := sum ▸ available.toNat_lt
     have eq := UInt64.toNat_inj.mp (sum.trans (toNat_add_eq ok).symm)
     have off : effectiveGoal goal mode = 0 := by simp [effectiveGoal, retired]
-    have enough : ¬ matched < 0 := by omega
+    have enough : ¬ matched < 0 := by
+      rw [UInt64.lt_iff_toNat_lt, show (0 : UInt64).toNat = 0 from rfl]
+      exact Nat.not_lt_zero _
     simp only [off, phaseAmount, enough, ↓reduceIte, eq] at used
     exact ⟨opened, used, rfl⟩
 

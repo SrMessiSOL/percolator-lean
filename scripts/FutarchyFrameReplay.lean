@@ -101,6 +101,10 @@ def run (path : System.FilePath) : IO UInt32 := do
     if count == 0 then
       IO.eprintln "Empty CPI replay"
       return 1
+    let missing := pendingRows.filter (fun op => !ops.contains op)
+    unless missing.isEmpty do
+      IO.eprintln s!"No committed frames for opcodes {repr missing}"
+      return 1
     IO.println s!"PASS {count} CPI frames, {pairs} writable pairs, {ops.length} unique opcodes {repr ops.reverse}"
     return 0
 

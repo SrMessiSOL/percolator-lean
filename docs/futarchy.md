@@ -208,7 +208,7 @@ in natural numbers. [Shortfall](../Percolator/Futarchy/Proofs/Shortfall.lean)
 relates the checked 64-bit calculation for op 29 to that model, including
 overflow, the strict funding inequality and coverage of pending receipts.
 It also checks the requested writes and burn call, the activation balances
-and the return to Reward settlement. These are handler-level properties.
+and the return to Reward auction opening and settlement. These are handler-level properties.
 Input acquisition, an external program executing a burn, and final
 transaction commitment require separate evidence.
 
@@ -233,7 +233,9 @@ ledger across the entire CPI instruction, including nested invocations.
   from signed LiteSVM tests. The exporter uses compiled transaction
   permissions and accepts one observed instruction per transaction, plus
   compute budget instructions. It records only successful calls. The Lean
-  reader also checks that removing a realm or introducing a proposal fails.
+  reader requires at least one committed frame for each of the sixteen
+  CPI opcodes. It also checks that removing a realm or introducing a
+  proposal fails.
   A replay checks the captured pairs. It cannot establish the completeness
   of an arbitrary exported history or discharge `CpiFrames` universally.
 
