@@ -118,15 +118,16 @@ theorem bound_to_pending (ok : deliver ⟨free, .pending k deadline cap⟩ ref s
     slot < deadline ∧ spent d ≤ cap ∧ total t + spent d = free + cap ∧
     t.stage = .decided k deadline (cap - spent d) (effect d) ∧
     (effect d = .cancelled ↔ ∃ n, d = .pass n) := by
+  dsimp only [deliver] at ok
   by_cases h : ref = k ∧ slot < deadline ∧ spent d ≤ cap
-  · rw [deliver, ite_eq_left h] at ok
+  · rw [ite_eq_left h] at ok
     cases ok
     obtain ⟨rfl, timely, enough⟩ := h
     refine ⟨rfl, rfl, rfl, timely, enough, ?_, rfl, ?_⟩
     · dsimp only [total, locked]
       omega
     · cases d <;> simp [effect]
-  · rw [deliver, ite_eq_right h] at ok
+  · rw [ite_eq_right h] at ok
     cases ok
 
 /-- A void proposal refunds both budgets. A void veto keeps the approval

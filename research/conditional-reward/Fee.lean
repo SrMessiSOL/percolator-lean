@@ -56,6 +56,33 @@ theorem positive_charge {fee den rate price lots : Nat}
     omega
   · omega
 
+def up (n d : Nat) := (n + d - 1) / d
+
+theorem up_covers {d : Nat} (n : Nat) (hd : 0 < d) : n ≤ up n d * d := by
+  unfold up
+  rw [Nat.mul_comm]
+  have exactSum := Nat.mod_add_div (n + d - 1) d
+  have remLt := Nat.mod_lt (n + d - 1) hd
+  omega
+
+/-- A price-changing coalition has positive eligible notional at the
+    observed price. No assumptions about who owns each address. -/
+theorem eligible_loss (after : Unique grid b p) (before : Unique grid c q)
+    (changed : p ≠ q) (del : Deleted b c) :
+    0 < (b.bids p - c.bids p) + (b.asks p - c.asks p) := by
+  have decreased := pivotal after before changed del
+  unfold volume at decreased
+  omega
+
+/-- Conditional on a positive rate, a positive tick and an eligible fee
+    on all removed lots in a valid decision, zero payment is impossible. -/
+theorem coalition_pays (after : Unique grid b p) (before : Unique grid c q)
+    (changed : p ≠ q) (del : Deleted b c)
+    {rate den fee : Nat} (r : 0 < rate) (tick : 0 < p)
+    (cover : rate * p * ((b.bids p - c.bids p) + (b.asks p - c.asks p)) ≤ fee * den) :
+    0 < fee :=
+  positive_charge r tick (eligible_loss after before changed del) cover
+
 /-- The same bound survives splitting if each child meets it. -/
 theorem split_bound (parts : List (Nat × Nat)) (rate price den : Nat)
     (cover : ∀ x ∈ parts, rate * price * x.1 ≤ x.2 * den) :
@@ -77,6 +104,8 @@ theorem fee_escrow {cash maxTrade yesFee noFee actual : Nat}
 #print axioms pivotal
 #print axioms matched
 #print axioms positive_charge
+#print axioms up_covers
+#print axioms coalition_pays
 #print axioms split_bound
 #print axioms fee_escrow
 end ConditionalReward.Fee
