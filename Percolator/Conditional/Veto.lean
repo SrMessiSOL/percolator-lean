@@ -137,11 +137,18 @@ open Finish in
     check (← same (Session.q.original decision) (.account original)) bad
     check ((← Session.q.used original) == 1) bad
     check (← same (Terms.q.incProgram terms) (.account distributor)) bad
-    let clock ← VetoClock.timing terms original target inc watch mark
+    -- Read the fixed layouts together before branching on the presence
+    -- of the optional application mark and target.
     let v ← Close.readMarket decision terms config proposal escrow mint token
-    return ⟨v, ← Close.pair original, clock, ← GovProposal.q.actionKind target,
-      ← GovProposal.q.targetKind target, ← Terms.q.low terms, ← Terms.q.step terms,
-      ← Terms.q.period terms, ← Terms.q.exception terms⟩
+    let approval ← Close.pair original
+    let kind ← GovProposal.q.actionKind target
+    let recipient ← GovProposal.q.targetKind target
+    let low ← Terms.q.low terms
+    let step ← Terms.q.step terms
+    let period ← Terms.q.period terms
+    let mode ← Terms.q.exception terms
+    let clock ← VetoClock.timing terms original target inc watch mark
+    return ⟨v, approval, clock, kind, recipient, low, step, period, mode⟩
   compute := fun v slot => Close.settle v.market slot v.clock.slotLimit (wins v) true
   fields := fun i v _ r => vec4
     (Session.set [.outcome r.outcome, .vetoHeld r.held, .deadline v.clock.slotLimit])

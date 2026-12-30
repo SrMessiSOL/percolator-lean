@@ -19,8 +19,14 @@ theorem scheduledLimit (id epoch applied active deadline : UInt64) (scheduled : 
     let c := code id id epoch applied
     c > 1 ∧ activation c = epoch ∧ limitFor c active deadline = active := by
   have above := UInt64.lt_iff_toNat_lt.mp scheduled
-  have nz : epoch ≠ 0 := by rw [← UInt64.toNat_inj]; omega
-  have ne : epoch ≠ 1 := by rw [← UInt64.toNat_inj]; omega
+  have nz : epoch ≠ 0 := by
+    intro eq
+    have h := congrArg UInt64.toNat eq
+    omega
+  have ne : epoch ≠ 1 := by
+    intro eq
+    have h := congrArg UInt64.toNat eq
+    omega
   simp [code, activation, limitFor, nz, ne, scheduled]
 
 theorem replacementVoid (id pending epoch applied active deadline : UInt64)
@@ -28,7 +34,10 @@ theorem replacementVoid (id pending epoch applied active deadline : UInt64)
     let c := code id pending epoch applied
     c = 0 ∧ activation c = 0 ∧ limitFor c active deadline = 0 := by
   have above := UInt64.lt_iff_toNat_lt.mp newer
-  have ne : pending ≠ id := by rw [← UInt64.toNat_inj]; omega
+  have ne : pending ≠ id := by
+    intro eq
+    have h := congrArg UInt64.toNat eq
+    omega
   simp [code, activation, limitFor, ne, newer]
 
 theorem consumedVoid (id active deadline : UInt64) :
