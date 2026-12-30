@@ -678,4 +678,29 @@ theorem afterCpi {p : Program} {l : DataLenLayout} {f : Func} {b : Block}
   · cases dst <;> exact lo
   · cases dst <;> exact hi
 
+/-- Link the executable site check to both the actual IR step and the
+    safety of every reachable statement in the resumed continuation. -/
+theorem siteSound {p : Program} {l : DataLenLayout} {f : Func} {b : Block} {i : Nat}
+    {st : IRState} {host nextHost : SvmMeta} {c : IRCursor}
+    {dst : Option VReg} {args : Array VReg} {rv : UInt64} {mem : UInt64 → UInt8}
+    (ok : checkSite p f b i dst args = true)
+    (live : l.LiveBoundsIntact st.mem) (ro : st.rodataBase = l.rodataBase)
+    (lo : 65536 ≤ st.stackPtr.toNat) (hi : st.stackPtr.toNat + 66560 ≤ ACC_MEM_LO.toNat)
+    (bounded : CpiHostBounded l host)
+    (call : solanaSyscallSem.call "sol_invoke_signed_c" (evalCallArgs st args)
+      st.mem host = some (rv, mem, nextHost))
+    (path : IRReachWithCalls p ⟨f, b.id, [], hostResult st dst rv mem, nextHost⟩ c) :
+    IRStep p ⟨f, b.id, b.stmts.toList.drop i, st, host⟩
+      ⟨f, b.id, [], hostResult st dst rv mem, nextHost⟩ ∧
+    ∀ s rest, c.stmts = s :: rest → StmtAccessInBounds (l.liveRegions c.st.mem) c.st s := by
+  simp only [checkSite, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨⟨block, suffix⟩, checked⟩ := ok
+  refine ⟨.syscall (dst? := dst) (args := args) (sym := "sol_invoke_signed_c")
+    (rest := []) (rv := rv) (mem' := mem) (env' := nextHost) suffix call, ?_⟩
+  cases found : inferTail p f b with
+  | none => rw [found] at checked; cases checked
+  | some fc =>
+    rw [found] at checked
+    exact afterCpi (fc := fc) checked block live ro lo hi bounded call path
+
 end Percolator.Verify.CpiBounds

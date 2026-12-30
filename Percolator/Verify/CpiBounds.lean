@@ -236,4 +236,15 @@ def inferTail (p : Program) (f : Func) (b : Block) : Option FuncDataLenCert := d
   guard (checkTail p f b fc)
   return fc
 
+/-- Replay exactly the terminal syscall at index i in the selected block.
+    The suffix must be a singleton, so there is no unchecked statement
+    between the syscall and the certified terminator. -/
+def checkSite (p : Program) (f : Func) (b : Block) (i : Nat)
+    (dst : Option VReg) (args : Array VReg) : Bool :=
+  decide (findBlockById? f.blocks.toList b.id = some b) &&
+  decide (b.stmts.toList.drop i = [.syscall dst "sol_invoke_signed_c" args]) &&
+  match inferTail p f b with
+  | some fc => checkTail p f b fc
+  | none => false
+
 end Percolator.Verify.CpiBounds

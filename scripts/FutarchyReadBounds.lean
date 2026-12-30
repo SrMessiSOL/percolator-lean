@@ -193,11 +193,7 @@ def alteredAfterBurn (p : Program) : Program :=
             else b }
       else f }
 
-open Percolator.Verify.CpiBounds in
-def checkedTail (p : Program) (f : Func) (b : Block) : Bool :=
-  match inferTail p f b with
-  | none => false
-  | some fc => checkTail p f b fc
+open Percolator.Verify.CpiBounds
 
 def burnTail (p : Program) : Bool :=
   match ProgramRefinement.findHelper? p.helpers.toList "fn_2_" with
@@ -205,7 +201,10 @@ def burnTail (p : Program) : Bool :=
   | some f =>
     match findBlockById? f.blocks.toList 190 with
     | none => false
-    | some b => checkedTail p f b
+    | some b =>
+      match b.stmts.toList.reverse with
+      | .syscall dst _ args :: _ => checkSite p f b (b.stmts.size - 1) dst args
+      | _ => false
 
 /-- Count sites, not dynamic invocations. A syscall with more statements
     in the same block cannot use the block-end continuation proof. -/
@@ -215,11 +214,10 @@ def reportTails (p : Program) : IO Unit := do
   for f in p.helpers.push p.entry do
     for b in f.blocks do
       for i in [:b.stmts.size] do
-        if let some (.syscall _ sym _) := b.stmts[i]? then
+        if let some (.syscall dst sym args) := b.stmts[i]? then
           if isCpiSyscall sym then
             total := total + 1
-            if i + 1 == b.stmts.size && decide (findBlockById? f.blocks.toList b.id = some b) &&
-                checkedTail p f b then
+            if checkSite p f b i dst args then
               passed := passed + 1
             else
               IO.println s!"OPEN post-CPI {f.name} bb{b.id} statement {i}"

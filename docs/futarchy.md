@@ -189,7 +189,8 @@ Insurance and Incentives builds in `build/` (see
 lake build --wfail Percolator.FutarchyModule Percolator.Verify.ImplCheck.Futarchy \
   Percolator.Futarchy.Proofs.FeeAuction Percolator.Futarchy.Proofs.DispatchArity \
   Percolator.Futarchy.Proofs.DispatchBounds Percolator.Futarchy.Proofs.Shortfall \
-  Percolator.Verify.FutarchyProjection Percolator.Verify.FutarchyFrontBridge
+  Percolator.Verify.FutarchyProjection Percolator.Verify.FutarchyFrontBridge \
+  Percolator.Verify.FutarchyReturnIR Percolator.Verify.CpiBoundsResize
 lake build lean-svm:lean-svm
 compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
 lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch \
@@ -216,9 +217,14 @@ transaction commitment require separate evidence.
 
 The proof reads actual writes for realm creation (20), proposal creation
 (21), resolution (0) and veto (1). The [projection](../Percolator/Verify/FutarchyProjection.lean)
-exhausts the 30 production rows. Fourteen are proved directly. For the
-remaining sixteen, the proof needs preservation of the realm and proposal
-ledger across the entire CPI instruction, including nested invocations.
+exhausts the 30 production rows. Eighteen are proved directly, including
+[fee sweeps](../Percolator/Verify/FutarchySweeps.lean) (9, 10),
+[auction bids](../Percolator/Verify/FutarchyBidFrames.lean) (25) and
+[receipt payouts](../Percolator/Verify/FutarchyRewardFrames.lean) (27).
+For these four, the argument covers the token transfer and local writes.
+Ops 3, 4, 5, 7, 8, 13, 14, 15, 24, 26, 28 and 29 still require preservation
+of the realm and proposal ledger across the entire CPI instruction,
+including nested invocations.
 
 * `proposalUsedOnce` rules out using a proposal number twice under the
   same Incentives configuration, even across different supported actions,
@@ -233,9 +239,9 @@ ledger across the entire CPI instruction, including nested invocations.
   from signed LiteSVM tests. The exporter uses compiled transaction
   permissions and accepts one observed instruction per transaction, plus
   compute budget instructions. It records only successful calls. The Lean
-  reader requires at least one committed frame for each of the sixteen
-  CPI opcodes. It also checks that removing a realm or introducing a
-  proposal fails.
+  reader requires at least one committed frame for each of the twelve
+  remaining opcodes and retains 9, 10, 25 and 27 as regression controls.
+  It also checks that removing a realm or introducing a proposal fails.
   A replay checks the captured pairs. It cannot establish the completeness
   of an arbitrary exported history or discharge `CpiFrames` universally.
 
@@ -259,8 +265,10 @@ every ELF byte. It checks the optimized program produced by that same invocation
    call selected and both count checks for each helper. The
    [bridge](../Percolator/Verify/FutarchyFrontBridge.lean) compares all
    constants with the declared source counts. A successful count check
-   stops at the first body block. Mutations of the length offset, branch
-   and retirement count must each be rejected.
+   stops at the first body block. [The return proof](../Percolator/Verify/FutarchyReturnIR.lean)
+   checks the dispatcher's continuation for each tagged result and follows
+   both account-count errors through return. Offset, branch, count and
+   return-code mutations must each be rejected.
 3. The release check still searches up to 32 slots and requires the original
    `checkDataLenBounds` to accept the certificate. `timedMinimumSlots`
    establishes a two-slot minimum for successful source instructions with
@@ -274,9 +282,39 @@ The checker requires a contract there and forbids such a contract for
 that helper. The replay tests opcode 3 as a witness to the dispatcher
 shape. The argument applies at any search depth for certificates covering
 such an input. This explains a limitation of the checker without implying
-that any of these reads is invalid. Whole-program certification still needs
-sound handling of CPI helpers, allocation and PDA syscalls, as well as
-the remainder of the handler bodies.
+that any of these reads is invalid.
+
+### Nested calls and live account lengths
+
+The fork's [additional checker](../Percolator/Verify/CpiBounds.lean) accepts
+ranked contracts for ordinary and tagged helpers that can issue CPI. It
+checks the bodies, drops old length facts and their aliases on return,
+and treats the returned registers as unknown. The compiler pin is unchanged.
+The [soundness proof](../Percolator/Verify/CpiBoundsSound.lean) uses the
+pinned IR semantics. For an accepted certificate, a valid entry state and
+a host respecting reserved account capacities, `sound` gives
+`StmtAccessInBounds` at every reachable cursor, including those in callees.
+This predicate covers the accesses modelled by lean-svm. It does not
+establish bounds for arbitrary host reads of PDA seeds or other buffers.
+
+[Checker tests](../Percolator/Verify/CpiBoundsExamples.lean) reject stale
+lengths, a one-byte overrun, missing contracts and invalid ranks.
+[A nested execution](../Percolator/Verify/CpiBoundsResize.lean) uses a
+resizing host in Lean. The account shrinks from 165 to 100 bytes. The caller
+reloads its size and checks the new bound before the next data load.
+
+For each direct CPI that ends a block, the command separately tries to
+check its continuation from the terminator, with no inherited register
+or length facts. `siteSound` checks the exact block and terminal syscall, then
+uses `afterCpi` to prove the bound after the host returns, given live bounds,
+stack and rodata conditions and a bounded host. Both outgoing edges must be checked. The count is by
+static call site and excludes the call itself and its caller's return path.
+The control adds an unbounded load after the burn in op 29 and must fail.
+
+The whole-entry search still loses pointer information between
+`skipAccounts` and `nextCursor`. It also needs allocation tracking,
+PDA buffer bounds and coverage of the remaining handler paths.
+The separate checks above cannot clear the pinned release check.
 
 | Exit | Meaning |
 | --- | --- |

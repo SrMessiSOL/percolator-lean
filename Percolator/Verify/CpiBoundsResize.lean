@@ -81,7 +81,9 @@ theorem nestedResize :
     refine .syscall rfl ?_
     have argValues : evalCallArgs before.st arguments =
         (0x200001000 - 128, 0x200001000 - 256, 1, 0, 0) := by decide
-    rw [argValues]
+    have sameMem : before.st.mem = cpiInitMem := rfl
+    have sameHost : before.env = cpiResizeMeta := rfl
+    rw [argValues, sameMem, sameHost]
     exact called
   have runLeaf : IRSegs p leaf after := .step (.plain rfl rfl rfl) (.single syscall)
   have doneLeaf : after.RetTagWord 0 0 mem host :=
