@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.ExactSteps
 import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.ResolveStep
 import Percolator.Core.Proofs.ClearPositionPromises
+import Percolator.Core.Proofs.History
 
 /-! # Nobody's money gets stuck: winding down, resolving and claiming -/
 set_option autoImplicit false
@@ -111,6 +112,12 @@ theorem room {m : Rec.Market}
   unfold most at money
   unfold Room Fits
   split <;> omega
+
+/-- What the way out needs of a chain, it has in every later slot too. -/
+theorem Ready.later {c : Chain} {pid dex vault : Pubkey} (r : Ready c pid dex vault) {slot : UInt64}
+    (le : c.slot ≤ slot) : Ready { c with slot := slot } pid dex vault :=
+  ⟨Proofs.Never.sane_quiet (Proofs.Never.quiet_time (c := c) (c' := { c with slot := slot }) rfl) r.sane
+    (UInt64.le_iff_toNat_le.mp le), r.exact, r.backed, r.token, r.few, r.sizes⟩
 
 /-! ### What the calls leave -/
 
@@ -270,7 +277,7 @@ theorem windDown {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex v
     (stale : (marketAt c mkt).lastOracleSlot.toNat + (marketAt c mkt).maxStaleness.toNat < c.slot.toNat) :
     ∃ d : WindDown, d.c = c ∧ d.pid = pid ∧ d.sg = [] ∧ d.ok ∧ Ready d.after pid dex vault ∧
       d.after.slot = c.slot ∧ MarketOf d.after pid dex mkt ∧
-      marketAt d.after mkt = { marketAt c mkt with status := STATUS_WINDDOWN } ∧
+      marketAt d.after mkt = { marketAt c mkt with status := STATUS_WINDDOWN, windDownSlot := c.slot } ∧
       ∀ k, k ≠ mkt → d.after.acctOrEmpty k = c.acctOrEmpty k := by
   have fits : AgaveTxBounds c [writable mkt] [] (ByteArray.mk #[IxOp.startWindDown]) :=
     setup (pid := pid) r.sizes (by simp) (by decide) (by simp)
@@ -287,7 +294,7 @@ theorem windDown {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex v
   obtain ⟨now, data, after, only⟩ := Cranks.windDown_effect d ok
   have out : ∀ k, k ≠ mkt → d.after.acctOrEmpty k = c.acctOrEmpty k := fun k ne =>
     d.after_of_onlyChanges ok only fun h => ne (List.mem_singleton.mp h)
-  have moved : marketAt d.after mkt = { marketAt c mkt with status := STATUS_WINDDOWN } := now
+  have moved : marketAt d.after mkt = { marketAt c mkt with status := STATUS_WINDDOWN, windDownSlot := c.slot } := now
   have size : (d.after.acctOrEmpty mkt).data.size = (c.acctOrEmpty mkt).data.size := data.2.2
   have ready : Ready d.after pid dex vault := by
     refine r.step (mine := [mkt]) (by simp) (fun k m => .inl (List.mem_singleton.mp m ▸ is))
@@ -320,7 +327,7 @@ private theorem sum_zero {c : Chain} {ps : List Pubkey} {k : Pubkey} {f : Rec.Le
 /-! ### Op 16: resolve -/
 
 theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex vault) (is : MarketOf c pid dex mkt)
-    (winding : (marketAt c mkt).status = STATUS_WINDDOWN)
+    (winding : (marketAt c mkt).status = STATUS_WINDDOWN) (later : (marketAt c mkt).windDownSlot < c.slot)
     (holders : List Pubkey) (_covered : ∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt) →
       p ∈ holders)
     (flat : ∀ p, PortfolioOf c pid dex p → ∀ l ∈ positions c p, l.market = mkt → l.side = SIDE_FLAT) :
@@ -375,7 +382,7 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
     simp [metaIsWritable, writable]
   have money := market_money r is
   have ok : d.ok := Audit.Resolve.resolve_works d
-    ⟨rfl, rfl, up, record, winding, oiL, oiS, longZ, shortZ, countZ, fun _ => room money⟩
+    ⟨rfl, rfl, up, record, winding, oiL, oiS, longZ, shortZ, countZ, later, fun _ => room money⟩
   obtain ⟨now, data, after, only⟩ := Audit.Resolve.resolve_effect d ok
   have out : ∀ k, k ≠ mkt → d.after.acctOrEmpty k = c.acctOrEmpty k := fun k ne =>
     d.after_of_onlyChanges ok only fun h => ne (List.mem_singleton.mp h)

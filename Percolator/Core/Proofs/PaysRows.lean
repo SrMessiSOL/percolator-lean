@@ -144,7 +144,7 @@ theorem resolve_pays : PaysOpStep IxOp.resolveMarket :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
-    have room := (resolve_onlyIf call done).2.2.2.2.2.2.2.2.2.2
+    have room := (resolve_onlyIf call done).2.2.2.2.2.2.2.2.2.2.2
     obtain ⟨now, -, after, only⟩ := resolve_effect call done
     refine of_keys (d := d) [call.mkt.key] only falls fun m => .inl ?_
     obtain rfl := List.mem_singleton.mp m
