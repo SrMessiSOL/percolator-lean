@@ -97,4 +97,54 @@ theorem entryHolds {f : Func} {b : Block} {l : DataLenLayout} {st : IRState}
     (orig : ∀ r, (source f b r).denotes l (st.vregs r)) :
     Holds l (entry f b) st := fun r => fromSource (orig r)
 
+open LeanSVM.Compiler.ProgramRefinement LeanSVM.Compiler.ProgramMachine
+open LeanSVM.Compiler.ProgramBlockRefinement LeanSVM.Compiler.ProgramCallRefinement
+open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Compiler.RuntimeFrameSafety
+open LeanSVM.Compiler.CompileProofs LeanSVM.Compiler.DataLenBounds LeanSVM.Compiler.AllocBound
+/-- Instantiates the continuation hypotheses from the pinned reachability
+    relation for allocation and concrete serialized slot bases in the
+    transfer vector. Only these four table entries need pointer metadata. -/
+theorem originsOfLayout {p : Program} {ec : FuncCert} {hs : List FuncCert} {x : Input}
+    {l : DataLenLayout} {a : IRCursor}
+    (checked : checkArena p = true) (init : loadBytes x.initMem stackCell .b8 = 0)
+    (valid : validateProgramRefinement p ec hs = true) (kept : CellKept p ec hs x)
+    (linked : ∀ c, IRReachWithCalls p a c → ∀ r size rest, c.stmts = .alloc r size :: rest →
+      ∃ fc d saved, Reach p ec hs x c.func fc d saved (.stmts c.stmts) c.st c.env)
+    (headers : ∀ c, IRReachWithCalls p a c → ∀ sz dst r off rest,
+      c.stmts = .load sz dst r off :: rest → vector c.func sz r off = true →
+      ∃ i s, l.slots[i]? = some s ∧
+        loadBytes c.st.mem (c.st.vregs r + signExt16 off) sz = s.basePtr) :
+    Origins p l a := by
+  constructor
+  · intro c path r sz rest eq
+    obtain ⟨_, _, _, reached⟩ := linked c path r sz rest eq
+    simp only [checkArena, Bool.and_eq_true] at checked
+    have limit := (alloc_stays_above_frames_of_validated
+      checked.1 checked.2 init valid kept reached).2
+    have cell : stackCell.toNat = 8590196728 := by decide
+    unfold frameTop taken at limit
+    unfold Counter
+    omega
+  · intro c path sz dst r off rest eq isPtr
+    obtain ⟨_, _, slot, addr⟩ := headers c path sz dst r off rest eq isPtr
+    rw [addr]
+    exact header slot
+
+/-- The check run by the replay driver is for a specific instruction
+    suffix. Neither its input register addresses nor its table entries
+    are supplied as data to the Boolean check. -/
+theorem checkedContinuation {p : Program} {l : DataLenLayout} {f : Func} {b : Block} {i : Nat}
+    {st : IRState} {host nextHost : SvmMeta} {c : IRCursor}
+    {dst : Option VReg} {args : Array VReg} {rv : UInt64} {mem : UInt64 → UInt8}
+    (ok : check p f b i dst args (entry f b) = true)
+    (addresses : ∀ r, (source f b r).denotes l ((hostResult st dst rv mem).vregs r))
+    (origins : Origins p l ⟨f, b.id, [], hostResult st dst rv mem, nextHost⟩)
+    (call : solanaSyscallSem.call "sol_invoke_signed_c" (evalCallArgs st args)
+      st.mem host = some (rv, mem, nextHost))
+    (path : IRReachWithCalls p ⟨f, b.id, [], hostResult st dst rv mem, nextHost⟩ c) :
+    IRStep p ⟨f, b.id, b.stmts.toList.drop i, st, host⟩
+      ⟨f, b.id, [], hostResult st dst rv mem, nextHost⟩ ∧
+    ∀ s rest, c.stmts = s :: rest → StmtAccessInBounds (l.liveRegions c.st.mem) c.st s :=
+  siteSound ok (entryHolds addresses) origins call path
+
 end Percolator.Verify.CpiBounds.Spans

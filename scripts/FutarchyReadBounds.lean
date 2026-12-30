@@ -214,6 +214,7 @@ def reportTails (p : Program) : IO Unit := do
   let mut total := 0
   let mut passed := 0
   let mut conditional := 0
+  let mut testedBoundary := false
   for f in p.helpers.push p.entry do
     for b in f.blocks do
       for i in [:b.stmts.size] do
@@ -223,10 +224,21 @@ def reportTails (p : Program) : IO Unit := do
             if checkSite p f b i dst args then
               passed := passed + 1
             else if Spans.check p f b i dst args (Spans.entry f b) then
+              if Spans.check p f b i dst args Spans.zero then
+                throw (IO.userError "Lost the distinction between empty and required pointer facts")
+              if f.name == "Percolator.Futarchy.Claims.split" && b.id == 198 then
+                let bad := { f with blocks := f.blocks.map fun k =>
+                  if k.id == 200 then { k with stmts := #[.load .b8 459 60 81] ++ k.stmts }
+                  else k }
+                if Spans.check p bad b i dst args (Spans.entry f b) then
+                  throw (IO.userError "Accepted an eight-byte read at header offset 81")
+                testedBoundary := true
               conditional := conditional + 1
               IO.println s!"CONDITIONAL {f.name} bb{b.id} requires pointer origins"
             else
               IO.println s!"OPEN post-CPI {f.name} bb{b.id} statement {i}"
+  if testedBoundary then
+    IO.println "REJECTED post-split header overrun by one byte"
   IO.println s!"CHECKED post-CPI continuations {passed}/{total} with no inherited register or length facts"
   IO.println s!"CONDITIONAL post-CPI continuations {conditional}/{total} with entry origins, allocation room and transfer-vector obligations"
 

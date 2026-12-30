@@ -130,166 +130,11 @@ private theorem payFrame (b : TxSlotBundle c ms sg ix pid ms.length)
   exact previous k
 
 
-/-- Raw-call obligations for an actual three-call handler. The split's
-    first transfer and the withdrawals after both burns are interpreted
-    from the run by `payFrame`. Only the two raw instructions still need
-    `AfterCall` witnesses and the intermediate state for the withdrawal. -/
-def ClaimLinks (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
-    (pid : Pubkey) : Prop :=
-  ∀ (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length),
-    (∀ i, b.nonDup (idx i) = true) → (∀ i j, idx i = idx j → i = j) →
-    ∀ (s : SvmState) (v : Balances) (new : Plan),
-    MemStackOr b.sPre s (dirtyData b (slotsListN 1 fun _ => idx Move.record)) →
-    s.stackSp = STACK_MEM_HI - 184 → CpiPolicyNested pid s.cpiHandler →
-    PinnedUnlinked s.linkedCalleeProgs → s.callerProgramId = pubkeyToBytes pid →
-    s.callerSlotPrivileges = b.sPre.callerSlotPrivileges → s.callerSlots = b.sPre.callerSlots →
-    s.sysvars = c.sysvars →
-    let p := Query.trailingCursor b idx Move.count
-    let key := fun i => b.key (idx i)
-    let atState := fun u => commitIx c ms sg u
-    (∀ (sig : PdaSigner (Fin Move.count)) (u w t : SvmState),
-        Move.deposit.run v new p s = .ok () u →
-        (Move.claimCall true Move.passMint Move.passTokens Plan.pass).toAfterSigned sig v c.slot new p u = .ok () w →
-        (Move.claimCall true Move.failMint Move.failTokens Plan.fail).toAfterSigned sig v c.slot new p w = .ok () t →
-        AfterCall s.cpiHandler splTokenProgId (SplMintTo.data new.pass)
-          (SplMintTo.accounts (key Move.passMint) (key Move.passTokens) (key Move.authority))
-          (atState u) (atState w) ∧
-        AfterCall s.cpiHandler splTokenProgId (SplMintTo.data new.fail)
-          (SplMintTo.accounts (key Move.failMint) (key Move.failTokens) (key Move.authority))
-          (atState w) (atState t)) ∧
-    (∀ (u w : SvmState),
-        (Move.claimCall false Move.passMint Move.passTokens Plan.pass).toAfter v c.slot new p s = .ok () u →
-        (Move.claimCall false Move.failMint Move.failTokens Plan.fail).toAfter v c.slot new p u = .ok () w →
-        AfterCall s.cpiHandler splTokenProgId (SplBurn.data new.pass)
-          (SplBurn.accounts (key Move.passTokens) (key Move.passMint) (key Move.user))
-          (atState s) (atState u) ∧
-        AfterCall s.cpiHandler splTokenProgId (SplBurn.data new.fail)
-          (SplBurn.accounts (key Move.failTokens) (key Move.failMint) (key Move.user))
-          (atState u) (atState w) ∧
-        ∃ dirty, MemStackOr b.sPre w (dirtyData b dirty) ∧
-          idx Move.escrow ∉ dirty ∧ idx Move.underlying ∉ dirty ∧
-          Move.withdraw.auth.minStack ≤ w.stackSp.toNat ∧ w.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
-          w.cpiHandler = s.cpiHandler ∧ w.callerProgramId = s.callerProgramId ∧
-          w.callerSlotPrivileges = s.callerSlotPrivileges ∧ w.callerSlots = s.callerSlots)
-
-private theorem linkedEffects (links : ClaimLinks c ms sg ix pid)
-    (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length)
-    (full : ∀ i, b.nonDup (idx i) = true) (inj : ∀ i j, idx i = idx j → i = j)
-    {s t : SvmState} {v : Balances} {new : Plan} {sig : PdaSigner (Fin Move.count)}
-    {l : UInt64} {op : UInt8} {q : Query (Fin Move.count) l.toNat UInt64}
-    (frame : RewardFrame c (commitIx c ms sg s))
-    (memory : MemStackOr b.sPre s (dirtyData b (slotsListN 1 fun _ => idx Move.record)))
-    (low : s.stackSp = STACK_MEM_HI - 184) (policy : CpiPolicyNested pid s.cpiHandler)
-    (unlinked : PinnedUnlinked s.linkedCalleeProgs) (caller : s.callerProgramId = pubkeyToBytes pid)
-    (privileges : s.callerSlotPrivileges = b.sPre.callerSlotPrivileges)
-    (lens : s.callerSlots = b.sPre.callerSlots) (sys : s.sysvars = c.sysvars)
-    (run : (Move.handler (l := l) op q sig c.slot).after v c.slot new
-      (Query.trailingCursor b idx Move.count) s = .ok () t) :
-    RewardFrame c (commitIx c ms sg t) := by
-  obtain ⟨mints, burns⟩ := links b idx full inj s v new memory low policy unlinked caller privileges lens sys
-  have apart (i j : Fin Move.count) (diff : i ≠ j) : idx i ≠ idx j := fun h => diff (inj i j h)
-  have distinct (i j : Fin Move.count) (diff : i ≠ j) : b.key (idx i) ≠ b.key (idx j) :=
-    txAccSpecs_nonDup_key_ne c ms sg (idx i).isLt (idx j).isLt (fun h => apart i j diff (Fin.ext h))
-      (b.hNonDup _ (full i)) (b.hNonDup _ (full j))
-  simp only [Move.handler, beq_iff_eq] at run
-  split at run
-  · obtain ⟨⟨⟩, u, paid, tail⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp run
-    obtain ⟨⟨⟩, w, first, second⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp tail
-    obtain ⟨yes, no⟩ := mints sig u w t paid first second
-    have clean (i : Fin Move.count) (ne : Move.record ≠ i) :
-        idx i ∉ slotsListN 1 (fun _ => idx Move.record) := fun h => by
-      obtain ⟨_, same⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp h
-      exact ne (inj _ _ same)
-    have paidFrame := payFrame b idx full Move.deposit rfl frame policy memory
-      (by rw [low]; decide) (by rw [low]; decide) caller privileges lens
-      (clean Move.underlying (by decide)) (clean Move.escrow (by decide))
-      (apart Move.underlying Move.escrow (by decide)) (v := v) (new := new) paid
-    have triple (i j : Fin Move.count) (ij : i ≠ j) (ia : i ≠ Move.authority) (ja : j ≠ Move.authority) :
-        [b.key (idx i), b.key (idx j), b.key (idx Move.authority)].Nodup := by
-      simp [distinct i j ij, distinct i Move.authority ia, distinct j Move.authority ja]
-    exact joinFrames (joinFrames paidFrame
-      (claimMintFrame policy (triple Move.passMint Move.passTokens (by decide) (by decide) (by decide)) yes))
-      (claimMintFrame policy (triple Move.failMint Move.failTokens (by decide) (by decide) (by decide)) no)
-  · obtain ⟨⟨⟩, u, first, tail⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp run
-    obtain ⟨⟨⟩, w, second, pay⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp tail
-    obtain ⟨yes, no, _, mem, src, dst, lo, hi, handler, from_, privs, slots⟩ := burns u w first second
-    have one := claimBurnFrame policy (distinct Move.passTokens Move.passMint (by decide))
-      (distinct Move.passMint Move.user (by decide)) yes
-    have two := claimBurnFrame policy (distinct Move.failTokens Move.failMint (by decide))
-      (distinct Move.failMint Move.user (by decide)) no
-    exact payFrame b idx full Move.withdraw rfl (joinFrames (joinFrames frame one) two) (handler.symm ▸ policy)
-      mem lo hi (from_.trans caller) (privs.trans privileges) (slots.trans lens) src dst
-      (apart Move.escrow Move.underlying (by decide)) (v := v) (new := new) pay
-
-private theorem projectClaim {l : UInt64} (op : UInt8) (q : Query (Fin Move.count) l.toNat UInt64)
-    (safe : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Safe)
-    (bounded : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Bounded)
-    (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c) (links : ClaimLinks c ms sg ix pid)
-    (ran : RanCalling (exactly Move.count
-      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
-        (Move.handler (l := l) op q) Err.invalidArgument) Err.invalidArgument) c ms sg ix pid d calls) :
-    Funded pid d ∧ project pid c = project pid d := by
-  obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
-  obtain ⟨count, v, new, b, before, done, saw, _, sat, _, _, _, at_, memory, low, _, _, _, policy,
-    unlinked, caller, privileges, lens, _, wrote, after, agree, _, _, sys⟩ :=
-    Handler.ran_pda (Move.handler (l := l) op q) safe bounded bounds inner (by decide)
-  let idx := prefixIndex Move.count count
-  have inj : ∀ i j, idx i = idx j → i = j := fun i j same => Fin.ext (by
-    have := congrArg Fin.val same
-    exact this)
-  have initial : RewardFrame c (commitIx c ms sg before) := by
-    refine rewardFrame (WroteBut.of_agree (passed := []) wrote (fun _ _ => rfl) rfl) ?_ (by intro _ h; cases h)
-    intro p mem
-    obtain ⟨i, rfl⟩ := List.mem_ofFn.mp mem
-    exact rewardRecordFrame saw (sat _ (List.Mem.head _)) rfl (size := 176) rfl (by decide)
-  have complete := linkedEffects links b idx (fun i => (at_ i).1) inj (l := l) (op := op) (q := q)
-    (v := v) (new := new) initial memory low policy unlinked caller privileges lens sys after
-  apply projectRewardFrame live
-  intro k
-  have same : d.acctOrEmpty k = (commitIx c ms sg done).acctOrEmpty k := by
-    unfold Chain.acctOrEmpty
-    rw [agree]
-  rw [same]
-  exact complete k
-
-theorem projectClaimSplit (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
-    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.split c ms sg ix pid d calls) :
-    Funded pid d ∧ project pid c = project pid d := by
-  have row : Claims.split = exactly Move.count
-      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
-        Move.split Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
-  rw [row] at ran
-  exact projectClaim (l := 9) 3 (Query.arg 1)
-    (fun sig => (Proofs.claimSplitBounds sig c.slot).2)
-    (fun sig => (Proofs.claimSplitBounds sig c.slot).1) bounds live links ran
-
-theorem projectClaimMerge (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
-    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.merge c ms sg ix pid d calls) :
-    Funded pid d ∧ project pid c = project pid d := by
-  have row : Claims.merge = exactly Move.count
-      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
-        Move.merge Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
-  rw [row] at ran
-  exact projectClaim (l := 9) 4 (Query.arg 1)
-    (fun sig => (Proofs.claimMergeBounds sig c.slot).2)
-    (fun sig => (Proofs.claimMergeBounds sig c.slot).1) bounds live links ran
-
-theorem projectClaimRedeem (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
-    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.redeem c ms sg ix pid d calls) :
-    Funded pid d ∧ project pid c = project pid d := by
-  have row : Claims.redeem = exactly Move.count
-      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
-        Move.redeem Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
-  rw [row] at ran
-  exact projectClaim (l := 1) 5 (Query.pure 0)
-    (fun sig => (Proofs.claimRedeemBounds sig c.slot).2)
-    (fun sig => (Proofs.claimRedeemBounds sig c.slot).1) bounds live links ran
-
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord
-/-- Recover a single direct token call at any point in a sequence from
+/-- Recover a single direct call at any point in a sequence from
     its actual intermediate state. This allows declared dirty slots and a
     nonempty call history. No final balance or governance assumption enters. -/
-theorem claimRawStepProgram {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α β}
+theorem claimRawStepProgram {programId : Pubkey} {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α β}
     (sized : Handler.WellSized spec)
     {v : α} {new : β} {slot : UInt64} (bounds : AgaveTxBounds c ms sg ix) (count : n ≤ ms.length)
     (unique : ((ms.take n).map TxAccMeta.key).Nodup) {dirty : List (Fin ms.length)}
@@ -302,13 +147,13 @@ theorem claimRawStepProgram {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fi
     (privileges : s.callerSlotPrivileges = (canonical (ix := ix) (sg := sg) bounds pid).sPre.callerSlotPrivileges)
     (lens : s.callerSlots = (canonical (ix := ix) (sg := sg) bounds pid).sPre.callerSlots)
     (clock : s.sysvars = c.sysvars)
-    (program : (trailingInputs c ms sg ix pid (prefixIndex n count) n).key spec.progSlot = splTokenProgId)
+    (program : (trailingInputs c ms sg ix pid (prefixIndex n count) n).key spec.progSlot = programId)
     (run : invokeBoundExt spec.target spec.reserve spec.ixReserve
       ((trailingCursor (canonical (ix := ix) (sg := sg) bounds pid) (prefixIndex n count) n).slot spec.progSlot)
       (spec.data v slot new) (spec.entries v slot new) signer
       (trailingCursor (canonical (ix := ix) (sg := sg) bounds pid) (prefixIndex n count) n) err s = .ok () t) :
     let x := trailingInputs c ms sg ix pid (prefixIndex n count) n
-    AfterCall s.cpiHandler splTokenProgId (spec.data v slot new).toBytes
+    AfterCall s.cpiHandler programId (spec.data v slot new).toBytes
       ((spec.entries v slot new).list.map fun e => (x.key e.1, e.2))
       (commitIx c ms sg s) (commitIx c ms sg t) := by
   intro x
@@ -323,7 +168,7 @@ theorem claimRawStepProgram {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fi
     ((Query.slotCursor b idx).slot spec.progSlot) (spec.data v slot new)
     (spec.entries v slot new) signer (Query.slotCursor b idx)
     ⟨b.slotPtr n, UInt64.ofNat (ms.length - n)⟩ err) s).symm.trans run
-  change x.key spec.progSlot = splTokenProgId at program
+  change x.key spec.progSlot = programId at program
   rw [← program]
   refine ⟨mem, inv, mem', shown, accepted, ?_, answered⟩
   intro k free
@@ -378,5 +223,214 @@ theorem claimRawStep {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α
       (b.hdr_unchanged_of_inDirtyDataSlots memory (full spec.progSlot))).1.symm.trans target
   exact claimRawStepProgram sized (v := v) (new := new) (slot := slot) bounds count unique
     writable memory room privileges lens clock program run
+
+/-- Intermediate memory and host requirements for an unsigned burn.
+    The frame may include data slots written by an earlier burn. -/
+def BurnInput (b : TxSlotBundle c ms sg ix pid ms.length) (s : SvmState) : Prop :=
+  ∃ dirty, MemStackOr b.sPre s (dirtyData b dirty) ∧
+    (∀ i ∈ dirty, metaIsWritable ms (b.key i) = true) ∧
+    STACK_MEM_LO.toNat + 16 + 256 ≤ s.stackSp.toNat ∧ s.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
+    s.callerSlotPrivileges = b.sPre.callerSlotPrivileges ∧ s.callerSlots = b.sPre.callerSlots ∧
+    s.sysvars = c.sysvars
+
+private theorem callSized (m w : Fin Move.count) (amount : Plan → UInt64) :
+    Handler.WellSized (Move.claimCall false m w amount) := by
+  refine ⟨rfl, fun _ _ _ => ?_, rfl, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
+  all_goals
+    exact Nat.le_of_ble_eq_true rfl
+
+/-- A successful raw Burn execution at either position entails the
+    ledger-level token response. No isolated-call assumption is used. -/
+theorem claimBurnStep (b : TxSlotBundle c ms sg ix pid ms.length)
+    (count : Move.count ≤ ms.length) (unique : ((ms.take Move.count).map TxAccMeta.key).Nodup)
+    (m w : Fin Move.count) (qty : Plan → UInt64) {s t : SvmState} {v : Balances} {new : Plan}
+    (ready : BurnInput b s)
+    (run : (Move.claimCall false m w qty).toAfter v c.slot new
+      (Query.trailingCursor b (prefixIndex Move.count count) Move.count) s = .ok () t) :
+    let key := fun i => b.key (prefixIndex Move.count count i)
+    AfterCall s.cpiHandler splTokenProgId (SplBurn.data (qty new))
+      (SplBurn.accounts (key w) (key m) (key Move.user)) (commitIx c ms sg s) (commitIx c ms sg t) := by
+  obtain ⟨dirty, memory, writable, low, high, privs, lens, clock⟩ := ready
+  let S : TxSlotBundle c ms sg ix pid ms.length := canonical b.hB pid
+  have marked : MemStackOr S.sPre s (dirtyData S dirty) :=
+    memory.weaken fun x ⟨i, member, nd, hit⟩ => ⟨i, member, by
+      simp only [S, canonical, b.hNonDup i nd, Bool.not_false], hit⟩
+  exact claimRawStep (callSized m w qty) rfl (v := v) (new := new) (slot := c.slot)
+    (signer := none) (err := Err.incorrectProgramId) (pid := pid) b.hB count unique
+    (dirty := dirty) writable marked ⟨low, high⟩ privs lens clock run
+
+/-- Raw-call obligations for an actual three-call handler. The split's
+    first transfer and the withdrawals after both burns are interpreted
+    from the run by `payFrame`. The pending evidence is linkage for the
+    two mints and the intermediate memory and host facts after each burn. -/
+def ClaimLinks (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (pid : Pubkey) : Prop :=
+  ∀ (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length),
+    (∀ i, b.nonDup (idx i) = true) → (∀ i j, idx i = idx j → i = j) →
+    ∀ (s : SvmState) (v : Balances) (new : Plan),
+    MemStackOr b.sPre s (dirtyData b (slotsListN 1 fun _ => idx Move.record)) →
+    s.stackSp = STACK_MEM_HI - 184 → CpiPolicyNested pid s.cpiHandler →
+    PinnedUnlinked s.linkedCalleeProgs → s.callerProgramId = pubkeyToBytes pid →
+    s.callerSlotPrivileges = b.sPre.callerSlotPrivileges → s.callerSlots = b.sPre.callerSlots →
+    s.sysvars = c.sysvars →
+    let p := Query.trailingCursor b idx Move.count
+    let key := fun i => b.key (idx i)
+    let atState := fun u => commitIx c ms sg u
+    (∀ (sig : PdaSigner (Fin Move.count)) (u w t : SvmState),
+        Move.deposit.run v new p s = .ok () u →
+        (Move.claimCall true Move.passMint Move.passTokens Plan.pass).toAfterSigned sig v c.slot new p u = .ok () w →
+        (Move.claimCall true Move.failMint Move.failTokens Plan.fail).toAfterSigned sig v c.slot new p w = .ok () t →
+        AfterCall s.cpiHandler splTokenProgId (SplMintTo.data new.pass)
+          (SplMintTo.accounts (key Move.passMint) (key Move.passTokens) (key Move.authority))
+          (atState u) (atState w) ∧
+        AfterCall s.cpiHandler splTokenProgId (SplMintTo.data new.fail)
+          (SplMintTo.accounts (key Move.failMint) (key Move.failTokens) (key Move.authority))
+          (atState w) (atState t)) ∧
+    (∀ (u w : SvmState),
+        (Move.claimCall false Move.passMint Move.passTokens Plan.pass).toAfter v c.slot new p s = .ok () u →
+        (Move.claimCall false Move.failMint Move.failTokens Plan.fail).toAfter v c.slot new p u = .ok () w →
+        BurnInput b u ∧ u.cpiHandler = s.cpiHandler ∧
+        ∃ dirty, MemStackOr b.sPre w (dirtyData b dirty) ∧
+          idx Move.escrow ∉ dirty ∧ idx Move.underlying ∉ dirty ∧
+          Move.withdraw.auth.minStack ≤ w.stackSp.toNat ∧ w.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
+          w.cpiHandler = s.cpiHandler ∧ w.callerProgramId = s.callerProgramId ∧
+          w.callerSlotPrivileges = s.callerSlotPrivileges ∧ w.callerSlots = s.callerSlots)
+
+private theorem linkedEffects (links : ClaimLinks c ms sg ix pid)
+    (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length)
+    (full : ∀ i, b.nonDup (idx i) = true) (inj : ∀ i j, idx i = idx j → i = j)
+    (count : Move.count ≤ ms.length) (indices : idx = prefixIndex Move.count count)
+    (unique : ((ms.take Move.count).map TxAccMeta.key).Nodup)
+    (record : metaIsWritable ms (b.key (idx Move.record)) = true)
+    {s t : SvmState} {v : Balances} {new : Plan} {sig : PdaSigner (Fin Move.count)}
+    {l : UInt64} {op : UInt8} {q : Query (Fin Move.count) l.toNat UInt64}
+    (frame : RewardFrame c (commitIx c ms sg s))
+    (memory : MemStackOr b.sPre s (dirtyData b (slotsListN 1 fun _ => idx Move.record)))
+    (low : s.stackSp = STACK_MEM_HI - 184) (policy : CpiPolicyNested pid s.cpiHandler)
+    (unlinked : PinnedUnlinked s.linkedCalleeProgs) (caller : s.callerProgramId = pubkeyToBytes pid)
+    (privileges : s.callerSlotPrivileges = b.sPre.callerSlotPrivileges)
+    (lens : s.callerSlots = b.sPre.callerSlots) (sys : s.sysvars = c.sysvars)
+    (run : (Move.handler (l := l) op q sig c.slot).after v c.slot new
+      (Query.trailingCursor b idx Move.count) s = .ok () t) :
+    RewardFrame c (commitIx c ms sg t) := by
+  obtain ⟨mints, burns⟩ := links b idx full inj s v new memory low policy unlinked caller privileges lens sys
+  have apart (i j : Fin Move.count) (diff : i ≠ j) : idx i ≠ idx j := fun h => diff (inj i j h)
+  have distinct (i j : Fin Move.count) (diff : i ≠ j) : b.key (idx i) ≠ b.key (idx j) :=
+    txAccSpecs_nonDup_key_ne c ms sg (idx i).isLt (idx j).isLt (fun h => apart i j diff (Fin.ext h))
+      (b.hNonDup _ (full i)) (b.hNonDup _ (full j))
+  simp only [Move.handler, beq_iff_eq] at run
+  split at run
+  · obtain ⟨⟨⟩, u, paid, tail⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp run
+    obtain ⟨⟨⟩, w, first, second⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp tail
+    obtain ⟨yes, no⟩ := mints sig u w t paid first second
+    have clean (i : Fin Move.count) (ne : Move.record ≠ i) :
+        idx i ∉ slotsListN 1 (fun _ => idx Move.record) := fun h => by
+      obtain ⟨_, same⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp h
+      exact ne (inj _ _ same)
+    have paidFrame := payFrame b idx full Move.deposit rfl frame policy memory
+      (by rw [low]; decide) (by rw [low]; decide) caller privileges lens
+      (clean Move.underlying (by decide)) (clean Move.escrow (by decide))
+      (apart Move.underlying Move.escrow (by decide)) (v := v) (new := new) paid
+    have triple (i j : Fin Move.count) (ij : i ≠ j) (ia : i ≠ Move.authority) (ja : j ≠ Move.authority) :
+        [b.key (idx i), b.key (idx j), b.key (idx Move.authority)].Nodup := by
+      simp [distinct i j ij, distinct i Move.authority ia, distinct j Move.authority ja]
+    exact joinFrames (joinFrames paidFrame
+      (claimMintFrame policy (triple Move.passMint Move.passTokens (by decide) (by decide) (by decide)) yes))
+      (claimMintFrame policy (triple Move.failMint Move.failTokens (by decide) (by decide) (by decide)) no)
+  · obtain ⟨⟨⟩, u, first, tail⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp run
+    obtain ⟨⟨⟩, w, second, pay⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp tail
+    obtain ⟨next, sameCpi, _, mem, src, dst, lo, hi, handler, from_, privs, slots⟩ := burns u w first second
+    have ready : BurnInput b s := by
+      refine ⟨_, memory, ?_, by rw [low]; decide, by rw [low]; decide, privileges, lens, sys⟩
+      intro i member
+      obtain ⟨j, rfl⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp member
+      exact record
+    rw [indices] at first second
+    have yes := claimBurnStep b count unique Move.passMint Move.passTokens Plan.pass
+      (v := v) (new := new) ready first
+    have no := claimBurnStep b count unique Move.failMint Move.failTokens Plan.fail
+      (v := v) (new := new) next second
+    simp only [← indices, sameCpi] at yes no
+    have one := claimBurnFrame policy (distinct Move.passTokens Move.passMint (by decide))
+      (distinct Move.passMint Move.user (by decide)) yes
+    have two := claimBurnFrame policy (distinct Move.failTokens Move.failMint (by decide))
+      (distinct Move.failMint Move.user (by decide)) no
+    exact payFrame b idx full Move.withdraw rfl (joinFrames (joinFrames frame one) two) (handler.symm ▸ policy)
+      mem lo hi (from_.trans caller) (privs.trans privileges) (slots.trans lens) src dst
+      (apart Move.escrow Move.underlying (by decide)) (v := v) (new := new) pay
+
+private theorem projectClaim {l : UInt64} (op : UInt8) (q : Query (Fin Move.count) l.toNat UInt64)
+    (safe : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Safe)
+    (bounded : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Bounded)
+    (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c) (links : ClaimLinks c ms sg ix pid)
+    (ran : RanCalling (exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        (Move.handler (l := l) op q) Err.invalidArgument) Err.invalidArgument) c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
+  have unique : ((ms.take Move.count).map TxAccMeta.key).Nodup := by
+    obtain ⟨_, _, same, _, _, _, _, _, _, _, _, _, _, run, _⟩ := inner
+    exact (HandlerContract.StrictInput.Prefix.of_ok Err.invalidArgument bounds same
+      (by decide : Move.count < 2 ^ 64) run).2.unique
+  obtain ⟨count, v, new, b, before, done, saw, _, sat, _, _, _, at_, memory, low, _, _, _, policy,
+    unlinked, caller, privileges, lens, _, wrote, after, agree, _, _, sys⟩ :=
+    Handler.ran_pda (Move.handler (l := l) op q) safe bounded bounds inner (by decide)
+  let idx := prefixIndex Move.count count
+  have inj : ∀ i j, idx i = idx j → i = j := fun i j same => Fin.ext (by
+    have := congrArg Fin.val same
+    exact this)
+  have initial : RewardFrame c (commitIx c ms sg before) := by
+    refine rewardFrame (WroteBut.of_agree (passed := []) wrote (fun _ _ => rfl) rfl) ?_ (by intro _ h; cases h)
+    intro p mem
+    obtain ⟨i, rfl⟩ := List.mem_ofFn.mp mem
+    exact rewardRecordFrame saw (sat _ (List.Mem.head _)) rfl (size := 176) rfl (by decide)
+  have writable : metaIsWritable ms (b.key (idx Move.record)) = true := by
+    change metaIsWritable ms (b.key (prefixIndex Move.count count Move.record)) = true
+    rw [(at_ Move.record).2]
+    exact saw.passedWritable (sat _ (List.Mem.head _)) rfl
+  have complete := linkedEffects links b idx (fun i => (at_ i).1) inj count rfl unique writable
+    (l := l) (op := op) (q := q)
+    (v := v) (new := new) initial memory low policy unlinked caller privileges lens sys after
+  apply projectRewardFrame live
+  intro k
+  have same : d.acctOrEmpty k = (commitIx c ms sg done).acctOrEmpty k := by
+    unfold Chain.acctOrEmpty
+    rw [agree]
+  rw [same]
+  exact complete k
+
+theorem projectClaimSplit (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.split c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  have row : Claims.split = exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        Move.split Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  exact projectClaim (l := 9) 3 (Query.arg 1)
+    (fun sig => (Proofs.claimSplitBounds sig c.slot).2)
+    (fun sig => (Proofs.claimSplitBounds sig c.slot).1) bounds live links ran
+
+theorem projectClaimMerge (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.merge c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  have row : Claims.merge = exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        Move.merge Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  exact projectClaim (l := 9) 4 (Query.arg 1)
+    (fun sig => (Proofs.claimMergeBounds sig c.slot).2)
+    (fun sig => (Proofs.claimMergeBounds sig c.slot).1) bounds live links ran
+
+theorem projectClaimRedeem (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.redeem c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  have row : Claims.redeem = exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        Move.redeem Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  exact projectClaim (l := 1) 5 (Query.pure 0)
+    (fun sig => (Proofs.claimRedeemBounds sig c.slot).2)
+    (fun sig => (Proofs.claimRedeemBounds sig c.slot).1) bounds live links ran
+
 
 end Percolator.Futarchy.GovernanceBridge

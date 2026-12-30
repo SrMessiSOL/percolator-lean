@@ -44,10 +44,18 @@ theorem projectForeign (live : Funded pid c) (kept : OursKept pid c d) (given : 
     have zeros := given k own now.1
     have long : 4 ≤ (d.acctOrEmpty k).data.size := by
       rcases now.2 with ⟨size, _⟩ | ⟨size, _⟩ <;> rw [size] <;> decide
+    have zeroByte (i : Nat) (hi : i < 4) : byteArrayRead (d.acctOrEmpty k).data i = 0 := by
+      have inside := Nat.lt_of_lt_of_le hi long
+      have byte := zeros i inside (by omega)
+      unfold byteArrayRead
+      rw [dif_pos inside]
+      simp only [ByteArray.get!] at byte
+      rw [getElem!_pos _ _ (by simpa using inside)] at byte
+      exact byte
     have blank : byteArrayReadU32 (d.acctOrEmpty k).data 0 = 0 := by
       unfold byteArrayReadU32
-      simp only [zeros 0 (by omega) (by decide), zeros 1 (by omega) (by decide),
-        zeros 2 (by omega) (by decide), zeros 3 (by omega) (by decide), Nat.zero_add]
+      simp only [zeroByte 0 (by decide), zeroByte 1 (by decide), zeroByte 2 (by decide),
+        zeroByte 3 (by decide), Nat.zero_add]
       rfl
     rcases now.2 with ⟨_, magic⟩ | ⟨_, magic⟩
     · exact absurd (blank.symm.trans magic) (by decide)
