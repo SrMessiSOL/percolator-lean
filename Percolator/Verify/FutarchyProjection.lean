@@ -1,4 +1,5 @@
 import Percolator.Verify.FutarchySweeps
+import Percolator.Verify.FutarchyBidFrames
 import Percolator.Verify.FutarchyEffects
 import Percolator.Verify.FutarchyOpening
 import Percolator.Futarchy.Proofs.ClaimBounds
@@ -338,10 +339,10 @@ private theorem issueRow (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid 
   exact freshDecision live created rest
 
 /-- The remaining projection obligations are exactly these CPI rows. -/
-def pendingRows : List UInt8 := [3, 4, 5, 7, 8, 13, 14, 15, 24, 25, 26, 27, 28, 29]
+def pendingRows : List UInt8 := [3, 4, 5, 7, 8, 13, 14, 15, 24, 26, 28, 29]
 
-/-- Include the two independently proved sweeps in the signed replay as regression controls. -/
-def replayRows : List UInt8 := [9, 10] ++ pendingRows
+/-- Keep the independently proved transfers in the signed replay as regression controls. -/
+def replayRows : List UInt8 := [9, 10, 25, 27] ++ pendingRows
 
 /-- Only reachable, committed transactions on the outstanding rows
     need a non-interference argument for the proposal ledger. -/
@@ -392,9 +393,9 @@ private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row
   · exact quiet (emptyRow bounds live ran)
   · exact quiet (initRow bounds live ran)
   · exact quiet (rest (by decide))
+  · exact quiet (projectBid bounds live ran)
   · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
+  · exact quiet (projectPayout bounds live ran)
   · exact quiet (rest (by decide))
   · exact quiet (rest (by decide))
 

@@ -618,6 +618,20 @@ theorem sound {cert : DataLenBoundsCert} {layout : DataLenLayout}
   exact ⟨env, holds⟩
 
 
+set_option maxRecDepth 16384
+
+private theorem coldHolds {l : DataLenLayout} {st : IRState}
+    (live : l.LiveBoundsIntact st.mem) : DataLenEnvHolds l cold st := by
+  refine ⟨live, ?_, fun _ => trivial, fun _ _ _ => Nat.zero_le _, ?_, Nat.zero_le _, ?_, ?_⟩
+  · intro h
+    cases h
+  · intro h
+    cases h
+  · intro _ h
+    cases h
+  · intro _ h
+    cases h
+
 /-- A certified continuation needs live sizes, but inherits no size, marker,
     or register facts from the execution before the CPI. -/
 theorem tailSound {p : Program} {l : DataLenLayout} {f : Func} {b : Block}
@@ -633,19 +647,10 @@ theorem tailSound {p : Program} {l : DataLenLayout} {f : Func} {b : Block}
   obtain ⟨⟨rank, term⟩, body⟩ := ok
   have start : Invariant (localCert fc) l p host fc ⟨f, b.id, [], st, host⟩ := by
     refine ⟨body, rfl, b, cold, cold, block, (by intro _ h; cases h), rfl, termSound term,
-      ?_, ro, lo, ?_⟩
-    · refine ⟨live, ?_, fun _ => trivial, fun _ _ _ => Nat.zero_le _, ?_, Nat.zero_le _, ?_, ?_⟩
-      · intro h
-        cases h
-      · intro h
-        cases h
-      · intro _ h
-        cases h
-      · intro _ h
-        cases h
-    · change st.stackPtr.toNat + 4096 * fc.rank + 66560 ≤ _
-      rw [rank, Nat.mul_zero, Nat.add_zero]
-      exact hi
+      coldHolds live, ro, lo, ?_⟩
+    change st.stackPtr.toNat + 4096 * fc.rank + 66560 ≤ _
+    rw [rank, Nat.mul_zero, Nat.add_zero]
+    exact hi
   obtain ⟨_, inv⟩ := nested (cert := localCert fc) (by rfl) (Nat.zero_le _) bounded path start
   exact fun _ _ h => nextInBounds inv h
 
