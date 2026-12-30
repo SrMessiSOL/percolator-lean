@@ -102,13 +102,13 @@ theorem posting {v : Orders.Sealed} {slot : UInt64} {r : Orders.Posted}
   · simpa only [Fills.remaining_exact, (add_ok hc).1, (add_ok hb).1, availableLots,
       earlierLots, executableLots, acceptedLots] using min_balance hi
   · intro buy
-    simp only [Depth.pick, buy, beq_self_eq_true, if_true, UInt64.reduceToNat,
+    simp only [Depth.pick, buy, beq_self_eq_true, ↓reduceIte, UInt64.reduceToNat,
       Nat.add_zero] at debited_eq cash_eq sold_eq stock_eq
     dsimp only [spent, quantity]
     rw [cash_eq, ← payment_eq, debited_eq, net_eq, stock_eq, sold_eq, coins_eq]
     exact ⟨rfl, rfl⟩
   · intro sell
-    simp only [Depth.pick, beq_iff_eq, sell, if_false, UInt64.reduceToNat,
+    simp only [Depth.pick, beq_iff_eq, sell, ↓reduceIte, UInt64.reduceToNat,
       Nat.add_zero] at debited_eq cash_eq sold_eq stock_eq
     dsimp only [spent, quantity]
     rw [cash_eq, debited_eq, ← payment_eq, stock_eq, ← coins_eq, sold_eq]

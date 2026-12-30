@@ -4,35 +4,148 @@ The Core, Insurance and Incentives artifacts are checked against programs.json.
 SPL creates the mints and wallets. Only Incentives issues COIN, beginning
 with the first completed insurance epoch. No synthetic account writes.
 """
+import json
+import unittest
+from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from struct import pack, unpack_from
-import sys
 
-from solders.instruction import Instruction
+from solders.instruction import AccountMeta, Instruction
+from solders.keypair import Keypair
 from solders.litesvm import LiteSVM
 from solders.pubkey import Pubkey
-from solders.transaction_metadata import TransactionMetadata
+from solders.system_program import ID as SYSTEM, create_account
+from solders.token import ID as TOKEN
+from solders.token.state import Mint, TokenAccount
+from solders.transaction import Transaction
+from solders.transaction_metadata import FailedTransactionMetadata, TransactionMetadata
+from solders.transaction_status import InstructionErrorFieldless as Error
+from solders.transaction_status import TransactionErrorInstructionError
 
-# Import the fork's existing signed transaction helpers, never its spot setup.
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
-import test_fee_auctions as auction
-import test_futarchy_execution as execution
-
-CORE, PROGRAM = auction.CORE, auction.PROGRAM
-SYSTEM, TOKEN = auction.SYSTEM, auction.TOKEN
-meta, replace = auction.meta, auction.replace
-address, PERIOD = execution.address, execution.PERIOD
-ADD_TARGET, SET_WEIGHT, SET_RATE, VETO = (
-    execution.ADD_TARGET, execution.SET_WEIGHT, execution.SET_RATE, execution.VETO
-)
+BUILD = ROOT / "build"
+CORE, PROGRAM = Pubkey.new_unique(), Pubkey.new_unique()
+ADD_TARGET, SET_WEIGHT, SET_RATE, VETO = range(4)
+PERIOD = 80
 
 
-class ConditionalBank(auction.AuctionBank):
-    """Real fee accrual, collection and COIN issuance with no LP accounts."""
+def address(program, tag, *seeds):
+    return Pubkey.find_program_address([tag, *map(bytes, seeds)], program)[0]
 
-    send_message = execution.Execution.send_message
-    change = execution.Execution.change
+
+def meta(key, flags=""):
+    return AccountMeta(key, "s" in flags, "w" in flags)
+
+
+def replace(ix, index, account):
+    accounts = ix.accounts
+    accounts[index] = account
+    return Instruction(ix.program_id, ix.data, accounts)
+
+
+@dataclass(frozen=True)
+class IncentiveChange:
+    """Build the original Incentives instruction from an on-chain proposal."""
+
+    incentives: Pubkey
+    config: Pubkey
+    proposal: Pubkey
+    data: bytes
+
+    def apply_instruction(self, rent_payer):
+        if len(self.data) != 144 or self.data[:4] != b"GVRP":
+            raise ValueError("Expected the original governance proposal layout")
+        kind = self.data[5]
+        if kind not in (ADD_TARGET, SET_WEIGHT, SET_RATE):
+            raise ValueError("Expected an Incentives action")
+        key = Pubkey.from_bytes(self.data[48:80])
+        accounts = [meta(self.config, "w"), meta(self.proposal)]
+        if kind != ADD_TARGET:
+            accounts.append(meta(address(self.incentives, b"inca", self.config, self.proposal), "w"))
+        accounts.extend([meta(rent_payer, "sw"), meta(SYSTEM)])
+        if kind == ADD_TARGET:
+            accounts.extend([meta(address(self.incentives, b"inct", self.config, key), "w"), meta(key)])
+        elif kind == SET_WEIGHT:
+            accounts.append(meta(key, "w"))
+        return Instruction(self.incentives, bytes([(9, 12, 4)[kind]]), accounts)
+
+
+class ConditionalBank(unittest.TestCase):
+    """Real Core fees and first-epoch COIN issuance through signed transactions."""
+
+    def change(self, proposal):
+        return IncentiveChange(self.inc, self.distributor, proposal, self.data(proposal))
+
+    def key(self):
+        k = Keypair()
+        self.keys[k.pubkey()] = k
+        return k.pubkey()
+
+    def send(self, ix, *, reject=False):
+        signers = {a.pubkey for a in ix.accounts if a.is_signer} | {self.payer}
+        if reject:
+            touched = {a.pubkey for a in ix.accounts} - {self.payer}
+            before = {k: self.vm.get_account(k) for k in touched}
+        self.vm.expire_blockhash()
+        tx = Transaction.new_signed_with_payer([ix], self.payer, [self.keys[k] for k in signers],
+                                               self.vm.latest_blockhash())
+        self.assertLessEqual(len(bytes(tx)), 1232)
+        result = self.vm.send_transaction(tx)
+        if reject:
+            self.assertIsInstance(result, FailedTransactionMetadata)
+            self.assertIsInstance(result.err(), TransactionErrorInstructionError)
+            self.assertNotIn(result.err().err, (Error.ProgramFailedToComplete,
+                                                Error.ComputationalBudgetExceeded), result)
+            self.assertIn(f"Program {ix.program_id} invoke [1]", result.meta().logs())
+            self.assertEqual({k: self.vm.get_account(k) for k in touched}, before)
+        else:
+            self.assertIsInstance(result, TransactionMetadata)
+
+    def create(self, size, owner=PROGRAM, *, key=None):
+        key = key or self.key()
+        self.send(create_account(dict(from_pubkey=self.payer, to_pubkey=key, space=size,
+                                      lamports=self.vm.minimum_balance_for_rent_exemption(size),
+                                      owner=owner)))
+        return key
+
+    def mint(self):
+        key = self.create(82, TOKEN)
+        self.send(Instruction(TOKEN, bytes([20, 6]) + bytes(self.dao) + bytes([0]),
+                              [meta(key, "w")]))
+        return key
+
+    def wallet(self, mint, owner, amount=0):
+        key = self.create(165, TOKEN)
+        self.send(Instruction(TOKEN, bytes([18]) + bytes(owner), [meta(key, "w"), meta(mint)]))
+        if amount:
+            self.assertEqual(mint, self.quote)
+            self.send(Instruction(TOKEN, pack("<BQ", 7, amount),
+                                  [meta(mint, "w"), meta(key, "w"), meta(self.dao, "s")]))
+        return key
+
+    def data(self, key):
+        return self.vm.get_account(key).data
+
+    def word(self, key, offset):
+        return unpack_from("<Q", self.data(key), offset)[0]
+
+    def balance(self, account):
+        return TokenAccount.from_bytes(self.data(account)).amount
+
+    def supply(self):
+        return Mint.from_bytes(self.data(self.coin)).supply
+
+    def balances(self, *accounts):
+        return tuple(self.balance(k) for k in accounts)
+
+    def load_pinned(self, program, filename):
+        manifest = json.loads((ROOT / "programs.json").read_text(encoding="utf-8"))
+        expected = next(row for row in manifest if row["file"] == filename)
+        binary = (BUILD / expected["file"]).read_bytes()
+        self.assertEqual(sha256(binary).hexdigest(), expected["sha256"])
+        self.vm.add_program(program, binary)
 
     @staticmethod
     def ix(op, accounts, data=b""):
@@ -46,7 +159,7 @@ class ConditionalBank(auction.AuctionBank):
         self.load_pinned(CORE, "percolator.so")
         self.load_pinned(self.ins, "insurance_module.so")
         self.load_pinned(self.inc, "incentives_module.so")
-        self.vm.add_program_from_file(PROGRAM, auction.BUILD / "conditional.so")
+        self.vm.add_program_from_file(PROGRAM, BUILD / "conditional.so")
         self.period = PERIOD
         self.coin, self.quote = self.mint(), self.mint()
         self.cfg = self.create(336)
@@ -65,9 +178,8 @@ class ConditionalBank(auction.AuctionBank):
         self.create(88, key=self.dao)
         self.realm = self.dao
         self.assertEqual(self.supply(), 0)
-        self.insurance_receipt = auction.FirstEmission.insurance_receipt(self)
-        self.distributor, self.target = auction.FirstEmission.first_claim(
-            self, self.insurance_receipt, rate=12_500, weight=8_000, limit=2, delay=5)
+        self.insurance_receipt = self._insurance_receipt()
+        self.distributor, self.target = self._first_claim(self.insurance_receipt)
         self.length, self.origin, self.delay = unpack_from("<3Q", self.data(self.distributor), 128)
         self.genesis = self.origin
         self.assertEqual(self.data(self.distributor)[40:104], bytes(PROGRAM) + bytes(self.realm))
@@ -98,12 +210,104 @@ class ConditionalBank(auction.AuctionBank):
             meta(self.dex, "w"), meta(self.market, "sw"), meta(self.quote), meta(self.payer)]))
         self.assertEqual(self.data(self.market)[80:112], bytes(self.reward))
 
-    def start_ix(self):
-        return self.ix(1, super().start_ix().accounts)
+    def _insurance_receipt(self):
+        self.send(Instruction(self.ins, pack("<B2Q", 0, 0, 0), [
+            meta(self.insurance, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
+            meta(self.quote), meta(CORE), meta(SYSTEM)]))
+        receipt = self.create(128, self.ins)
+        funds = self.wallet(self.quote, self.alice, 100_000)
+        self.send(Instruction(self.ins, pack("<B2Q", 1, 100_000, 1), [
+            meta(self.insurance, "w"), meta(receipt, "sw"), meta(self.alice, "s"),
+            meta(self.dex, "w"), meta(self.market, "w"), meta(funds, "w"), meta(self.quote),
+            meta(self.vault, "w"), meta(TOKEN), meta(CORE)]))
+        self.assertEqual(self.data(receipt)[:4], b"INSR")
+        self.assertEqual(self.word(receipt, 8), 99_000)
+        self.assertEqual(self.word(self.market, 368), 100_000)
+        return receipt
+
+    def _first_claim(self, receipt):
+        cfg = self.create(208, self.inc)
+        auth = address(self.inc, b"incm", cfg)
+        self.send(Instruction(TOKEN, bytes([6, 0, 1]) + bytes(auth),
+                              [meta(self.coin, "w"), meta(self.dao, "s")]))
+        self.assertEqual(Mint.from_bytes(self.data(self.coin)).mint_authority, auth)
+        # The first insurance target receives 10k atoms per epoch in these fixtures.
+        schedule = pack("<B6Q", 0, 12_500, 0, 12_500, 32, 5, 2)
+        self.send(Instruction(self.inc, schedule + bytes(PROGRAM) + bytes(self.dao),
+                              [meta(cfg, "sw"), meta(self.coin), meta(auth)]))
+        target = address(self.inc, b"inct", cfg, self.insurance)
+        self.send(Instruction(self.inc, pack("<BB32sQB", 5, 1, bytes(self.ins), 8_000, 1), [
+            meta(cfg, "sw"), meta(target, "w"), meta(self.payer, "sw"), meta(SYSTEM), meta(self.insurance)]))
+        start = self.word(cfg, 136)
+        epoch = address(self.inc, b"incp", target, bytes(8))
+        self.send(Instruction(self.inc, pack("<BQ", 1, 0), [
+            meta(cfg, "w"), meta(target, "w"), meta(epoch, "w"), meta(self.payer, "sw"), meta(SYSTEM)]))
+        chk = address(self.inc, b"incc", cfg, receipt)
+        self.assertIsInstance(self.vm.airdrop(self.alice, 10_000_000), TransactionMetadata)
+        self.send(Instruction(self.inc, bytes([13]), [
+            meta(cfg), meta(target), meta(chk, "w"), meta(receipt), meta(self.alice, "sw"), meta(SYSTEM)]))
+        self.vm.warp_to_slot(start + 32)
+        self.send(Instruction(self.inc, bytes([2, 0]), [
+            meta(cfg), meta(target), meta(epoch, "w"), meta(chk, "w"), meta(receipt), meta(self.alice, "s")]))
+        self.assertEqual(self.word(epoch, 56), 99_000)
+        claim = Instruction(self.inc, bytes([3]), [
+            meta(cfg), meta(epoch, "w"), meta(chk, "w"), meta(self.alice, "s"), meta(self.coin, "w"),
+            meta(self.source, "w"), meta(auth), meta(TOKEN)])
+        self.send(claim, reject=True)
+        self.assertEqual(self.supply(), 0)
+        self.vm.warp_to_slot(start + 48)
+        self.send(claim)
+        self.assertEqual((self.supply(), self.balance(self.source)), (10_000, 10_000))
+        return cfg, target
+
+    def accrue(self):
+        """A round trip that charges 20 bps on each opening leg."""
+        quantity = 2_500_000
+        before = self.word(self.market, 400)
+        owners = [self.key() for _ in range(2)]
+        portfolios = []
+        for owner in owners:
+            portfolio = self.create(136 + 8 * 96, CORE)
+            portfolios.append(portfolio)
+            wallet = self.wallet(self.quote, owner, 100_000_000)
+            self.send(Instruction(CORE, bytes([5]), [
+                meta(self.dex), meta(portfolio, "sw"), meta(owner, "s")]))
+            self.send(Instruction(CORE, pack("<BQ", 6, 100_000_000), [
+                meta(self.dex), meta(portfolio, "w"), meta(owner, "s"), meta(wallet, "w"),
+                meta(self.quote), meta(self.vault, "w"), meta(TOKEN)]))
+        self.vm.warp_to_slot(self.vm.get_clock().slot + 2)
+        self.send(Instruction(CORE, pack("<BQ", 4, 1_000_000), [meta(self.market, "w"), meta(self.payer, "s")]))
+        for pair in ((0, 1), (1, 0)):
+            self.send(Instruction(CORE, pack("<BBBQQ", 11, 0, 0, quantity, 0), [
+                meta(self.dex), *(meta(portfolios[i], "w") for i in pair),
+                *(meta(owners[i], "s") for i in pair), meta(self.market, "w")]))
+        self.assertEqual(self.word(self.market, 352), 0)
+        fee = (quantity * 20 + 9999) // 10_000
+        self.assertEqual(self.word(self.market, 400) - before, len(owners) * fee)
+
+    def _funding_ix(self, op):
+        return self.ix(op, [
+            meta(self.cfg, "w"), meta(self.create(96), "sw"), meta(self.dex, "w"), meta(self.market, "w"),
+            meta(self.reward), meta(self.quote), meta(self.vault, "w"), meta(self.cash, "w"),
+            meta(TOKEN), meta(CORE)])
+
+    def start(self, expected_pot):
+        ix = self._funding_ix(1)
+        self.epoch = ix.accounts[1].pubkey
+        fees = self.word(self.market, 400)
+        reserves = self.data(self.market)[360:400]
+        vault, cash = self.balances(self.vault, self.cash)
+        self.send(ix)
+        self.assertEqual(self.balances(self.vault, self.cash), (vault - fees, cash + fees))
+        self.assertEqual(self.data(self.market)[360:400], reserves)
+        self.assertEqual(self.word(self.market, 400), 0)
+        self.assertEqual(self.data(self.cfg)[232:264], bytes(self.epoch))
+        self.assertEqual(self.word(self.epoch, 48), expected_pot)
+        self.assertEqual(self.word(self.cfg, 296), expected_pot)
 
     def collect_ix(self):
         # This account is fresh and signs, as for StartEpoch. Only rollover grows.
-        return self.ix(5, super().start_ix().accounts)
+        return self._funding_ix(5)
 
     def collect(self):
         ix = self.collect_ix()
@@ -155,7 +359,7 @@ class ConditionalBank(auction.AuctionBank):
         return self.propose(VETO, self.word(proposal, 40), proposal)
 
     def revoke_ix(self, proposal, rent_payer=None):
-        """Incentives half of an atomic veto. The other instruction uses B's ABI."""
+        """Build the standalone Incentives call for rejection checks."""
         raw = self.data(proposal)
         kind = raw[5]
         target = Pubkey.from_bytes(raw[48:80])
