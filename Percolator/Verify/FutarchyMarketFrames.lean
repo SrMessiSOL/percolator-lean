@@ -70,7 +70,7 @@ private theorem tablesUnsigned (tok src mint dst auth amount : UInt64) (decimals
 variable {b : TxSlotBundle c ms sg ix pid ms.length}
   {src dst : Fin ms.length} {s t : SvmState}
 
-private structure Effect (b : TxSlotBundle c ms sg ix pid ms.length)
+structure Effect (b : TxSlotBundle c ms sg ix pid ms.length)
     (src dst : Fin ms.length) (s t : SvmState) : Prop where
   source : (b.acct src).data.size = 165
   dest : (b.acct dst).data.size = 165
@@ -79,7 +79,7 @@ private structure Effect (b : TxSlotBundle c ms sg ix pid ms.length)
   frame : ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
     ¬ SplTransferFootprintGen (b.slotPtr src.val) (b.slotPtr dst.val) x → t.mem x = s.mem x
 
-private theorem perform {ι α β : Type} (spl : SplTransferCall ι α β)
+theorem perform {ι α β : Type} (spl : SplTransferCall ι α β)
     (classic : spl.programs = .classic) (idx : ι → Fin ms.length)
     (full : ∀ i, b.nonDup (idx i) = true)
     (distinct : idx spl.src ≠ idx spl.dst) (policy : CpiPolicyNested pid s.cpiHandler)
@@ -168,7 +168,7 @@ private theorem perform {ι α β : Type} (spl : SplTransferCall ι α β)
 
 /-- Readback outside the two slots, expressed with actual serialized indices
     so that it also covers suffix accounts absent from the handler cursor. -/
-private theorem outside (effect : Effect b src dst s t)
+theorem outside (effect : Effect b src dst s t)
     (hs : b.nonDup src = true) (hd : b.nonDup dst = true)
     {j : Nat} (hj : j < ms.length)
     (nd : ((txAccSpecs c ms sg)[j]'(txAccSpecs_length c ms sg ▸ hj)).isDup = false)
@@ -211,7 +211,7 @@ private theorem outside (effect : Effect b src dst s t)
   unfold SplTransferFootprintGen at hit
   exact hit.elim a.1 (fun rest => rest.elim z.2.1 (fun lam => lam.elim a.2.2 z.2.2))
 
-private theorem headers (effect : Effect b src dst s t)
+theorem headers (effect : Effect b src dst s t)
     (hs : b.nonDup src = true) (hd : b.nonDup dst = true)
     {i : Fin ms.length} (full : b.nonDup i = true)
     (ns : src ≠ i) (nd : dst ≠ i)
@@ -224,7 +224,7 @@ private theorem headers (effect : Effect b src dst s t)
   unfold inSpan at hit
   omega
 
-private theorem tokenSize {i : Fin ms.length} (full : b.nonDup i = true)
+theorem tokenSize {i : Fin ms.length} (full : b.nonDup i = true)
     (was : (b.acct i).data.size = 165)
     (now : t.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = 165) :
     (c.acctOrEmpty (b.key i)).data.size = 165 ∧
@@ -246,7 +246,7 @@ private theorem tokenSize {i : Fin ms.length} (full : b.nonDup i = true)
     rw [now]
     exact readByteArray_size ..
 
-private theorem untouchedLength (effect : Effect b src dst s t)
+theorem untouchedLength (effect : Effect b src dst s t)
     (hs : b.nonDup src = true) (hd : b.nonDup dst = true)
     {i : Fin ms.length} (full : b.nonDup i = true)
     (ns : src ≠ i) (nd : dst ≠ i) :

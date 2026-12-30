@@ -307,6 +307,90 @@ def ClaimLinks (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteAr
           w.cpiHandler = s.cpiHandler ∧ w.callerProgramId = s.callerProgramId ∧
           w.callerSlotPrivileges = s.callerSlotPrivileges ∧ w.callerSlots = s.callerSlots)
 
+
+/-- All potentially changed slots have fixed, non-governance widths.
+    Nested calls reuse this bound when committing the caller's slots. -/
+def ClaimWidths (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (pid : Pubkey) : Prop :=
+  ∃ count : Move.count ≤ ms.length,
+    let x := trailingInputs c ms sg ix pid (prefixIndex Move.count count) Move.count
+    ∀ i ∈ [Move.record, Move.underlying, Move.escrow, Move.passMint, Move.passTokens,
+        Move.failMint, Move.failTokens],
+      (c.acctOrEmpty (x.key i)).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat ∧
+        ¬ GovernanceWidth (c.acctOrEmpty (x.key i))
+
+private theorem claimWidthsOfRun {l : UInt64} (op : UInt8) (q : Query (Fin Move.count) l.toNat UInt64)
+    (safe : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Safe)
+    (bounded : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Bounded)
+    (bounds : AgaveTxBounds c ms sg ix)
+    (ran : RanCalling (exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        (Move.handler (l := l) op q) Err.invalidArgument) Err.invalidArgument) c ms sg ix pid d calls) :
+    ClaimWidths c ms sg ix pid := by
+  obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
+  obtain ⟨count, _, _, b, _, _, saw, _, sat, _⟩ :=
+    Handler.ran_pda (Move.handler (l := l) op q) safe bounded bounds inner (by decide)
+  let x := trailingInputs c ms sg ix pid (prefixIndex Move.count count) Move.count
+  have good {i : Fin Move.count} {spec : AccountSpec (Fin Move.count)} (test : spec.Sat x i)
+      (n : UInt64) (width : spec.exactSize = some n) (small : n.toNat ≤ MAX_ACCOUNT_DATA_LEN.toNat)
+      (apart : n ≠ 88 ∧ n ≠ 144) :
+      (c.acctOrEmpty (x.key i)).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat ∧
+        ¬ GovernanceWidth (c.acctOrEmpty (x.key i)) := by
+    have observed := test.exactSize n width
+    rw [saw.acct i] at observed
+    constructor
+    · have size := congrArg UInt64.toNat observed
+      have fits : (c.acctOrEmpty (x.key i)).data.size < 2 ^ 64 := slot_size_lt b (prefixIndex Move.count count i)
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits] at size
+      exact size ▸ small
+    · unfold GovernanceWidth
+      rw [observed]
+      exact not_or.mpr apart
+  refine ⟨count, ?_⟩
+  intro i mem
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact good (sat _ (List.Mem.head _)) 176 rfl (by decide) (by decide)
+  · exact good (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))))) 165 rfl (by decide) (by decide)
+  · exact good (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))))) 165 rfl (by decide) (by decide)
+  · exact good (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))) 82 rfl (by decide) (by decide)
+  · exact good (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))))))) 165 rfl (by decide) (by decide)
+  · exact good (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))) 82 rfl (by decide) (by decide)
+  · exact good (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))))))) 165 rfl (by decide) (by decide)
+
+theorem claimSplitSizes (bounds : AgaveTxBounds c ms sg ix)
+    (ran : RanCalling Claims.split c ms sg ix pid d calls) :
+    ClaimWidths c ms sg ix pid := by
+  have row : Claims.split = exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        Move.split Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  exact claimWidthsOfRun (l := 9) 3 (Query.arg 1)
+    (fun sig => (Proofs.claimSplitBounds sig c.slot).2)
+    (fun sig => (Proofs.claimSplitBounds sig c.slot).1) bounds ran
+
+theorem claimMergeSizes (bounds : AgaveTxBounds c ms sg ix)
+    (ran : RanCalling Claims.merge c ms sg ix pid d calls) :
+    ClaimWidths c ms sg ix pid := by
+  have row : Claims.merge = exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        Move.merge Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  exact claimWidthsOfRun (l := 9) 4 (Query.arg 1)
+    (fun sig => (Proofs.claimMergeBounds sig c.slot).2)
+    (fun sig => (Proofs.claimMergeBounds sig c.slot).1) bounds ran
+
+theorem claimRedeemSizes (bounds : AgaveTxBounds c ms sg ix)
+    (ran : RanCalling Claims.redeem c ms sg ix pid d calls) :
+    ClaimWidths c ms sg ix pid := by
+  have row : Claims.redeem = exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        Move.redeem Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  exact claimWidthsOfRun (l := 1) 5 (Query.pure 0)
+    (fun sig => (Proofs.claimRedeemBounds sig c.slot).2)
+    (fun sig => (Proofs.claimRedeemBounds sig c.slot).1) bounds ran
+
 private theorem linkedEffects (links : ClaimLinks c ms sg ix pid)
     (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length)
     (full : ∀ i, b.nonDup (idx i) = true) (inj : ∀ i j, idx i = idx j → i = j)
@@ -374,11 +458,11 @@ private theorem linkedEffects (links : ClaimLinks c ms sg ix pid)
 private theorem projectClaim {l : UInt64} (op : UInt8) (q : Query (Fin Move.count) l.toNat UInt64)
     (safe : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Safe)
     (bounded : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Bounded)
-    (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c) (links : ClaimLinks c ms sg ix pid)
+    (bounds : AgaveTxBounds c ms sg ix) (links : ClaimLinks c ms sg ix pid)
     (ran : RanCalling (exactly Move.count
       (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
         (Move.handler (l := l) op q) Err.invalidArgument) Err.invalidArgument) c ms sg ix pid d calls) :
-    Funded pid d ∧ project pid c = project pid d := by
+    RewardFrame c d := by
   obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
   have unique : ((ms.take Move.count).map TxAccMeta.key).Nodup := by
     obtain ⟨_, _, same, _, _, _, _, _, _, _, _, _, _, run, _⟩ := inner
@@ -403,7 +487,6 @@ private theorem projectClaim {l : UInt64} (op : UInt8) (q : Query (Fin Move.coun
   have complete := linkedEffects links b idx (fun i => (at_ i).1) inj count rfl unique writable
     (l := l) (op := op) (q := q)
     (v := v) (new := new) initial memory low policy unlinked caller privileges lens sys after
-  apply projectRewardFrame live
   intro k
   have same : d.acctOrEmpty k = (commitIx c ms sg done).acctOrEmpty k := by
     unfold Chain.acctOrEmpty
@@ -411,38 +494,52 @@ private theorem projectClaim {l : UInt64} (op : UInt8) (q : Query (Fin Move.coun
   rw [same]
   exact complete k
 
-theorem projectClaimSplit (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+theorem claimSplitFrame (bounds : AgaveTxBounds c ms sg ix)
     (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.split c ms sg ix pid d calls) :
-    Funded pid d ∧ project pid c = project pid d := by
+    RewardFrame c d := by
   have row : Claims.split = exactly Move.count
       (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
         Move.split Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
   rw [row] at ran
   exact projectClaim (l := 9) 3 (Query.arg 1)
     (fun sig => (Proofs.claimSplitBounds sig c.slot).2)
-    (fun sig => (Proofs.claimSplitBounds sig c.slot).1) bounds live links ran
+    (fun sig => (Proofs.claimSplitBounds sig c.slot).1) bounds links ran
 
-theorem projectClaimMerge (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+theorem claimMergeFrame (bounds : AgaveTxBounds c ms sg ix)
     (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.merge c ms sg ix pid d calls) :
-    Funded pid d ∧ project pid c = project pid d := by
+    RewardFrame c d := by
   have row : Claims.merge = exactly Move.count
       (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
         Move.merge Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
   rw [row] at ran
   exact projectClaim (l := 9) 4 (Query.arg 1)
     (fun sig => (Proofs.claimMergeBounds sig c.slot).2)
-    (fun sig => (Proofs.claimMergeBounds sig c.slot).1) bounds live links ran
+    (fun sig => (Proofs.claimMergeBounds sig c.slot).1) bounds links ran
 
-theorem projectClaimRedeem (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+theorem claimRedeemFrame (bounds : AgaveTxBounds c ms sg ix)
     (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.redeem c ms sg ix pid d calls) :
-    Funded pid d ∧ project pid c = project pid d := by
+    RewardFrame c d := by
   have row : Claims.redeem = exactly Move.count
       (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
         Move.redeem Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
   rw [row] at ran
   exact projectClaim (l := 1) 5 (Query.pure 0)
     (fun sig => (Proofs.claimRedeemBounds sig c.slot).2)
-    (fun sig => (Proofs.claimRedeemBounds sig c.slot).1) bounds live links ran
+    (fun sig => (Proofs.claimRedeemBounds sig c.slot).1) bounds links ran
 
+theorem projectClaimSplit (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.split c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d :=
+  projectRewardFrame live (claimSplitFrame bounds links ran)
+
+theorem projectClaimMerge (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.merge c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d :=
+  projectRewardFrame live (claimMergeFrame bounds links ran)
+
+theorem projectClaimRedeem (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.redeem c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d :=
+  projectRewardFrame live (claimRedeemFrame bounds links ran)
 
 end Percolator.Futarchy.GovernanceBridge

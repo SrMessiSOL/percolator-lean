@@ -48,7 +48,7 @@ theorem calleeRow {pid : Pubkey} {op : UInt8} {rest : List UInt8}
       rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, policy, unlinked, ok, after, rfl⟩
   obtain ⟨long, handler, mem, done⟩ := linkedRow bounds full
   have first : byteArrayRead ix 0 = op := by
-    rw [byteArrayRead, dif_pos long]
+    rw [byteArrayRead, dite_eq_left long]
     change ix.data[0]'long = op
     rw [← Array.getElem_toList]
     simp [data]
