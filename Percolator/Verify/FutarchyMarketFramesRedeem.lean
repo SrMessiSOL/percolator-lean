@@ -18,8 +18,8 @@ open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Ve
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.Query LeanSVM.Verify.DslBoundCpiExt
 open Percolator.Futarchy.LP
 
-set_option maxHeartbeats 3500000
-set_option maxRecDepth 8192
+set_option maxHeartbeats 300000
+set_option maxRecDepth 2048
 
 variable {c d : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
   {pid : Pubkey} {calls : List CpiCall} {host : VerifyCpiHandler}
@@ -51,6 +51,9 @@ theorem lpRedeemCall (isQuote : Bool) (bounds : AgaveTxBounds c ms sg ix)
   obtain ⟨st, post, own, same, stack, now, unix, none, -, privilegesAre, lensAre, rent,
     -, -, run, rfl, -⟩ := ran
   obtain ⟨_, inner⟩ := exactly_ok bounds same run (by decide)
+  have signed : Handler.signedEntryWith lpGate (Redeem.handler isQuote) Redeem.claim
+      (fun _ _ _ => true) Err.invalidArgument (by rfl) (fun _ _ _ => rfl) ACC_MEM_LO st = .ok () post :=
+    inner
   have clock : st.sysvars = c.sysvars := by
     simp only [SvmState.sysvars, Chain.sysvars, now, unix, rent]
   obtain ⟨count, v, new, b, w, before, done, is, unique, full, -, -, -, -, -, -, -, -, stores, frame,
@@ -59,7 +62,7 @@ theorem lpRedeemCall (isQuote : Bool) (bounds : AgaveTxBounds c ms sg ix)
       (when_ := fun _ _ _ => true) (dupErr := Err.invalidArgument) (owned := rfl)
       (unsigned := fun _ _ _ => rfl) (fun s => (Proofs.lpRedemptionBounds isQuote s c.slot).2)
       (fun s => (Proofs.lpRedemptionBounds isQuote s c.slot).1)
-      bounds same stack now none inner (by decide)
+      bounds same stack now none signed (by decide)
   subst is
   let idx := prefixIndex Redeem.count count
   let x := trailingInputs c ms sg ix pid idx Redeem.count
@@ -85,13 +88,14 @@ theorem lpRedeemCall (isQuote : Bool) (bounds : AgaveTxBounds c ms sg ix)
       before.stackSp.toNat ≤ STACK_MEM_HI.toNat := by
     rw [low]
     exact ⟨Nat.le_of_ble_eq_true rfl, Nat.le_of_ble_eq_true rfl⟩
-  have got := claimRawStepProgram redeemSized (v := v) (new := new) (slot := c.slot)
+  have got := claimRawStepProgram (pid := pid) (s := before) (t := done)
+    (err := Redeem.claim.err) redeemSized (v := v) (new := new) (slot := c.slot)
     (signer := signer) bounds count unique (dirty := []) (by simp) memory room
     (privileges.trans privilegesAre) (lens.trans lensAre) (sys.trans clock) program call
   rw [handler, own] at got
   have known : AfterCall host pid [5] (Handler.calledWith x Redeem.claim () c.slot ()) c
       (commitIx c ms sg done) :=
-    got.of_same (fun k => wrote.others k (by simp)) rfl
+    got.of_same (c₀ := c) (fun k => wrote.others k (by simp)) rfl
   obtain ⟨mem, inv, mem', shown, accepted, others, answered⟩ := known
   have eq : ∀ k, (commitIx c ms sg post).acctOrEmpty k = (commitIx c ms sg done).acctOrEmpty k := by
     intro k
