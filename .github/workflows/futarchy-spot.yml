@@ -38,7 +38,7 @@ jobs:
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
       - name: Verify selected modules
-        run: lake build --wfail Percolator.Verify.FutarchySeedFrames
+        run: lake build --wfail Percolator.Verify.FutarchySeedFramesAward Percolator.Verify.CpiBoundsSpans Percolator.Verify.FutarchyClaimFrames
       - name: Save this fork's Lean objects
         if: ${{ !cancelled() }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809

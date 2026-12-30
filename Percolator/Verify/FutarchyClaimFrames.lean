@@ -1,0 +1,283 @@
+import LeanSVM.Verify.BurnAccepted
+import LeanSVM.Verify.MintToMinted
+import LeanSVM.Verify.TransactionTransfer
+import LeanSVM.Verify.TransactionHandlerPda
+import LeanSVM.Verify.DslLedgerExt
+import Percolator.Verify.FutarchyRewardFrames
+import Percolator.Futarchy.Proofs.ClaimBounds
+
+/-!
+# Claim CPIs and proposal history
+
+Split, merge and redemption execute three calls each. The two outcome
+calls are raw MintTo or Burn calls. The other call uses TransferChecked.
+The lemmas below separate the raw call linkage from the token semantics.
+The linkage still has to be discharged on actual intermediate states.
+-/
+set_option autoImplicit false
+namespace Percolator.Futarchy.GovernanceBridge
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Verify.CheckedDispatch
+open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.TxForward LeanSVM.Verify.TxCommitFrame
+open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslPdaExt
+open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.Query Percolator.Futarchy.Claims
+
+set_option maxHeartbeats 3500000
+set_option maxRecDepth 8192
+
+variable {c d e : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+  {pid mint wallet auth : Pubkey} {calls : List CpiCall} {amount : UInt64}
+  {cpi : VerifyCpiHandler}
+
+private theorem joinFrames (one : RewardFrame c d) (two : RewardFrame d e) :
+    RewardFrame c e := by
+  intro k
+  refine ⟨(two k).1.trans (one k).1, fun w => ?_⟩
+  have a := (one k).2 w
+  exact ((two k).2 (a.symm ▸ w)).trans a
+
+private theorem tokenPair (mintLen : (c.acctOrEmpty mint).data.size = 82)
+    (walletLen : (c.acctOrEmpty wallet).data.size = 165)
+    (mintNow : (d.acctOrEmpty mint).data.size = (c.acctOrEmpty mint).data.size)
+    (walletNow : (d.acctOrEmpty wallet).data.size = (c.acctOrEmpty wallet).data.size)
+    (rest : ∀ k, k ≠ mint → k ≠ wallet → d.acctOrEmpty k = c.acctOrEmpty k) :
+    RewardFrame c d := by
+  intro k
+  by_cases m : k = mint
+  · subst k
+    refine ⟨mintNow, fun h => False.elim ?_⟩
+    unfold GovernanceWidth at h
+    rw [mintLen] at h
+    exact absurd h (by decide)
+  by_cases w : k = wallet
+  · subst k
+    refine ⟨walletNow, fun h => False.elim ?_⟩
+    unfold GovernanceWidth at h
+    rw [walletLen] at h
+    exact absurd h (by decide)
+  rw [rest k m w]
+  exact ⟨rfl, fun _ => rfl⟩
+
+/-- Even when the caller's CPI handler admits nested calls, classic
+    MintTo has the modelled token semantics. -/
+theorem claimMintFrame (policy : CpiPolicyNested pid cpi)
+    (apart : [mint, wallet, auth].Nodup)
+    (made : AfterCall cpi splTokenProgId (SplMintTo.data amount)
+      (SplMintTo.accounts mint wallet auth) c d) : RewardFrame c d := by
+  obtain ⟨mem, inv, mem', shown, accepted, others, answered⟩ := made
+  have model : ModelledInstruction splTokenProgId (SplMintTo.data amount) :=
+    .inr ⟨rfl, 7, by decide, rfl⟩
+  rw [policy.1 mem inv (model.isModelledCall shown)] at accepted
+  have got := SplMintTo.minted_of_answered shown apart accepted answered
+  refine tokenPair got.mintAccount.2 got.destination.2.1 got.mintBytes.2.1 got.destinationBytes.2.1 ?_
+  intro k m w
+  apply others
+  intro sign
+  simp [SplMintTo.accounts, m, w]
+
+/-- The burn can affect the delegate allowance. The lengths of the
+    mint and token account remain fixed. -/
+theorem claimBurnFrame (policy : CpiPolicyNested pid cpi)
+    (different : wallet ≠ mint) (other : mint ≠ auth)
+    (made : AfterCall cpi splTokenProgId (SplBurn.data amount)
+      (SplBurn.accounts wallet mint auth) c d) : RewardFrame c d := by
+  obtain ⟨mem, inv, mem', shown, accepted, others, answered⟩ := made
+  have model : ModelledInstruction splTokenProgId (SplBurn.data amount) :=
+    .inr ⟨rfl, 8, by decide, rfl⟩
+  rw [policy.1 mem inv (model.isModelledCall shown)] at accepted
+  have got := SplBurn.burned shown different other accepted answered
+  refine tokenPair got.mintAccount.2 got.source.2.1 got.mintBytes.2.1 got.sourceBytes.2.1 ?_
+  intro k m w
+  apply others
+  intro sign
+  simp [SplBurn.accounts, m, w]
+
+private theorem payFrame (b : TxSlotBundle c ms sg ix pid ms.length)
+    (idx : Fin Move.count → Fin ms.length) (full : ∀ i, b.nonDup (idx i) = true)
+    (spl : SplTransferCall (Fin Move.count) Balances Plan) (classic : spl.programs = .classic)
+    {dirty : List (Fin ms.length)} {s t : SvmState} {v : Balances} {new : Plan}
+    (previous : RewardFrame c (commitIx c ms sg s))
+    (policy : CpiPolicyNested pid s.cpiHandler) (memory : MemStackOr b.sPre s (dirtyData b dirty))
+    (low : spl.auth.minStack ≤ s.stackSp.toNat) (high : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (caller : s.callerProgramId = pubkeyToBytes pid) (privileges : s.callerSlotPrivileges = b.sPre.callerSlotPrivileges)
+    (lens : s.callerSlots = b.sPre.callerSlots)
+    (src : idx spl.src ∉ dirty) (dst : idx spl.dst ∉ dirty) (different : idx spl.src ≠ idx spl.dst)
+    (run : spl.run v new (Query.slotCursor b idx) s = .ok () t) :
+    RewardFrame c (commitIx c ms sg t) := by
+  obtain ⟨allowed, result⟩ := spl.transferred b idx full policy memory low high caller privileges lens
+    src dst different run (final := t) (fun _ _ => rfl)
+  rw [classic] at allowed
+  have tok : b.key (idx spl.tokProg) = splTokenProgId := by
+    change (b.key (idx spl.tokProg) == splTokenProgId) = true at allowed
+    exact eq_of_beq allowed
+  obtain ⟨_, moved, other⟩ := result tok
+  intro k
+  by_cases from_ : k = b.key (idx spl.src)
+  · subst k
+    refine ⟨moved.sourceBytes.2.1, fun h => False.elim ?_⟩
+    unfold GovernanceWidth at h
+    rw [moved.source.2.1] at h
+    exact absurd h (by decide)
+  by_cases to_ : k = b.key (idx spl.dst)
+  · subst k
+    refine ⟨moved.destinationBytes.2.1, fun h => False.elim ?_⟩
+    unfold GovernanceWidth at h
+    rw [moved.destination.2.1] at h
+    exact absurd h (by decide)
+  have equal : (commitIx c ms sg t).acctOrEmpty k = (commitIx c ms sg s).acctOrEmpty k := by
+    unfold Chain.acctOrEmpty
+    rw [other k from_ to_]
+  rw [equal]
+  exact previous k
+
+
+/-- Raw-call obligations for an actual three-call handler. The split's
+    first transfer and the withdrawals after both burns are interpreted
+    from the run by `payFrame`. Only the two raw instructions still need
+    `AfterCall` witnesses and the intermediate state for the withdrawal. -/
+def ClaimLinks (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (pid : Pubkey) : Prop :=
+  ∀ (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length),
+    (∀ i, b.nonDup (idx i) = true) → (∀ i j, idx i = idx j → i = j) →
+    ∀ (s t : SvmState) (v : Balances) (new : Plan) (sig : PdaSigner (Fin Move.count))
+      (l : UInt64) (op : UInt8) (q : Query (Fin Move.count) l.toNat UInt64),
+    MemStackOr b.sPre s (dirtyData b (slotsListN 1 fun _ => idx Move.record)) →
+    s.stackSp = STACK_MEM_HI - 184 → CpiPolicyNested pid s.cpiHandler →
+    PinnedUnlinked s.linkedCalleeProgs → s.callerProgramId = pubkeyToBytes pid →
+    s.callerSlotPrivileges = b.sPre.callerSlotPrivileges → s.callerSlots = b.sPre.callerSlots →
+    s.sysvars = c.sysvars →
+    (Move.handler (l := l) op q sig c.slot).after v c.slot new (Query.trailingCursor b idx Move.count) s = .ok () t →
+    let key := fun i => b.key (idx i)
+    let atState := fun u => commitIx c ms sg u
+    if op = 3 then
+      ∃ u w : SvmState, Move.deposit.run v new (Query.slotCursor b idx) s = .ok () u ∧
+        AfterCall s.cpiHandler splTokenProgId (SplMintTo.data new.pass)
+          (SplMintTo.accounts (key Move.passMint) (key Move.passTokens) (key Move.authority))
+          (atState u) (atState w) ∧
+        AfterCall s.cpiHandler splTokenProgId (SplMintTo.data new.fail)
+          (SplMintTo.accounts (key Move.failMint) (key Move.failTokens) (key Move.authority))
+          (atState w) (atState t)
+    else
+      ∃ u w : SvmState,
+        AfterCall s.cpiHandler splTokenProgId (SplBurn.data new.pass)
+          (SplBurn.accounts (key Move.passTokens) (key Move.passMint) (key Move.user))
+          (atState s) (atState u) ∧
+        AfterCall s.cpiHandler splTokenProgId (SplBurn.data new.fail)
+          (SplBurn.accounts (key Move.failTokens) (key Move.failMint) (key Move.user))
+          (atState u) (atState w) ∧
+        Move.withdraw.run v new (Query.slotCursor b idx) w = .ok () t ∧
+        ∃ dirty, MemStackOr b.sPre w (dirtyData b dirty) ∧
+          idx Move.escrow ∉ dirty ∧ idx Move.underlying ∉ dirty ∧
+          Move.withdraw.auth.minStack ≤ w.stackSp.toNat ∧ w.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
+          w.cpiHandler = s.cpiHandler ∧ w.callerProgramId = s.callerProgramId ∧
+          w.callerSlotPrivileges = s.callerSlotPrivileges ∧ w.callerSlots = s.callerSlots
+
+private theorem linkedEffects (links : ClaimLinks c ms sg ix pid)
+    (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length)
+    (full : ∀ i, b.nonDup (idx i) = true) (inj : ∀ i j, idx i = idx j → i = j)
+    {s t : SvmState} {v : Balances} {new : Plan} {sig : PdaSigner (Fin Move.count)}
+    {l : UInt64} {op : UInt8} {q : Query (Fin Move.count) l.toNat UInt64}
+    (frame : RewardFrame c (commitIx c ms sg s))
+    (memory : MemStackOr b.sPre s (dirtyData b (slotsListN 1 fun _ => idx Move.record)))
+    (low : s.stackSp = STACK_MEM_HI - 184) (policy : CpiPolicyNested pid s.cpiHandler)
+    (unlinked : PinnedUnlinked s.linkedCalleeProgs) (caller : s.callerProgramId = pubkeyToBytes pid)
+    (privileges : s.callerSlotPrivileges = b.sPre.callerSlotPrivileges)
+    (lens : s.callerSlots = b.sPre.callerSlots) (sys : s.sysvars = c.sysvars)
+    (run : (Move.handler (l := l) op q sig c.slot).after v c.slot new
+      (Query.trailingCursor b idx Move.count) s = .ok () t) :
+    RewardFrame c (commitIx c ms sg t) := by
+  have calls := links b idx full inj s t v new sig l op q memory low policy unlinked caller privileges lens sys run
+  dsimp only at calls
+  have apart (i j : Fin Move.count) (diff : i ≠ j) : idx i ≠ idx j := fun h => diff (inj i j h)
+  have distinct (i j : Fin Move.count) (diff : i ≠ j) : b.key (idx i) ≠ b.key (idx j) :=
+    txAccSpecs_nonDup_key_ne c ms sg (idx i).isLt (idx j).isLt (fun h => apart i j diff (Fin.ext h))
+      (b.hNonDup _ (full i)) (b.hNonDup _ (full j))
+  split at calls
+  · obtain ⟨u, w, paid, yes, no⟩ := calls
+    have clean (i : Fin Move.count) (ne : Move.record ≠ i) :
+        idx i ∉ slotsListN 1 (fun _ => idx Move.record) := fun h => by
+      obtain ⟨_, same⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp h
+      exact ne (inj _ _ same)
+    have paidFrame := payFrame b idx full Move.deposit rfl frame policy memory
+      (by rw [low]; decide) (by rw [low]; decide) caller privileges lens
+      (clean Move.underlying (by decide)) (clean Move.escrow (by decide))
+      (apart Move.underlying Move.escrow (by decide)) (v := v) (new := new) paid
+    have triple (i j : Fin Move.count) (ij : i ≠ j) (ia : i ≠ Move.authority) (ja : j ≠ Move.authority) :
+        [b.key (idx i), b.key (idx j), b.key (idx Move.authority)].Nodup := by
+      simp [distinct i j ij, distinct i Move.authority ia, distinct j Move.authority ja]
+    exact joinFrames (joinFrames paidFrame
+      (claimMintFrame policy (triple Move.passMint Move.passTokens (by decide) (by decide) (by decide)) yes))
+      (claimMintFrame policy (triple Move.failMint Move.failTokens (by decide) (by decide) (by decide)) no)
+  · obtain ⟨u, w, yes, no, pay, _, mem, src, dst, lo, hi, handler, from_, privs, slots⟩ := calls
+    have one := claimBurnFrame policy (distinct Move.passTokens Move.passMint (by decide))
+      (distinct Move.passMint Move.user (by decide)) yes
+    have two := claimBurnFrame policy (distinct Move.failTokens Move.failMint (by decide))
+      (distinct Move.failMint Move.user (by decide)) no
+    exact payFrame b idx full Move.withdraw rfl (joinFrames (joinFrames frame one) two) (handler.symm ▸ policy)
+      mem lo hi (from_.trans caller) (privs.trans privileges) (slots.trans lens) src dst
+      (apart Move.escrow Move.underlying (by decide)) (v := v) (new := new) pay
+
+private theorem projectClaim {l : UInt64} (op : UInt8) (q : Query (Fin Move.count) l.toNat UInt64)
+    (safe : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Safe)
+    (bounded : ∀ sig, (Move.handler (l := l) op q sig c.slot).toUpdateN.Bounded)
+    (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c) (links : ClaimLinks c ms sg ix pid)
+    (ran : RanCalling (exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        (Move.handler (l := l) op q) Err.invalidArgument) Err.invalidArgument) c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
+  obtain ⟨count, v, new, b, before, done, saw, _, sat, _, _, _, at_, memory, low, _, _, _, policy,
+    unlinked, caller, privileges, lens, _, wrote, after, agree, _, _, sys⟩ :=
+    Handler.ran_pda (Move.handler (l := l) op q) safe bounded bounds inner (by decide)
+  let idx := prefixIndex Move.count count
+  have inj : ∀ i j, idx i = idx j → i = j := fun i j same => Fin.ext (by
+    have := congrArg Fin.val same
+    exact this)
+  have initial : RewardFrame c (commitIx c ms sg before) := by
+    refine rewardFrame (WroteBut.of_agree (passed := []) wrote (fun _ _ => rfl) rfl) ?_ (by intro _ h; cases h)
+    intro p mem
+    obtain ⟨i, rfl⟩ := List.mem_ofFn.mp mem
+    exact rewardRecordFrame saw (sat _ (List.Mem.head _)) rfl (size := 176) rfl (by decide)
+  have complete := linkedEffects links b idx (fun i => (at_ i).1) inj (l := l) (op := op) (q := q)
+    (v := v) (new := new) initial memory low policy unlinked caller privileges lens sys after
+  apply projectRewardFrame live
+  intro k
+  have same : d.acctOrEmpty k = (commitIx c ms sg done).acctOrEmpty k := by
+    unfold Chain.acctOrEmpty
+    rw [agree]
+  rw [same]
+  exact complete k
+
+theorem projectClaimSplit (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.split c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  have row : Claims.split = exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        Move.split Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  exact projectClaim (l := 9) 3 (Query.arg 1)
+    (fun sig => (Proofs.claimSplitBounds sig c.slot).2)
+    (fun sig => (Proofs.claimSplitBounds sig c.slot).1) bounds live links ran
+
+theorem projectClaimMerge (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.merge c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  have row : Claims.merge = exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        Move.merge Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  exact projectClaim (l := 9) 4 (Query.arg 1)
+    (fun sig => (Proofs.claimMergeBounds sig c.slot).2)
+    (fun sig => (Proofs.claimMergeBounds sig c.slot).1) bounds live links ran
+
+theorem projectClaimRedeem (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (links : ClaimLinks c ms sg ix pid) (ran : RanCalling Claims.redeem c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  have row : Claims.redeem = exactly Move.count
+      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
+        Move.redeem Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  exact projectClaim (l := 1) 5 (Query.pure 0)
+    (fun sig => (Proofs.claimRedeemBounds sig c.slot).2)
+    (fun sig => (Proofs.claimRedeemBounds sig c.slot).1) bounds live links ran
+
+end Percolator.Futarchy.GovernanceBridge
