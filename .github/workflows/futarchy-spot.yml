@@ -37,6 +37,13 @@ jobs:
           path: .lake/build
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
+      - name: Build all prerequisite proof modules
+        run: lake build --wfail LeanSVM.Compiler.DataLenBoundsVCTest LeanSVM.Verify.BurnAccepted LeanSVM.Verify.CallOurs LeanSVM.Verify.DslAuto LeanSVM.Verify.DslLedgerExt LeanSVM.Verify.ExactAccounts LeanSVM.Verify.MintToMinted LeanSVM.Verify.TransactionHandlerCreate LeanSVM.Verify.TransactionHandlerPda LeanSVM.Verify.TransactionTransfer LeanSVM.Verify.TransferAccepted LeanSVM.Verify.TypedRecordLemmas Percolator.Futarchy.Proofs.ClaimBounds Percolator.Futarchy.Proofs.Clock Percolator.Futarchy.Proofs.LP Percolator.Futarchy.Proofs.SpotBounds Percolator.Verify.CpiBoundsAlloc Percolator.Verify.CpiBoundsSound Percolator.Verify.FutarchyBidFrames Percolator.Verify.FutarchyEffects Percolator.Verify.FutarchyMarketFrames Percolator.Verify.FutarchyOpening Percolator.Verify.FutarchyRewardFrames Percolator.Verify.FutarchySeedFrames Percolator.Verify.FutarchySeedFramesAward Percolator.Verify.FutarchySweeps
+      - name: Reuse the additional pinned verification dependencies
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: post-cpi-lean-svm-v2-${{ hashFiles('lean-toolchain','lake-manifest.json') }}
       - name: Check each changed proof with bounded elaboration time
         run: |
           set -uo pipefail
