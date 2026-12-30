@@ -1,7 +1,7 @@
 import Lean
 import LeanSVM.Compiler.CertifyDriver
 import LeanSVM.Compiler.DataLenBoundsCertify
-import Percolator.Verify.FutarchyFrontIR
+import Percolator.Verify.FutarchyPinnedIR
 
 /-!
 Check the exact optimized program from the strict compiler. Search up to 32
@@ -26,19 +26,6 @@ theorem accepted {p : Program} {arity : Nat} {c : DataLenBoundsCert}
   have ok := (Option.filter_eq_some_iff.mp h).2
   simpa only [Bool.and_eq_true, decide_eq_true_eq] using ok
 
-/-- A CPI in a helper disqualifies its contract at every search depth.
-    This says nothing about whether a particular call site is reachable. -/
-theorem helperContract {p : Program} {c : DataLenBoundsCert} {f : Func}
-    {label : String} {hc : FuncDataLenCert}
-    (h : checkDataLenBounds c p = true)
-    (member : (label, hc) ∈ c.helpers)
-    (lookup : p.helpers.toList.find? (fun g => g.labelPrefix == label) = some f) :
-    funcHasNoCpi f = true := by
-  simp only [checkDataLenBounds, Bool.and_eq_true, List.all_eq_true] at h
-  have checked := h.2 (label, hc) member
-  simp only [lookup, Bool.and_eq_true] at checked
-  exact checked.1
-
 /-- Independent of the slot count, rank, register facts and helper contracts. -/
 theorem unsupportedSyscall (slots rank : Nat) (helpers : List Func) (contracts : HelperCerts)
     (env : DataLenEnv) (dest : Option VReg) (sym : String) (args : Array VReg)
@@ -46,22 +33,6 @@ theorem unsupportedSyscall (slots rank : Nat) (helpers : List Func) (contracts :
     (c : isStackOutSyscall sym = false) (d : isCpiSyscall sym = false) :
     checkAndStepStmt slots rank helpers contracts env (.syscall dest sym args) = none := by
   simp [checkAndStepStmt, checkAndStepStmtCore, a, b, c, d]
-
-/-- The checker cannot select any helper contract for a call to a procedure
-    containing CPI. This is independent of the arity and inference depth. -/
-theorem noCpiLookup {p : Program} {c : DataLenBoundsCert} {f : Func}
-    {label : String} (rank : Nat) (env : DataLenEnv) (args : Array VReg)
-    (valid : checkDataLenBounds c p = true)
-    (lookup : p.helpers.toList.find? (fun g => g.labelPrefix == label) = some f)
-    (invokes : funcHasNoCpi f = false) :
-    c.helpers.find? (fun pair => pair.1 == label && callAccepts rank env f args pair.2) = none := by
-  apply List.find?_eq_none.mpr
-  rintro ⟨name, hc⟩ mem
-  by_cases eq : name = label
-  · subst name
-    have impossible := helperContract valid mem lookup
-    simp [invokes] at impossible
-  · simp [eq]
 
 /-- Direct calls are reported independently of the certificate's control-flow
     facts. A syntactic site alone is not a witness of runtime reachability. -/
@@ -235,6 +206,8 @@ def main (args : List String) : IO UInt32 := do
             unless Percolator.Futarchy.Optimized.Arity.accepts f route.opcode do
               IO.eprintln s!"Unmatched arity: {route.opcode} {f.name}"
         return 1
+      if Percolator.Futarchy.Optimized.cpiRoute r.optProg 3 then
+        IO.println "CHECKED blocker: opcode 3 selects a CPI helper under the pinned checker"
       IO.println "CHECKED routes: all 30 opcodes and both arity guards in each helper"
       IO.println "CHECKED prefix: count, marker, length, stride, loop, ix_len and opcode (full slots)"
       IO.println "REJECTED mutation: length offset 80 changed to 88"

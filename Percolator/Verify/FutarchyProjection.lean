@@ -16,6 +16,8 @@ The ordinary writes below target records larger than either governance
 layout. Bound these writes using each production handler's account specs,
 then split the actual dispatch table exhaustively. The outstanding premise
 is limited to the rows with calls to other handlers or programs.
+For a concrete execution, a finite check of just their writable keys
+discharges that obligation using the actual committed account states.
 -/
 set_option autoImplicit false
 
@@ -368,5 +370,186 @@ theorem projectsCallsOfCpiFrames {gov : Deployment} (frame : CpiFrames gov) : Pr
   rw [reached.1, dispatch] at ran
   obtain ⟨_, handler, mem, executed⟩ := RanCalling.row bounds ran (by decide)
   exact projectRow (byteArrayRead data 0, handler) mem bounds live executed (frame reached live step)
+
+/-- A CPI instruction's inputs and committed result. The equality to the
+    real transaction is carried by RecordedStep, never supplied by a flag. -/
+structure Snapshot where
+  before : Chain
+  metas : List TxAccMeta
+  data : ByteArray
+  after : Chain
+
+/-- A new visible record is just as important as losing an old one.
+    This conservative test rejects a writable governance record even if
+    the call would have left it alone. -/
+def hiddenPair (pid : Pubkey) (a b : ChainAcct) : Bool :=
+  @decide (¬ Visible pid a ∧ ¬ Visible pid b) (by unfold Visible; infer_instance)
+
+/-- Read only the writable keys in this instruction. If the same key is
+    listed twice, a writable appearance is enough to trigger the check. -/
+def checkSnapshot (pid : Pubkey) (s : Snapshot) : Bool :=
+  s.metas.all fun m =>
+    if m.isWritable then
+      hiddenPair pid (s.before.acctOrEmpty m.key) (s.after.acctOrEmpty m.key)
+    else true
+
+/-- Executable certificate check. No enumeration of all possible account
+    keys, deployments or transactions is needed. -/
+def checkTrace (pid : Pubkey) (log : List Snapshot) : Bool :=
+  log.all (checkSnapshot pid)
+
+/-- An actual entry, accompanied on each outstanding opcode by the exact
+    before/after snapshot in the checked trace. -/
+def RecordedStep (gov : Deployment) (log : List Snapshot) (a : Chain) (op : TxEntry) (b : Chain) : Prop :=
+  EntryStep gov a op b ∧
+    match op with
+    | .ours metas _ data _ => byteArrayRead data 0 ∈ pendingRows → ⟨a, metas, data, b⟩ ∈ log
+    | .other _ => True
+
+variable {gov inc : Deployment} {log : List Snapshot} {es : List TxEntry}
+
+theorem checkSnapshot_sound (live : Funded gov.progId c)
+    (step : EntryStep gov c (.ours ms sg ix calls) d)
+    (ok : checkSnapshot gov.progId ⟨c, ms, ix, d⟩ = true) :
+    Funded gov.progId d ∧ project gov.progId c = project gov.progId d := by
+  refine preserveHidden live fun k => ?_
+  cases w : metaIsWritable ms k with
+  | false =>
+    left
+    cases step with
+    | ours =>
+      unfold Chain.acctOrEmpty
+      rw [commitIx_readOnly_eq _ _ _ _ w]
+  | true =>
+    right
+    simp only [metaIsWritable, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at w
+    obtain ⟨m, mem, key, write⟩ := w
+    unfold checkSnapshot at ok
+    have checked := List.all_eq_true.mp ok m mem
+    simp only [write, ↓reduceIte, key, hiddenPair] at checked
+    exact of_decide_eq_true checked
+
+/-- All 30 opcodes of the deployed table, conditional only on the finite
+    check for the outstanding CPI rows in this particular trace. -/
+theorem projectsOnTrace (ok : checkTrace gov.progId log = true) :
+    ProjectsOn gov (RecordedStep gov log) := by
+  intro a b metas signers data trace reached live step
+  obtain ⟨run, listed⟩ := step
+  obtain ⟨bounds, ran⟩ := run.ranCalling
+  have dispatch : Timed.dispatch = dispatchRows Timed.rows Err.invalidInstructionData :=
+    funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [reached.1, dispatch] at ran
+  obtain ⟨_, handler, mem, executed⟩ := RanCalling.row bounds ran (by decide)
+  refine projectRow (byteArrayRead data 0, handler) mem bounds live executed fun pending => ?_
+  unfold checkTrace at ok
+  exact checkSnapshot_sound live run (List.all_eq_true.mp ok _ (listed pending))
+
+/-- The trace must also cover the prefix from deployment. This prevents
+    supplying an arbitrary starting ledger with reused proposal numbers. -/
+def RecordedReach (gov : Deployment) (log : List Snapshot) (a : Chain) : Prop :=
+  gov.entrypoint = Timed.dispatch ∧ gov.progId ≠ systemProgId ∧
+  ∃ start past, StartsNew gov.progId start ∧ HistoryPath (RecordedStep gov log) start past a
+
+private theorem forgetLog (path : HistoryPath (RecordedStep gov log) c es d) :
+    HistoryPath (EntryStep gov) c es d := by
+  induction path with
+  | nil => exact .nil _
+  | entry step _ ih => exact .entry step.1 ih
+  | reap _ ih => exact .reap ih
+  | time slot accts _ ih => exact .time slot accts ih
+
+private theorem extendLog (reached : RecordedReach gov log c)
+    (path : HistoryPath (RecordedStep gov log) c es d) : RecordedReach gov log d := by
+  obtain ⟨program, ne, start, _, fresh, before⟩ := reached
+  exact ⟨program, ne, start, _, fresh, path_append before path⟩
+
+/-- The original Incentives preservation contract on a checked history. -/
+theorem keepsCheckedHistory (ok : checkTrace gov.progId log = true)
+    (reached : RecordedReach gov log c) (path : HistoryPath (RecordedStep gov log) c es d) :
+    GovernanceKeeps gov.progId c d := by
+  obtain ⟨program, ne, a, _, fresh, before⟩ := reached
+  have start : Reached Timed.dispatch gov a := ⟨program, ne, a, [], fresh, .nil _⟩
+  have now : Reached Timed.dispatch gov c := ⟨program, ne, a, _, fresh, forgetLog before⟩
+  have active : Funded gov.progId a := fun k seen => (fresh.unowned k seen.1).elim
+  obtain ⟨live, prior⟩ := projectHistoryOn (gov := gov) (R := RecordedStep gov log)
+    (fun step => step.1) (projectsOnTrace ok) start active before
+  rw [startsBlank gov.progId a fresh] at prior
+  exact keeps prior (projectHistoryOn (gov := gov) (R := RecordedStep gov log)
+    (fun step => step.1) (projectsOnTrace ok) now live path).2
+
+/-- Match JoinedStep while retaining the actual Futarchy call and its
+    snapshot. The original JoinedStep erases these details on the
+    Incentives side of a governance instruction. -/
+inductive RecordedJoined (inc gov : Deployment) (log : List Snapshot) : Chain → TxEntry → Chain → Prop where
+  | incentives {a b metas signers data trace} (run : EntryStep inc a (.ours metas signers data trace) b)
+      (forGov : Strangers gov a b) : RecordedJoined inc gov log a (.ours metas signers data trace) b
+  | governance {a b metas signers data trace} (run : RecordedStep gov log a (.ours metas signers data trace) b)
+      (forInc : Strangers inc a b) : RecordedJoined inc gov log a (.other gov.progId) b
+  | third {a b p} (forInc : Strangers inc a b) (forGov : Strangers gov a b) : RecordedJoined inc gov log a (.other p) b
+
+private theorem logOthers (other : Strangers gov c d) :
+    ∃ seen, HistoryPath (RecordedStep gov log) c seen d := by
+  induction other with
+  | nil => exact ⟨_, .nil _⟩
+  | step run _ ih =>
+    obtain ⟨_, tail⟩ := ih
+    exact ⟨_, .entry (e := .other _) ⟨run, trivial⟩ tail⟩
+
+private theorem splitRecorded {op : TxEntry} (step : RecordedJoined inc gov log c op d) :
+    JoinedStep inc gov c op d ∧ ∃ seen, HistoryPath (RecordedStep gov log) c seen d := by
+  cases step with
+  | incentives run other => exact ⟨.incentives run other, logOthers other⟩
+  | governance run other => exact ⟨.governance run.1 other, _, .entry run (.nil _)⟩
+  | third other forGov => exact ⟨.third other forGov, logOthers forGov⟩
+
+private theorem splitHistory (path : HistoryPath (RecordedJoined inc gov log) c es d) :
+    HistoryPath (JoinedStep inc gov) c es d ∧ ∃ seen, HistoryPath (RecordedStep gov log) c seen d := by
+  induction path with
+  | nil => exact ⟨.nil _, _, .nil _⟩
+  | entry step _ ih =>
+    obtain ⟨run, _, start⟩ := splitRecorded step
+    obtain ⟨tail, _, rest⟩ := ih
+    exact ⟨.entry run tail, _, path_append start rest⟩
+  | reap _ ih =>
+    obtain ⟨tail, _, rest⟩ := ih
+    exact ⟨.reap tail, _, .reap rest⟩
+  | time slot accts _ ih =>
+    obtain ⟨tail, _, rest⟩ := ih
+    exact ⟨.time slot accts tail, _, .time slot accts rest⟩
+
+private theorem governedChecked (ok : checkTrace gov.progId log = true)
+    (reached : RecordedReach gov log c) (path : HistoryPath (RecordedJoined inc gov log) c es d) :
+    HistoryPath (GovernedStep inc gov.progId) c es d := by
+  induction path with
+  | nil => exact .nil _
+  | entry step _ ih =>
+    obtain ⟨run, _, way⟩ := splitRecorded step
+    refine .entry ⟨?_, keepsCheckedHistory ok reached way⟩ (ih (extendLog reached way))
+    cases run with
+    | incentives run _ => exact .inl run
+    | governance _ other => exact .inr other
+    | third other _ => exact .inr other
+  | reap _ ih => exact .reap (ih (extendLog reached (.reap (.nil _))))
+  | time slot accts _ ih => exact .time slot accts (ih (extendLog reached (.time slot accts (.nil _))))
+
+/-- At most one use in any checked execution. No global ProjectsCalls
+    or CpiFrames premise. As for the original theorem, the two uses may
+    have different kinds and intervening transactions may close records. -/
+theorem proposalUsedOnceOnTrace (inc gov : Deployment) (cfg : Pubkey) (number : UInt64)
+    (c₁ c₁' c₂ c₂' : Chain) (between : List TxEntry) (log : List Snapshot)
+    (ok : checkTrace gov.progId log = true) (reached : Reached entry inc c₁)
+    (onChain : RecordedReach gov log c₁)
+    (use₁ : Uses inc gov cfg number c₁ c₁') (use₂ : Uses inc gov cfg number c₂ c₂')
+    (path : HistoryPath (RecordedJoined inc gov log) c₁' between c₂) : False := by
+  obtain ⟨_, _, _, _, step₁⟩ := use₁.step
+  have prior : ∃ seen, HistoryPath (RecordedStep gov log) c₁ seen c₁' := by
+    cases step₁ with
+    | incentives _ other => exact logOthers other
+  obtain ⟨_, first⟩ := prior
+  obtain ⟨joined, _, later⟩ := splitHistory path
+  exact proposalUsedOnceOfKeeps inc gov cfg number c₁ c₁' c₂ c₂' between reached use₁ use₂ joined
+    (keepsCheckedHistory ok onChain first)
+    (keepsCheckedHistory ok onChain (path_append first later))
+    (governedChecked ok (extendLog onChain first) path)
 
 end Percolator.Futarchy.GovernanceBridge

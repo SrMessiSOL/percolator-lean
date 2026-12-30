@@ -31,7 +31,8 @@ def callState (f : Func) (c : IRCursor) : IRState :=
   initFuncIRState f [c.st.vregs 0] c.st.mem (c.st.stackPtr + 4096) c.st.rodataBase c.st.rodataBytes
 
 def AtHandler (p : Program) (l : DataLenLayout) (x : Input) (c : IRCursor) : Prop :=
-  c.Ret 12884901888 x.initMem x.hostState ∨
+  ((l.ixLen = 0 ∨ ∀ r ∈ routes, r.opcode ≠ loadBytes x.initMem l.ixBase .b1) ∧
+    c.Ret 12884901888 x.initMem x.hostState) ∨
   (0 < l.ixLen ∧ c.func = p.entry ∧ c.st.mem = x.initMem ∧ c.env = x.hostState ∧
     c.st.vregs 0 = x.ptr ∧ ∃ r ∈ routes, r.opcode = loadBytes x.initMem l.ixBase .b1 ∧
     c.bid = r.bid ∧ c.stmts = [.callTagWord r.tag r.word r.label #[0]] ∧

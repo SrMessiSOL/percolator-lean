@@ -106,10 +106,11 @@ private theorem handlerFacts {r : Route} (ok : checkHandler p r = true) :
     exact ⟨block, imm, f, found, args⟩
   · contradiction
 
-/-- A returned error or the actual tagged call, with its input register
-    still pointing at the serialized transaction. -/
+/-- Only an empty or unrecognized instruction can take the error exit.
+    Otherwise the selected call still points at the serialized transaction. -/
 def Routed (p : Program) (l : DataLenLayout) (x : Input) (out : IRCursor) : Prop :=
-  out.Ret 12884901888 x.initMem x.hostState ∨
+  ((l.ixLen = 0 ∨ ∀ r ∈ routes, r.opcode ≠ loadBytes x.initMem l.ixBase .b1) ∧
+    out.Ret 12884901888 x.initMem x.hostState) ∨
   (0 < l.ixLen ∧ out.func = p.entry ∧ out.st.mem = x.initMem ∧ out.env = x.hostState ∧
    out.st.vregs 0 = x.ptr ∧ ∃ r ∈ routes,
     r.opcode = loadBytes x.initMem l.ixBase .b1 ∧ out.bid = r.bid ∧
@@ -124,6 +125,7 @@ private theorem follow (r : Route) (rs : List Route) (b : Block)
     (found : hasBlock p.entry b) (test : b.term = branch r rs)
     (current : checkHandler p r = true) (later : checkLater p rs = true)
     (members : ∀ a ∈ r :: rs, a ∈ routes)
+    (cover : ∀ a ∈ routes, a.opcode = loadBytes x.initMem l.ixBase .b1 → a ∈ r :: rs)
     (st : IRState) (host : SvmMeta) (len : 0 < l.ixLen)
     (mem : st.mem = x.initMem) (env : host = x.hostState)
     (input : st.vregs 0 = x.ptr) (err : st.vregs 8 = 12884901888)
@@ -139,9 +141,19 @@ private theorem follow (r : Route) (rs : List Route) (b : Block)
   have miss : evalIRTerm b.term st = .jump (missTarget rs) (missArgs rs) := by
     rw [test]
     simp [branch, evalIRTerm, CmpOp.evalU64, immediate, hit]
+  have remaining : ∀ a ∈ routes, a.opcode = loadBytes x.initMem l.ixBase .b1 → a ∈ rs := by
+    intro a ha same
+    rcases List.mem_cons.mp (cover a ha same) with eq | laterMatch
+    · subst a
+      exact absurd (op.trans same.symm) hit
+    exact laterMatch
   cases rs with
   | nil =>
-    refine ⟨_, .jump rfl found miss empty rfl (.stop _), .inl ⟨rfl, _, empty, ?_, mem, env⟩⟩
+    have unknown : ∀ a ∈ routes, a.opcode ≠ loadBytes x.initMem l.ixBase .b1 := by
+      intro a ha same
+      cases remaining a ha same
+    refine ⟨_, .jump rfl found miss empty rfl (.stop _),
+      .inl ⟨.inr unknown, rfl, _, empty, ?_, mem, env⟩⟩
     change IRTermResult.ret (st.vregs 8) = _
     rw [err]
   | cons q qs =>
@@ -149,7 +161,7 @@ private theorem follow (r : Route) (rs : List Route) (b : Block)
     obtain ⟨⟨nextBlock, nextHandler⟩, more⟩ := later
     have next := of_decide_eq_true nextBlock
     obtain ⟨out, steps, result⟩ := follow q qs (laterTest q qs) empty next rfl nextHandler more
-      (fun a ha => members a (.tail _ ha)) st host len mem env input err op
+      (fun a ha => members a (.tail _ ha)) remaining st host len mem env input err op
     exact ⟨out, .jump rfl found miss next rfl steps, result⟩
 termination_by rs.length
 
@@ -157,8 +169,8 @@ termination_by rs.length
     already returned. A miss at the last comparison returns the same error. -/
 theorem routeSound (walk : checkWalk p = true) (ok : checkRoutes p = true)
     (parsed : Parsed p l x c) : ∃ out, Checked p l c out ∧ Routed p l x out := by
-  rcases parsed with ⟨_, ret⟩ | ⟨len, func, bid, stmts, mem, host, input, err, _, _, op⟩
-  · exact ⟨c, .stop _, .inl ret⟩
+  rcases parsed with ⟨empty, ret⟩ | ⟨len, func, bid, stmts, mem, host, input, err, _, _, op⟩
+  · exact ⟨c, .stop _, .inl ⟨.inl empty, ret⟩⟩
   obtain ⟨_, _, code⟩ := checkedShape walk
   obtain ⟨first, later⟩ := Bool.and_eq_true_iff.mp ok
   have eq : c = testing p opcodeBlock c.st c.env := by
@@ -166,7 +178,7 @@ theorem routeSound (walk : checkWalk p = true) (ok : checkRoutes p = true)
       c = ⟨c.func, c.bid, c.stmts, c.st, c.env⟩ := rfl
       _ = testing p opcodeBlock c.st c.env := by rw [func, bid, stmts]; rfl
   obtain ⟨out, steps, result⟩ := follow initialRoute laterRoutes opcodeBlock code.empty
-    code.opcode rfl first later (fun _ h => h) c.st c.env len mem host input err op
+    code.opcode rfl first later (fun _ h => h) (fun _ h _ => h) c.st c.env len mem host input err op
   exact ⟨out, eq.symm ▸ steps, result⟩
 
 end Percolator.Futarchy.Optimized
