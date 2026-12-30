@@ -1,15 +1,13 @@
-import LeanSVM.Verify.TransferAccepted
 import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.ExactAccounts
-import Percolator.Verify.FutarchyClaimFrames
+import Percolator.Verify.FutarchySeedPayment
 import Percolator.Verify.FutarchySeedFrames
 
 /-!
 # The two initial payments into the protocol pool
 
-The initial token transfer is recovered from the concrete invocation.
-The quote side still needs a call witness over the intermediate state.
-Neither payment requires a prior assumption on the governance ledger.
+Both token transfers are recovered from the invocation. Their byte
+footprints ensure that all governance accounts survive the two payments.
 -/
 set_option autoImplicit false
 namespace Percolator.Futarchy.GovernanceBridge
@@ -26,41 +24,6 @@ set_option maxRecDepth 8192
 variable {c d : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
   {pid : Pubkey} {calls : List CpiCall}
 
-private theorem activationTransfer {src dst auth : Pubkey} {amount : UInt64} {cpi : VerifyCpiHandler}
-    (policy : CpiPolicyNested pid cpi)
-    (different : src ≠ dst) (other : dst ≠ auth)
-    (made : AfterCall cpi splTokenProgId (SplTransfer.data amount)
-      (SplTransfer.accounts src dst auth) c d) : RewardFrame c d := by
-  obtain ⟨mem, inv, mem', shown, accepted, others, answered⟩ := made
-  have model : ModelledInstruction splTokenProgId (SplTransfer.data amount) :=
-    .inr ⟨rfl, 3, by decide, rfl⟩
-  rw [policy.1 mem inv (model.isModelledCall shown)] at accepted
-  have got := SplTransfer.transferred shown different other accepted answered
-  intro k
-  by_cases one : k = src
-  · subst k
-    refine ⟨got.sourceBytes.2.1, fun seen => False.elim ?_⟩
-    unfold GovernanceWidth at seen
-    rw [got.source.2.1] at seen
-    exact absurd seen (by decide)
-  by_cases two : k = dst
-  · subst k
-    refine ⟨got.destinationBytes.2.1, fun seen => False.elim ?_⟩
-    unfold GovernanceWidth at seen
-    rw [got.destination.2.1] at seen
-    exact absurd seen (by decide)
-  rw [others k (by intro s; simp [SplTransfer.accounts, one, two])]
-  exact ⟨rfl, fun _ => rfl⟩
-
-private theorem activationSized :
-    Handler.WellSized (Activate.send Activate.escrow Activate.baseDest Funding.coins) := by
-  refine ⟨by decide, fun _ _ _ => ?_, by decide, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
-  all_goals
-    simp only [Activate.send, BoundCpiSpecExt.unsigned]
-    first
-      | decide
-      | exact Nat.le_of_ble_eq_true rfl
-
 private theorem activationToken {t : UInt64} {x : Query.Inputs (Fin 8)} {a : Funding} {sign : PdaSigner (Fin 8)}
     (read : (activateHandler sign t).read.eval x = .ok a) : x.key Activate.token = splTokenProgId := by
   dsl_unpack activateHandler at read
@@ -73,36 +36,85 @@ private theorem activationSafe (s : PdaSigner (Fin 8)) (t : UInt64) :
 private theorem activationBounded (s : PdaSigner (Fin 8)) (t : UInt64) :
     (activateHandler s t).toUpdateN.Bounded := by dsl_bounded activateHandler s t
 
-/-- Only the quote call after the base transfer is left as a linkage premise.
-    It concerns a real successful pair and the exact states of its two instructions. -/
-def ActivationQuoteLink (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
-    (pid : Pubkey) : Prop :=
-  ∀ (bounds : AgaveTxBounds c ms sg ix) (count : Activate.count ≤ ms.length),
-    let idx := prefixIndex Activate.count count
-    let x := trailingInputs c ms sg ix pid idx Activate.count
-    let b := canonical bounds pid
-    let p := trailingCursor b idx Activate.count
-    let sign := (lpAuthority.storedBump Activate.config Percolator.Reward.Rec.Reward.pdaBumpOff).signer x
-    ∀ (v : Funding) (new : Unit) (before mid done : SvmState),
-    ((ms.take Activate.count).map TxAccMeta.key).Nodup →
-    x.key Activate.token = splTokenProgId →
-    MemStackOr b.sPre before (dirtyData b (slotsListN 1 fun _ => idx Activate.pool)) →
-    before.stackSp = STACK_MEM_HI - 184 → CpiPolicyNested pid before.cpiHandler →
-    before.callerSlotPrivileges = b.sPre.callerSlotPrivileges → before.callerSlots = b.sPre.callerSlots →
-    before.sysvars = c.sysvars →
-    (Activate.send Activate.escrow Activate.baseDest Funding.coins).toAfterSigned sign v c.slot new p before =
-      .ok () mid →
-    (Activate.send Activate.quoteVault Activate.quoteDest Funding.matched).toAfterSigned sign v c.slot new p mid =
-      .ok () done →
-    AfterCall before.cpiHandler splTokenProgId (SplTransfer.data v.coins)
-      (SplTransfer.accounts (x.key Activate.escrow) (x.key Activate.baseDest) (x.key Activate.authority))
-      (commitIx c ms sg before) (commitIx c ms sg mid) →
-    AfterCall before.cpiHandler splTokenProgId (SplTransfer.data v.matched)
-      (SplTransfer.accounts (x.key Activate.quoteVault) (x.key Activate.quoteDest) (x.key Activate.authority))
-      (commitIx c ms sg mid) (commitIx c ms sg done)
+open Payment in
+private theorem activationFrame (b : TxSlotBundle c ms sg ix pid ms.length)
+    (idx : Fin Activate.count → Fin ms.length)
+    (full : ∀ i, b.nonDup (idx i) = true)
+    (inj : ∀ i j, idx i = idx j → i = j)
+    {before mid done : SvmState} {v : Funding} {new : Unit} {sign : PdaSigner (Fin Activate.count)}
+    (reserved : (CallSigner.optReserve (some (.checked sign))).toNat = 160)
+    (token : b.key (idx Activate.token) = splTokenProgId)
+    (memory : MemStackOr b.sPre before (dirtyData b (slotsListN 1 fun _ => idx Activate.pool)))
+    (low : before.stackSp = STACK_MEM_HI - 184)
+    (policy : CpiPolicyNested pid before.cpiHandler)
+    (lens : before.callerSlots = b.sPre.callerSlots)
+    (paid : (Activate.send Activate.escrow Activate.baseDest Funding.coins).toAfterSigned sign v c.slot new
+      (trailingCursor b idx Activate.count) before = .ok () mid)
+    (sent : (Activate.send Activate.quoteVault Activate.quoteDest Funding.matched).toAfterSigned sign v c.slot new
+      (trailingCursor b idx Activate.count) mid = .ok () done)
+    (agree : ∀ j, d.accts j = (commitIx c ms sg done).accts j)
+    (initial : RewardFrame c (commitIx c ms sg before)) : RewardFrame c d := by
+  have ne {i j : Fin Activate.count} (h : i ≠ j) : idx i ≠ idx j := fun e => h (inj i j e)
+  obtain ⟨first, handler, slots, sp⟩ := SeedPayment.perform b idx full inj Activate.escrow Activate.baseDest
+    (by decide) (by decide) (by decide) Funding.coins reserved token policy lens
+    (fun i _ => b.hdr_unchanged_of_inDirtyDataSlots memory (full i)) (by rw [low]; decide) paid
+  rw [low] at sp
+  have hdr (i) (m : i ∈ [Activate.quoteVault, Activate.quoteDest, Activate.authority, Activate.token]) :
+      AccMemUnchanged b.sPre mid (b.slotPtr (idx i).val) 88 := by
+    apply headers first (full _) (full _) (full i)
+    · apply ne; revert m; revert i; decide
+    · apply ne; revert m; revert i; decide
+    · exact b.hdr_unchanged_of_inDirtyDataSlots memory (full i)
+  have room : STACK_MEM_LO.toNat + 432 ≤ mid.stackSp.toNat ∧ mid.stackSp.toNat ≤ STACK_MEM_HI.toNat :=
+    ⟨Nat.le_trans (by decide) sp.1, Nat.le_trans sp.2 (by decide)⟩
+  obtain ⟨second, _⟩ := SeedPayment.perform b idx full inj Activate.quoteVault Activate.quoteDest
+    (by decide) (by decide) (by decide) Funding.matched reserved token (by rw [handler]; exact policy)
+    (slots.trans lens) hdr room sent
+  intro j
+  have wallet {i : Fin ms.length} (h : b.nonDup i = true) (eq : j = b.key i)
+      (was : (b.acct i).data.size = 165) (now : done.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = 165) :
+      (d.acctOrEmpty j).data.size = (c.acctOrEmpty j).data.size ∧
+      (GovernanceWidth (c.acctOrEmpty j) → d.acctOrEmpty j = c.acctOrEmpty j) := by
+    subst j
+    obtain ⟨a, z⟩ := tokenSize h was now
+    have e : d.acctOrEmpty (b.key i) = (commitIx c ms sg done).acctOrEmpty (b.key i) := by
+      unfold Chain.acctOrEmpty
+      rw [agree]
+    refine ⟨(congrArg (fun acc : ChainAcct => acc.data.size) e).trans (z.trans a.symm), fun seen => False.elim ?_⟩
+    unfold GovernanceWidth at seen
+    rw [a] at seen
+    exact absurd seen (by decide)
+  by_cases a : j = b.key (idx Activate.quoteVault)
+  · exact wallet (full _) a second.source second.newSource
+  by_cases z : j = b.key (idx Activate.quoteDest)
+  · exact wallet (full _) z second.dest second.newDest
+  by_cases x : j = b.key (idx Activate.escrow)
+  · exact wallet (full _) x first.source
+      ((untouchedLength second (full _) (full _) (full Activate.escrow)
+        (ne (by decide)) (ne (by decide))).trans first.newSource)
+  by_cases y : j = b.key (idx Activate.baseDest)
+  · exact wallet (full _) y first.dest
+      ((untouchedLength second (full _) (full _) (full Activate.baseDest)
+        (ne (by decide)) (ne (by decide))).trans first.newDest)
+  have same : d.accts j = (commitIx c ms sg before).accts j := by
+    refine (agree j).trans (commitIx_agree b.hB ?_ ?_)
+    · intro k hk key nd _ from_ to_
+      have apart (i : Fin Activate.count) (diff : j ≠ b.key (idx i)) : (idx i).val ≠ k := fun h => diff (by
+        change j = (ms[(idx i).val]'(idx i).isLt).key
+        subst h
+        exact key.symm)
+      rw [← key] at to_
+      exact (outside second (full _) (full _) hk nd (apart _ a) (apart _ z) from_ to_).trans
+        (outside first (full _) (full _) hk nd (apart _ x) (apart _ y) from_ to_)
+    · intro k hk key nd
+      exact (len_after_writes b memory hk nd).trans (by rw [key])
+  have eq : d.acctOrEmpty j = (commitIx c ms sg before).acctOrEmpty j := by
+    unfold Chain.acctOrEmpty
+    rw [same]
+  rw [eq]
+  exact initial j
 
 theorem projectActivation (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
-    (link : ActivationQuoteLink c ms sg ix pid)
     (ran : RanCalling Seed.activate c ms sg ix pid d calls) :
     Funded pid d ∧ project pid c = project pid d := by
   have row : Seed.activate = exactly Activate.count
@@ -111,8 +123,8 @@ theorem projectActivation (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid
     funext fun _ => DslEvent.verifiedBody_eq ..
   rw [row] at ran
   obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
-  obtain ⟨st, post, same, stack, now, time, _, _, privileges, lens, rent, policy, _, run, rfl, _⟩ := inner
-  obtain ⟨count, b, w, is, unique, full, _, _, _, fresh, sp, slot, _, handler, record, run, unix⟩ :=
+  obtain ⟨st, post, same, stack, now, _, _, _, _, lens, _, policy, _, run, rfl, _⟩ := inner
+  obtain ⟨count, b, w, is, _, full, _, _, _, fresh, sp, slot, _, handler, record, run, _⟩ :=
     Handler.entryPda_checked activateHandler bounds same stack now run (by decide)
   subst b
   let idx := prefixIndex Activate.count count
@@ -120,11 +132,10 @@ theorem projectActivation (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid
   let b := canonical bounds pid
   let sign := (lpAuthority.storedBump Activate.config Percolator.Reward.Rec.Reward.pdaBumpOff).signer x
   obtain ⟨v, new, before, done, _, saw, sat, read, _, _, _, _, only, memory, wrote, stepped,
-    agree, _, writes, _⟩ :=
+    agree, _, _, _⟩ :=
     Handler.ran_parsed (activateHandler sign c.slot) (activationSafe _ _) (activationBounded _ _)
       b count full fresh run
   have token : x.key Activate.token = splTokenProgId := activationToken read
-  have different := seedDistinct (x := x) (saw.keys ▸ unique)
   have initial : RewardFrame c (commitIx c ms sg before) := by
     refine rewardFrame (WroteBut.of_agree (passed := []) wrote (fun _ _ => rfl) rfl) ?_ (by intro _ h; cases h)
     intro p mem
@@ -132,47 +143,15 @@ theorem projectActivation (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid
     exact rewardRecordFrame saw (sat _ (List.Mem.tail _ (List.Mem.head _)))
       rfl (size := Spot.Pool.size) rfl (by decide)
   have low : before.stackSp = STACK_MEM_HI - 184 := by rw [only]; exact sp
-  have right : before.callerSlotPrivileges = b.sPre.callerSlotPrivileges := by
-    rw [only]
-    exact record.privileges.trans privileges
   have length : before.callerSlots = b.sPre.callerSlots := by
     rw [only]
     exact record.dataLens.trans lens
-  have clock : before.sysvars = c.sysvars := by
-    rw [only]
-    simp only [SvmState.sysvars, Chain.sysvars, slot, unix, time, record.rent, rent]
   have model : CpiPolicyNested pid before.cpiHandler := by
     rw [only]
     exact handler ▸ policy
-  have writable : ∀ i ∈ slotsListN 1 (fun _ => idx Activate.pool), metaIsWritable ms (b.key i) = true := by
-    intro i member
-    obtain ⟨j, rfl⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp member
-    exact writes j
   simp only [activateHandler] at stepped
   obtain ⟨⟨⟩, mid, first, second⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp stepped
-  have sent : AfterCall before.cpiHandler splTokenProgId (SplTransfer.data v.coins)
-      (SplTransfer.accounts (x.key Activate.escrow) (x.key Activate.baseDest) (x.key Activate.authority))
-      (commitIx c ms sg before) (commitIx c ms sg mid) := by
-    refine claimRawStepProgram activationSized (v := v) (new := new) (slot := c.slot)
-      (signer := some (.checked sign)) (err := Err.incorrectProgramId)
-      bounds count unique writable memory ?_ right length clock token first
-    rw [low]
-    change STACK_MEM_LO.toNat + 16 + 160 + 256 ≤ _ ∧ _
-    exact ⟨by decide, by decide⟩
-  have paid := link bounds count v new before mid done unique token memory low model right length clock first second sent
-  have base := activationTransfer model (different Activate.escrow Activate.baseDest (by decide))
-    (different Activate.baseDest Activate.authority (by decide)) sent
-  have quote := activationTransfer model (different Activate.quoteVault Activate.quoteDest (by decide))
-    (different Activate.quoteDest Activate.authority (by decide)) paid
-  have one := projectRewardFrame live initial
-  have two := projectRewardFrame one.1 base
-  have three := projectRewardFrame two.1 (d := commitIx c ms sg post) (by
-    intro k
-    have same : (commitIx c ms sg post).acctOrEmpty k = (commitIx c ms sg done).acctOrEmpty k := by
-      unfold Chain.acctOrEmpty
-      rw [agree]
-    rw [same]
-    exact quote k)
-  exact ⟨three.1, one.2.trans (two.2.trans three.2)⟩
+  exact projectRewardFrame live (activationFrame (v := v) (new := new) (sign := sign) b idx full
+    (fun _ _ => prefixIndex_injective) rfl token memory low model length first second agree initial)
 
 end Percolator.Futarchy.GovernanceBridge

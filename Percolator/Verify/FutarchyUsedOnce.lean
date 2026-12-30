@@ -7,8 +7,9 @@ import Percolator.FutarchyModule
 
 Use the original `JoinedStep`, `Uses` and Incentives proofs. Include account
 creation by strangers, reaping, time, all three actions and all intervening
-instructions. The outstanding implementation obligation `ProjectsCalls` is
-local to one successful Futarchy call, including its CPIs. This file never
+instructions. The generic projection obligation concerns one successful
+Futarchy instruction, including its CPIs. FutarchyProjection instantiates
+the history proof for the deployed dispatcher. This file never
 identifies Futarchy with the token-voting dispatch.
 -/
 set_option autoImplicit false

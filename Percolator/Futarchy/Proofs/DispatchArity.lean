@@ -11,7 +11,7 @@ set_option maxHeartbeats 4000000
 
 /-- Recover the exact guard installed by the unroller for each real row.
     Account creation at opcode 17 puts the guard outside the unroller. -/
-private theorem guardedRow (row : UInt8 × (Ptr → SolanaM Unit)) (mem : row ∈ Timed.rows) :
+theorem guardedRow (row : UInt8 × (Ptr → SolanaM Unit)) (mem : row ∈ Timed.rows) :
     ∃ n inner, row.2 = exactly n inner Err.invalidArgument ∧ timedAccounts row.1 = some n ∧ n < 2 ^ 64 := by
   simp only [Timed.rows, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |

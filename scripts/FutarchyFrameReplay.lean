@@ -5,7 +5,8 @@ import Percolator.Verify.FutarchyProjection
 Replay the writable account pairs exported from committed CPI instructions.
 Each line is one JSON object with pid, op and pairs. This tests the actual
 Lean snapshot predicate. The exporter supplies the correspondence between
-the snapshots and the recorded transactions, as required by RecordedStep.
+the snapshots and the recorded transactions. The history theorem does not
+use the exported examples.
 -/
 set_option autoImplicit false
 
