@@ -25,7 +25,7 @@ variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {
   {b : TxSlotBundle c ms sg ix pid ms.length} {s t : SvmState} {src dst : Fin ms.length}
 
 def Lengths (b : TxSlotBundle c ms sg ix pid ms.length) (s : SvmState) : Prop :=
-  ∀ i : Fin ms.length, ((txAccSpecs c ms sg)[i.val]'(txAccSpecs_length c ms sg ▸ i.isLt)).isDup = false →
+  ∀ i : Fin ms.length, ((txAccSpecs c ms sg)[i.val]'(Nat.lt_of_lt_of_eq i.isLt (txAccSpecs_length c ms sg).symm)).isDup = false →
     s.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = UInt64.ofNat (b.acct i).data.size
 
 theorem lengths {dirty : List (Fin ms.length)} (mem : MemStackOr b.sPre s (dirtyData b dirty)) : Lengths b s :=
@@ -278,9 +278,7 @@ private theorem mirrorFrame {tok src mint dst auth amount a : UInt64} {dec : UIn
     have sub := u64_sub_toNat_noWrap (a := s.stackSp) (b := 344) (by omega)
     unfold inSpanNat
     omega
-  rw [back]
-  split
-  · refine Eq.trans ?_ prepared
+  have equal : proposal x = w.mem x := by
     rcases choice with rfl | rfl
     · have written := (defaultCpiHandler_splTransferChecked_general_frame w.mem proposal inv _ _ _ _ []
         classic (by rw [length]; decide) (by rw [data]; exact op) found accepted ls.1
@@ -300,7 +298,8 @@ private theorem mirrorFrame {tok src mint dst auth amount a : UInt64} {dec : UIn
         (show (AccountView.dataPtr dst + 64).toNat + 8 ≤ 2 ^ 64 by omega) ls.2 ld.2).2.2
       exact written x (fun h => off (.inl h)) (fun h => off (.inr (.inl h)))
         (fun h => off (.inr (.inr (.inl h)))) (fun h => off (.inr (.inr (.inr h))))
-  · exact prepared
+  rw [back, equal, ite_self]
+  exact prepared
 
 private theorem unsignedFrame {tok src mint dst auth amount : UInt64} {dec : UInt8}
     (model : ∀ mem inv, isSplTokenV1Inv mem inv → mem inv.dataPtr = 12 →
