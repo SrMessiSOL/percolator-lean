@@ -24,7 +24,7 @@ def record(session, pair, index=0):
 
 def approve(pair, *, mode, cfg=RULE):
     hold = Hold(KEY, CLOCK, 0, 200, 100, 100, cfg, cfg, ceiling_case=mode)
-    proposal = Session(KEY, cfg, 0, 80, 100)
+    proposal = hold.proposal_session
     record(proposal, pair)
     hold.finish(80, proposal)
     hold.schedule(KEY, 95)
@@ -45,8 +45,7 @@ class RelativeVetoTests(unittest.TestCase):
     def test_weak_equal_strong_and_quantity(self):
         for yes, expected in [(10, False), (11, False), (12, False), (13, True)]:
             h = approve(prices(6, 5), mode="strict")
-            self.assertEqual(h.approval, Evidence(6 * RULE.scale, 5 * RULE.scale,
-                                                 RULE.ticks, RULE.scale))
+            self.assertEqual(h.approval, Evidence(6 * 80, 5 * 80, RULE.ticks, 80))
             # Different residual supplies distinguish the chosen settlement leg.
             pair = (book(yes) + (sell("revoke", yes, 2),),
                     book(10) + (sell("keep", 10, 3),))
@@ -73,8 +72,8 @@ class RelativeVetoTests(unittest.TestCase):
         h = approve(prices(11, 10), mode="strict")
         r = conclude(h, after)
         self.assertEqual(r.outcome, "FAIL")
-        self.assertEqual(r.evidence.yes, 4 * RULE.scale)
-        self.assertEqual(r.evidence.no, 5 * RULE.scale)
+        self.assertEqual(r.evidence.yes, 4 * 80)
+        self.assertEqual(r.evidence.no, 5 * 80)
         self.assertEqual(r.returned_coin["extra"], 1)
         self.assertEqual(r.fees_future["extra"], 1)
         self.assertFalse(h.revoked)
@@ -125,11 +124,11 @@ class RelativeVetoTests(unittest.TestCase):
             approve(prices(6, 5), mode="implicit")
         cfg = replace(RULE, schedule=(Batch(20, 50, 2), Batch(60, 50, 2)))
         h = Hold(KEY, CLOCK, 0, 200, 100, 100, cfg, cfg, ceiling_case="strict")
-        s = Session(KEY, cfg, 0, 80, 100)
+        s = h.proposal_session
         record(s, prices(9, 5))
         record(s, prices(5, 5), 1)
         h.finish(80, s)
-        self.assertEqual((h.approval.yes, h.approval.no), (6 * RULE.scale, 5 * RULE.scale))
+        self.assertEqual((h.approval.yes, h.approval.no), (6 * 80, 5 * 80))
         v = h.start_veto(KEY, 81)
         record(v, prices(13, 10))
         snapshot = (v.books, v.cash.copy(), v.stock.copy())
@@ -161,7 +160,7 @@ class RelativeVetoTests(unittest.TestCase):
     def test_whole_proposal_and_veto_balance_both_assets(self):
         for rev, keep in [(11, 10), (12, 10), (13, 10)]:
             h = Hold(KEY, CLOCK, 0, 200, 100, 100, RULE, RULE, ceiling_case="strict")
-            proposal = Session(KEY, RULE, 0, 80, 100)
+            proposal = h.proposal_session
             record(proposal, (book(6) + (sell("lp", 6, 7),), book(5)))
             h.finish(80, proposal)
             h.schedule(KEY, 95)
@@ -182,7 +181,7 @@ class RelativeVetoTests(unittest.TestCase):
         windows.clear()
         self.assertEqual(len(veto_rule.schedule), 2)
         h = Hold(KEY, CLOCK, 0, 200, 100, 100, RULE, veto_rule, ceiling_case="strict")
-        proposal = Session(KEY, RULE, 0, 80, 100)
+        proposal = h.proposal_session
         record(proposal, prices(6, 5))
         h.finish(80, proposal)
         h.schedule(KEY, 95)
@@ -207,3 +206,66 @@ class RelativeVetoTests(unittest.TestCase):
         s.end += 1
         h.expire(224)
         self.assertEqual(s.result.outcome, "VOID")
+
+    def test_late_original_refunds_through_finish_or_expiry(self):
+        for via_expiry in (True, False):
+            h = Hold(KEY, CLOCK, 0, 200, 100, 100, RULE, RULE, ceiling_case="strict")
+            s = h.proposal_session
+            record(s, (book(6) + (sell("old", 6, 7),), book(5)))
+            with self.assertRaises(ValueError):
+                h.finish(80, Session(KEY, RULE, 0, 80, 100))
+            if via_expiry:
+                h.expire(h.deadline + 1)
+            else:
+                h.finish(h.deadline, s)
+            self.assertEqual((h.approved, h.approval, h.free, h.veto), (False, None, 200, 0))
+            self.assertEqual(s.result.outcome, "VOID")
+            self.assertEqual((s.result.returned_quote, s.result.returned_coin), (s.cash, s.stock))
+            self.assertEqual((s.result.spent, s.result.burned, s.result.fees_future.total()), (0, 0, 0))
+            with self.assertRaises(ValueError):
+                h.expire(h.deadline + 2)
+            with self.assertRaises(ValueError):
+                h.schedule(KEY, h.deadline + 2)
+
+    def test_exact_averages_prevent_fake_ceiling(self):
+        cfg = replace(RULE, schedule=(Batch(40, 50, 2), Batch(40, 50, 2)), scale=1)
+        for mode in ("strict", "match-ceiling"):
+            h = Hold(KEY, CLOCK, 0, 200, 100, 100, cfg, cfg, ceiling_case=mode)
+            s = h.proposal_session
+            record(s, prices(13, 1))
+            record(s, prices(13, 2), 1)
+            h.finish(80, s)
+            self.assertEqual(h.approval.display(1), (13, 1))
+            self.assertEqual(h.approval.display(10), (130, 15))
+            self.assertFalse(h.approval.at_ceiling())
+            v = h.start_veto(KEY, 81)
+            record(v, prices(13, 1))
+            record(v, prices(13, 1), 1)
+            self.assertEqual(h.finish_veto(161, KEY).outcome, "PASS")
+
+    def test_exact_price_wins_even_when_display_rounds_to_tie(self):
+        cfg = replace(RULE, schedule=(Batch(40, 50, 2), Batch(40, 50, 2)), scale=1)
+        h = Hold(KEY, CLOCK, 0, 200, 100, 100, cfg, cfg, ceiling_case="strict")
+        record(h.proposal_session, prices(6, 5))
+        record(h.proposal_session, prices(5, 5), 1)
+        h.finish(80, h.proposal_session)
+        self.assertEqual(h.approval.display(1), (5, 5))
+        self.assertTrue(h.approved)
+        v = h.start_veto(KEY, 81)
+        record(v, prices(11, 10))
+        record(v, prices(11, 10), 1)
+        self.assertEqual(h.finish_veto(161, KEY).outcome, "FAIL")
+
+    def test_large_inputs_and_exact_hurdle(self):
+        n = 2**64 - 1
+        ticks = (1, n - 2, n - 1, n)
+        p = Evidence(n * (n-1), n * (n-2), ticks, n)
+        v = Evidence(n * n, n * (n-1), ticks, n)
+        self.assertGreater(p.yes * v.no, 2**255)
+        self.assertLess(p.yes * v.no, 2**256)
+        self.assertFalse(improvement(p, v, ceiling_case="strict"))
+        self.assertTrue(improvement(v, p, ceiling_case="strict"))
+        with self.assertRaises(ValueError):
+            replace(RULE, schedule=(Batch(n, 0, 0), Batch(1, 0, 0)))
+        with self.assertRaises(ValueError):
+            replace(RULE, ticks=(1, 2**64))

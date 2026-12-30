@@ -54,6 +54,11 @@ class Session:
                                       original=original, ceiling_case=ceiling_case)
         return self.result
 
+    def _refund(self, slot):
+        require(self.result is None and slot >= self.end, "early or already settled")
+        self.result = Receipt("VOID", self.cash.copy(), self.stock.copy(), Counter(), 0, 0, self.budget)
+        return self.result
+
 
 class Hold:
     """Accounting for one decision + one veto. Funds are already net of all debts."""
@@ -72,17 +77,21 @@ class Hold:
         self.proposal_trial, self.veto_trial = proposal_trial, veto_trial
         self.key, self.clock, self.end = key, clock, start + clock.vote
         self.free, self.proposal, self.veto = free - proposal - veto, proposal, veto
+        self.proposal_session = Session(key, proposal_trial, start, self.end, proposal)
         self.deadline = clock.apply_deadline(self.end)
         self.approved = self.revoked = self.expired = False
         self.activate = self.session = self.veto_outcome = self._veto_start = None
         self.last = start
 
     def finish(self, slot, decision):
-        require(self.proposal and decision.key == self.key and self.last <= slot and
+        require(self.proposal and decision is self.proposal_session and decision.key == self.key and self.last <= slot and
                 decision.end == self.end and decision.start == self.end - self.clock.vote and
                 decision.trial == self.proposal_trial and decision.budget == self.proposal and
                 slot >= self.end, "wrong settlement")
-        result = decision._settle(slot, original=None, ceiling_case=self._ceiling_case)
+        if slot >= self.deadline:
+            result = decision._refund(slot)
+        else:
+            result = decision._settle(slot, original=None, ceiling_case=self._ceiling_case)
         self.approved = result.outcome == "PASS"
         if self.approved:
             self._approval = result.evidence
@@ -131,12 +140,13 @@ class Hold:
         return result
 
     def expire(self, slot):
-        require(self.last <= slot and self.deadline <= slot and not self.expired
-                and not self.proposal, "not due")
+        require(self.last <= slot and self.deadline <= slot and not self.expired, "not due")
+        if self.proposal:
+            self.finish(slot, self.proposal_session)
+            return
         if self.session is not None and self.veto_outcome is None:
-            s = self.session
             self._check_veto()
-            s.result = Receipt("VOID", s.cash.copy(), s.stock.copy(), Counter(), 0, 0, s.budget)
+            self.session._refund(slot)
             self.veto_outcome = "LATE"
         self.free += self.veto
         self.veto, self.last, self.expired = 0, slot, True

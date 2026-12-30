@@ -23,7 +23,7 @@ def recorded(session, pair):
 
 def decided(pair):
     h = Hold(KEY, CLOCK, 0, 200, 100, 100, POLICY, POLICY, ceiling_case="strict")
-    decision = recorded(Session(KEY, POLICY, 0, 80, 100), pair)
+    decision = recorded(h.proposal_session, pair)
     h.finish(80, decision)
     return h
 

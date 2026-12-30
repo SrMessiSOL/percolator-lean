@@ -50,7 +50,9 @@ class Trial:
                 "grid must be positive, sorted and unique")
         require(self.schedule and self.minimum > 0, "empty coverage or depth")
         require(isinstance(self.rate, Fraction) and self.rate >= 0, "expected exact fee rate")
-        require(self.scale > 0, "missing fixed-point precision")
+        require(self.ticks[-1] < 2**64 and sum(b.slots for b in self.schedule) < 2**64,
+                "price or duration exceeds u64")
+        require(self.scale > 0, "missing display precision")
         require(self.rounding in ("up", "down"), "choose a rounding experiment")
 
     def charge(self, price, lots):
@@ -206,19 +208,24 @@ def compared(trial, books):
 
 @dataclass(frozen=True)
 class Evidence:
-    """The two published TWAPs in one scale. Never inferred from the winning branch."""
+    """Exact slot-weighted sums for both branches of a single decision."""
     yes: int
     no: int
     ticks: tuple[int, ...]
-    scale: int
+    slots: int
 
     def __post_init__(self):
-        require(self.scale > 0 and self.ticks and self.ticks[0] > 0, "bad price domain")
-        require(self.ticks[0] * self.scale <= min(self.yes, self.no) and
-                max(self.yes, self.no) <= self.ticks[-1] * self.scale, "invalid paired TWAP")
+        require(0 < self.slots < 2**64 and self.ticks and
+                0 < self.ticks[0] <= self.ticks[-1] < 2**64, "bad price domain")
+        require(self.ticks[0] * self.slots <= min(self.yes, self.no) and
+                max(self.yes, self.no) <= self.ticks[-1] * self.slots, "invalid paired sums")
+
+    def display(self, scale):
+        require(scale > 0, "nonpositive display scale")
+        return self.yes * scale // self.slots, self.no * scale // self.slots
 
     def at_ceiling(self):
-        return self.yes == self.ticks[-1] * self.scale and self.no == self.ticks[0] * self.scale
+        return self.yes == self.ticks[-1] * self.slots and self.no == self.ticks[0] * self.slots
 
 
 def improvement(original, veto, *, ceiling_case):
@@ -236,11 +243,10 @@ def improvement(original, veto, *, ceiling_case):
 def observed(trial, plans):
     total = sum(batch.slots for batch in trial.schedule)
 
-    def twap(i):
-        weighted = sum(r.slots * pair[i].price for r, pair in zip(trial.schedule, plans, strict=True))
-        return weighted * trial.scale // total
+    def numerator(i):
+        return sum(r.slots * pair[i].price for r, pair in zip(trial.schedule, plans, strict=True))
 
-    return Evidence(twap(0), twap(1), trial.ticks, trial.scale)
+    return Evidence(numerator(0), numerator(1), trial.ticks, total)
 
 
 @dataclass(frozen=True)
@@ -286,8 +292,14 @@ def _settle(trial, books, available_quote, available_coin, funded, *,
     if len(plans) != len(trial.schedule):
         return Receipt("VOID", cash, stock, Counter(), 0, 0, funded)
     prices = observed(trial, plans)
-    won = (prices.yes > prices.no if original is None else
-           improvement(original, prices, ceiling_case=ceiling_case))
+    if priority == "unique":
+        # Historical control reproduces the earlier truncated comparison only.
+        yes, no = prices.display(trial.scale)
+        won = yes > no
+    elif original is None:
+        won = prices.yes > prices.no
+    else:
+        won = improvement(original, prices, ceiling_case=ceiling_case)
     outcome = "PASS" if won else "FAIL"
     quote_out, coin_out = cash.copy(), stock.copy()
     fees, spent, burned = Counter(), 0, 0
