@@ -33,7 +33,11 @@ jobs:
             lean -DwarningAsError=true "$proof" || rc=1
           done
           exit "$rc"
+      - name: Exercise books, settlement and expiry
+        working-directory: research/conditional-reward
+        run: python3 -B -m unittest discover -v
   bridge:
+    needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

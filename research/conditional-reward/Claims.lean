@@ -88,8 +88,9 @@ theorem claim_safe (distinct : s.pending.Nodup) (ok : claim s proposal owner = s
 
 /-- Any number of withdrawals from the same settlement. -/
 inductive Later : Ledger → Ledger → Prop where
-  | same (s) : Later s s
-  | step {s t u p k c} (ok : claim s p k = some (c, t)) (tail : Later t u) : Later s u
+  | same (a : Ledger) : Later a a
+  | step {a b u : Ledger} {p k : Nat} {c : Credit}
+      (ok : claim a p k = some (c, b)) (tail : Later b u) : Later a u
 
 theorem Later.retains (path : Later s t) :
     t.resolved = s.resolved ∧ t.pending ⊆ s.pending := by
