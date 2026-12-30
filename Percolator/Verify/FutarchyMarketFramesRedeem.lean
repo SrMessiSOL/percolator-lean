@@ -82,7 +82,7 @@ theorem selfCall {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α β}
     Handler.answered_of_invoke sized (v := v) (new := new) (slot := slot) bounds count unique
       writable memory room privileges lens clock run
   have unchanged : Wrote (commitIx c ms sg s) (commitIx c ms sg s) pid [] :=
-    ⟨by intro _ h; cases h, by intro _ h; cases h, fun _ _ h _ => h, fun _ _ => rfl, rfl, rfl⟩
+    ⟨(by intro _ h; cases h), (by intro _ h; cases h), fun _ _ h _ => h, fun _ _ => rfl, rfl, rfl⟩
   change (trailingInputs c ms sg ix pid (prefixIndex n count) n).key spec.progSlot = pid at program
   rw [program] at shown back
   exact ⟨⟨_, mem, inv, mem', unchanged, shown, accepted, back listed⟩, outside⟩

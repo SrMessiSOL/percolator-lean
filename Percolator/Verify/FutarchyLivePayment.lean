@@ -38,12 +38,10 @@ theorem frame (effect : Payment.Effect b src dst s t) (hs : b.nonDup src = true)
     intro i nd
     by_cases x : src = i
     · subst i
-      rw [effect.newSource, effect.source]
-      rfl
+      rw [effect.newSource, effect.source] <;> rfl
     by_cases z : dst = i
     · subst i
-      rw [effect.newDest, effect.dest]
-      rfl
+      rw [effect.newDest, effect.dest] <;> rfl
     have wide := (serializeTx_slot_info c ms sg ix pid b.hB i.isLt nd).2.1
     change (b.slotPtr i.val).toNat + 88 + (b.acct i).data.size + ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 at wide
     have start : (b.slotPtr i.val + ABI.accDataLenOffset).toNat = (b.slotPtr i.val).toNat + 80 :=
@@ -61,7 +59,7 @@ theorem frame (effect : Payment.Effect b src dst s t) (hs : b.nonDup src = true)
         (commitIx c ms sg t).acctOrEmpty k = (commitIx c ms sg s).acctOrEmpty k) := by
     subst k
     have token {u : SvmState} (len : Lengths b u) : ((commitIx c ms sg u).acctOrEmpty (b.key i)).data.size = 165 :=
-      (Payment.tokenSize full size (by rw [len i (b.hNonDup i full), size]; rfl)).2
+      (Payment.tokenSize (t := u) full size (by rw [len i (b.hNonDup i full), size] <;> rfl)).2
     refine ⟨(token next).trans (token lens).symm, fun seen => False.elim ?_⟩
     unfold GovernanceWidth at seen
     rw [token lens] at seen
@@ -130,7 +128,7 @@ private theorem recvEq (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Sw
   intro p
   unfold Swap.receiveInput Swap.venue receive inDst selected
   by_cases zero : (v.market == 0) = true
-  · simp only [zero, ↓reduceIte]; rfl
+  · simp only [zero, ↓reduceIte] <;> rfl
   · by_cases one : (v.market == 1) = true <;> simp only [zero, one, ↓reduceIte] <;> rfl
 
 private theorem payEq (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Swap.count → Fin ms.length)
@@ -140,7 +138,7 @@ private theorem payEq (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Swa
   intro p
   unfold Swap.payOutput Swap.venue pay outSrc selected
   by_cases zero : (v.market == 0) = true
-  · simp only [zero, ↓reduceIte]; rfl
+  · simp only [zero, ↓reduceIte] <;> rfl
   · by_cases one : (v.market == 1) = true <;> simp only [zero, one, ↓reduceIte] <;> rfl
 
 theorem output (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Swap.count → Fin ms.length)
@@ -185,7 +183,7 @@ private theorem inputContext (tok src mint dst auth amount : UInt64) (decimals :
     fun _ _ _ h => by cases h; exact ⟨rfl, rfl⟩
   have store64 (p o v : UInt64) : Keeps Context (storeU64 p o v) :=
     fun _ _ _ h => by cases h; exact ⟨rfl, rfl⟩
-  have meta (p a : UInt64) (w g : UInt8) : Keeps Context (CPI.writeMeta p a w g) :=
+  have putMeta (p a : UInt64) (w g : UInt8) : Keeps Context (CPI.writeMeta p a w g) :=
     fun _ _ _ h => by cases (writeMeta_ok h).2; exact ⟨rfl, rfl⟩
   have info (p a : UInt64) : Keeps Context (CPI.writeAccountInfo p a) :=
     fun _ _ _ h => by
@@ -201,8 +199,8 @@ private theorem inputContext (tok src mint dst auth amount : UInt64) (decimals :
     cases v
     have call : CpiStep args 0 u t := cpi_require_rc0_elim (err := id) run
     have priv := (Keeps.sysInvokeSignedC _ _ _ _ _ _ _ _ call).1
-    obtain ⟨_, slot, start, epoch, leader, unix, rent, _⟩ := call.preserves_caller_meta
-    exact ⟨priv, by simp only [SvmState.sysvars, slot, start, epoch, leader, unix, rent]⟩
+    obtain ⟨_, slot, _, _, _, unix, rent, _⟩ := call.preserves_caller_meta
+    exact ⟨priv, by simp only [SvmState.sysvars, slot, unix, rent]⟩
   change Keeps Context (do
     let a ← stackAlloc 32
     storeU64 a 0 src
@@ -221,8 +219,8 @@ private theorem inputContext (tok src mint dst auth amount : UInt64) (decimals :
     (alloc _).bind fun buf =>
     (store8 _ _ _).bind fun _ => (store64 _ _ _).bind fun _ =>
     (store8 _ _ _).bind fun _ =>
-    (meta _ _ _ _).bind fun _ => (meta _ _ _ _).bind fun _ =>
-    (meta _ _ _ _).bind fun _ => (meta _ _ _ _).bind fun _ =>
+    (putMeta _ _ _ _).bind fun _ => (putMeta _ _ _ _).bind fun _ =>
+    (putMeta _ _ _ _).bind fun _ => (putMeta _ _ _ _).bind fun _ =>
     (info _ _).bind fun _ => (info _ _).bind fun _ =>
     (info _ _).bind fun _ => (info _ _).bind fun _ =>
     (instruction _ _ _ _ _ _).bind fun _ =>

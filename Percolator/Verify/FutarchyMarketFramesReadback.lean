@@ -13,10 +13,9 @@ are the same under the two serializations.
 -/
 set_option autoImplicit false
 namespace Percolator.Futarchy.GovernanceBridge
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Verify.CheckedDispatch
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.TxForward LeanSVM.Verify.TxCommitFrame
-open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslPdaExt
-open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.Query LeanSVM.Verify.DslBoundCpiExt
+open LeanSVM.Verify.Query
 open LeanSVM.Verify.HandlerCpiWriteback
 
 set_option maxHeartbeats 1500000
@@ -78,7 +77,7 @@ theorem specs (c d : Chain) (keys : List Pubkey) (ms : List TxAccMeta) (sg : Lis
 
 theorem offsets (d : Chain) (keys : List Pubkey) (ss : List SerializedAccSpec) (j : Nat) :
     accOffsetNat (ss.map (patch d keys)) j = accOffsetNat ss j :=
-  CpiCallerFrame.accOffsetNat_congr List.length_map (fun i hi hj => by rw [List.getElem_map]; rfl) j
+  CpiCallerFrame.accOffsetNat_congr (List.length_map _) (fun i hi hj => by rw [List.getElem_map]; rfl) j
 
 theorem address (d : Chain) (keys : List Pubkey) (ss : List SerializedAccSpec) (j : Nat) :
     accPtr ACC_MEM_LO (ss.map (patch d keys)) j = accPtr ACC_MEM_LO ss j := by
@@ -276,12 +275,12 @@ theorem memory (valid : AgaveTxBounds c ms sg ix) (pid : Pubkey)
     · have owner : readPubkey b'.sPre (AccountView.ownerPtr (b'.slotPtr i.val)) =
           ((read c state keyList).acctOrEmpty (b.key i)).owner := header.2.2.2.2.1
       change b'.slotPtr i.val = b.slotPtr i.val at eq
-      rw [eq, account, if_pos member, stored] at owner
+      rw [eq, account, ite_eq_left member, stored] at owner
       exact owner.symm
     · have funds : b'.sPre.readU64 (b'.slotPtr i.val + ABI.accLamportsOffset) =
           ((read c state keyList).acctOrEmpty (b.key i)).lamports := header.2.2.2.2.2.1
       change b'.slotPtr i.val = b.slotPtr i.val at eq
-      rw [eq, account, if_pos member, stored] at funds
+      rw [eq, account, ite_eq_left member, stored] at funds
       exact funds.symm
   · refine (mem x (fun h => h.elim (fun stack => avoid (.inl stack))
       (fun hit => hit.elim clean inHeader))).trans ?_
