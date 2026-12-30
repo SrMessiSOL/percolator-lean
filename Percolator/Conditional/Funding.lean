@@ -2,7 +2,6 @@ import Percolator.Conditional.Layout
 import Percolator.RewardModule
 import Percolator.Governance.Impl.OpenRealm
 import Percolator.Governance.Impl.Propose
-import Percolator.Futarchy.Impl.Resolve
 
 /-! Only Reward's rollover is spendable. A signed Core claim credits that
     counter. Ordinary Reward and conditional markets share a single PDA.
@@ -14,6 +13,15 @@ open LeanSVM.Verify.DslBranch LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMu
 open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslGenericEntry
 
 open Percolator.Reward.Handlers
+
+/-- Original governance record as read by Incentives. -/
+@[inline] def proposalSpec {ι : Type} (write : Bool) : AccountSpec ι where
+  writable := write
+  owner := .program
+  minSize := Percolator.Incentives.GovProposal.size
+  exactSize := some Percolator.Incentives.GovProposal.size
+  tag := some (0, Percolator.Incentives.PROPOSAL)
+  errTag := Err.invalidAccountData
 
 namespace Funding
 

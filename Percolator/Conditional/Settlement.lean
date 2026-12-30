@@ -116,7 +116,7 @@ open Finish in
   targets := vec3 decision config proposal
   specs := [(decision, Session.account {writable := true}), (terms, Terms.account {}),
     (config, Percolator.Reward.Rec.Reward.account {writable := true}),
-    (proposal, Percolator.Futarchy.proposalSpec true),
+    (proposal, Percolator.Conditional.proposalSpec true),
     (escrow, {writable := true, owner := .account token, minSize := 165}),
     (mint, {writable := true, owner := .account token, minSize := 82})]
   distinct := [(decision, config), (decision, proposal), (config, proposal)]

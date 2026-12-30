@@ -97,7 +97,7 @@ structure Plan where
   targets := vec3 decision config proposal
   specs := [(decision, unused Session.size), (terms, Terms.account {}),
     (config, Percolator.Reward.Rec.Reward.account {writable := true}),
-    (proposal, Percolator.Futarchy.proposalSpec true)]
+    (proposal, Percolator.Conditional.proposalSpec true)]
   distinct := [(decision, config), (decision, proposal), (config, proposal)]
   errAlias := Err.invalidArgument
   read := do

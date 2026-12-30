@@ -113,7 +113,7 @@ jobs:
           key: conditional-reward-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
       - name: Build pinned compiler and upstream interfaces
         run: |
-          lake build lean-svm:lean-svm Percolator.RewardModule Percolator.Futarchy.Impl.Resolve Percolator.Governance.Impl.Propose Percolator.Governance.Impl.OpenRealm
+          lake build lean-svm:lean-svm Percolator.RewardModule Percolator.Governance.Impl.Propose Percolator.Governance.Impl.OpenRealm
       - name: Save compiler and handler dependencies
         if: steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
@@ -156,3 +156,72 @@ jobs:
       - name: Prove wide arithmetic and clock transitions
         if: always()
         run: lake build --wfail Percolator.Conditional.MathProofs Percolator.Conditional.ClockProofs
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Start from the fork main snapshot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a6c7e9d12f5b183a3a4e83139a90475af8ca1416
+          persist-credentials: false
+      - name: Check out only the B changes
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: overlay
+          sparse-checkout: |
+            Percolator/Conditional
+            research/conditional-reward
+          persist-credentials: false
+      - name: Materialize B without the spot proposal
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a6c7e9d12f5b183a3a4e83139a90475af8ca1416
+          test "$(git -C overlay rev-parse HEAD)" = "$GITHUB_SHA"
+          test ! -e Percolator/Futarchy
+          test ! -e scripts/test_fee_auctions.py
+          cp -r overlay/Percolator/Conditional Percolator/
+          mkdir -p research
+          cp -r overlay/research/conditional-reward research/
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean
+          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Resolve the locked dependency
+        run: |
+          lake env lean --version
+          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
+      - name: Restore compiler and handler dependencies
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        id: restore
+        with:
+          path: |
+            .lake/packages/lean-svm/.lake/build
+            .lake/build
+          key: conditional-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Restore base SDK
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: conditional-reward-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Build pinned compiler and upstream interfaces
+        run: |
+          lake build Percolator.Proofs.ChecksInsideReward LeanSVM.Verify.DslAuto Percolator.Reward.Proofs.ScalarFacts Percolator.Governance.Impl.Propose Percolator.Governance.Impl.OpenRealm
+      - name: Save compiler and handler dependencies
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: |
+            .lake/packages/lean-svm/.lake/build
+            .lake/build
+          key: conditional-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Check handler reads and accounting theorems
+        run: |
+          set -euo pipefail
+          lake build --wfail Percolator.Conditional.ReadProofs Percolator.Conditional.ReserveProofs Percolator.Conditional.FillProofs Percolator.Conditional.PostingProofs

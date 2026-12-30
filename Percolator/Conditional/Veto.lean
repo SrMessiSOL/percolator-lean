@@ -45,8 +45,8 @@ open Start in
 @[inline] def start (_ : UInt64) : Handler 3 (Fin count) 1 Grant Unit where
   targets := vec3 decision original proposal
   specs := [(decision, unused Session.size), (terms, Terms.account {}),
-    (original, Session.account {writable := true}), (target, Percolator.Futarchy.proposalSpec false),
-    (proposal, Percolator.Futarchy.proposalSpec true)]
+    (original, Session.account {writable := true}), (target, Percolator.Conditional.proposalSpec false),
+    (proposal, Percolator.Conditional.proposalSpec true)]
   distinct := [(decision, original), (decision, proposal), (original, proposal), (target, proposal)]
   errAlias := Err.invalidArgument
   read := do
@@ -122,8 +122,8 @@ open Finish in
   targets := vec4 decision config proposal target
   specs := [(decision, Session.account {writable := true}), (terms, Terms.account {}),
     (config, Percolator.Reward.Rec.Reward.account {writable := true}),
-    (proposal, Percolator.Futarchy.proposalSpec true), (original, Session.account {}),
-    (target, Percolator.Futarchy.proposalSpec true), (inc, {writable := true}),
+    (proposal, Percolator.Conditional.proposalSpec true), (original, Session.account {}),
+    (target, Percolator.Conditional.proposalSpec true), (inc, {writable := true}),
     (escrow, {writable := true, owner := .account token, minSize := 165}),
     (mint, {writable := true, owner := .account token, minSize := 82})]
   distinct := [(decision, config), (decision, proposal), (decision, target), (config, proposal),
@@ -178,7 +178,7 @@ structure Hold where
   targets := vec2 decision config
   specs := [(decision, Session.account {writable := true}), (terms, Terms.account {}),
     (config, Percolator.Reward.Rec.Reward.account {writable := true}),
-    (original, Session.account {}), (target, Percolator.Futarchy.proposalSpec false)]
+    (original, Session.account {}), (target, Percolator.Conditional.proposalSpec false)]
   distinct := [(decision, config)]
   errAlias := Err.invalidArgument
   read := do
