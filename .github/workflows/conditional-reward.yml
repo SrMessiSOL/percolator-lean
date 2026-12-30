@@ -111,14 +111,5 @@ jobs:
         with:
           path: .lake/packages/lean-svm/.lake/build
           key: conditional-reward-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Build pinned compiler and upstream interfaces
-        run: |
-          lake build lean-svm:lean-svm Percolator.RewardModule Percolator.Futarchy.Impl.Resolve Percolator.Governance.Impl.Propose Percolator.Governance.Impl.OpenRealm
-      - name: Save compiler and handler dependencies
-        if: steps.restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: |
-            .lake/packages/lean-svm/.lake/build
-            .lake/build
-          key: conditional-dsl-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Check DSL modules and wide arithmetic
+        run: lake build --wfail Percolator.Conditional.Custody Percolator.Conditional.Book Percolator.Conditional.MathProofs
