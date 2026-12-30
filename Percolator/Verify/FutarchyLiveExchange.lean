@@ -133,6 +133,7 @@ theorem projectExchange {host : VerifyCpiHandler} {linked : List (List UInt8)} {
     obtain ⟨acc, found, _⟩ := saw.account (sat _ (List.Mem.head _)) rfl
     refine ⟨acc, found, ?_⟩
     have hidden : ¬ GovernanceWidth (c.acctOrEmpty (x.key Swap.pool)) := (widths Swap.pool (by decide)).2.2
+    change c.accts (x.key Swap.pool) = some acc at found
     simpa only [Chain.acctOrEmpty, found] using hidden
   have clock : before.sysvars = c.sysvars := by
     rw [only]

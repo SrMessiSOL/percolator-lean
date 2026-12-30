@@ -81,46 +81,6 @@ theorem claimRawStepProgram {programId : Pubkey} {n : Nat} {α β : Type} {spec 
   unfold Chain.acctOrEmpty
   rw [eq]
 
-/-- A constant-target call supplies the token program identity from the guard. -/
-theorem claimRawStep {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α β}
-    (sized : Handler.WellSized spec) (fixed : spec.target = .const splTokenProgId)
-    {v : α} {new : β} {slot : UInt64} (bounds : AgaveTxBounds c ms sg ix) (count : n ≤ ms.length)
-    (unique : ((ms.take n).map TxAccMeta.key).Nodup) {dirty : List (Fin ms.length)}
-    (writable : ∀ i ∈ dirty, metaIsWritable ms ((canonical (ix := ix) (sg := sg) bounds pid).key i) = true)
-    {signer : Option (CallSigner (Fin n))} {s t : SvmState} {err : UInt64}
-    (memory : MemStackOr (canonical (ix := ix) (sg := sg) bounds pid).sPre s
-      (dirtyData (canonical (ix := ix) (sg := sg) bounds pid) dirty))
-    (room : STACK_MEM_LO.toNat + spec.ixReserve.toNat + (CallSigner.optReserve signer).toNat + spec.reserve.toNat ≤
-      s.stackSp.toNat ∧ s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (privileges : s.callerSlotPrivileges = (canonical (ix := ix) (sg := sg) bounds pid).sPre.callerSlotPrivileges)
-    (lens : s.callerSlots = (canonical (ix := ix) (sg := sg) bounds pid).sPre.callerSlots)
-    (clock : s.sysvars = c.sysvars)
-    (run : invokeBoundExt spec.target spec.reserve spec.ixReserve
-      ((trailingCursor (canonical (ix := ix) (sg := sg) bounds pid) (prefixIndex n count) n).slot spec.progSlot)
-      (spec.data v slot new) (spec.entries v slot new) signer
-      (trailingCursor (canonical (ix := ix) (sg := sg) bounds pid) (prefixIndex n count) n) err s = .ok () t) :
-    let x := trailingInputs c ms sg ix pid (prefixIndex n count) n
-    AfterCall s.cpiHandler splTokenProgId (spec.data v slot new).toBytes
-      ((spec.entries v slot new).list.map fun e => (x.key e.1, e.2))
-      (commitIx c ms sg s) (commitIx c ms sg t) := by
-  intro x
-  let b : TxSlotBundle c ms sg ix pid ms.length := canonical bounds pid
-  let idx := prefixIndex n count
-  have distinct : HandlerContract.StrictInput.Prefix n c ms sg ix pid := ⟨bounds, unique⟩
-  have full : ∀ j : Fin n, b.nonDup (idx j) = true := fun j => distinct.full _ j.isLt
-  have step := (congrFun (Handler.invoke_trailing spec.target spec.reserve spec.ixReserve
-    ((Query.slotCursor b idx).slot spec.progSlot) (spec.data v slot new)
-    (spec.entries v slot new) signer (Query.slotCursor b idx)
-    ⟨b.slotPtr n, UInt64.ofNat (ms.length - n)⟩ err) s).symm.trans run
-  have program : x.key spec.progSlot = splTokenProgId := by
-    obtain ⟨⟨⟩, _, check, _⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp step
-    have target := ((requireProgTarget_ok_iff ..).mp check).2
-    rw [fixed] at target
-    exact (b.slot_hdr_info_of_unchanged (full spec.progSlot)
-      (b.hdr_unchanged_of_inDirtyDataSlots memory (full spec.progSlot))).1.symm.trans target
-  exact claimRawStepProgram sized (v := v) (new := new) (slot := slot) bounds count unique
-    writable memory room privileges lens clock program run
-
 /-- All potentially changed slots have fixed, non-governance widths.
     Nested calls reuse this bound when committing the caller's slots. -/
 def ClaimWidths (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
@@ -170,28 +130,6 @@ private theorem claimWidthsOfRun {l : UInt64} (op : UInt8) (q : Query (Fin Move.
   · exact good (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))))))) 165 rfl (by decide) (by decide)
   · exact good (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))) 82 rfl (by decide) (by decide)
   · exact good (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))))))) 165 rfl (by decide) (by decide)
-
-theorem claimSplitSizes (bounds : AgaveTxBounds c ms sg ix)
-    (ran : RanCalling Claims.split c ms sg ix pid d calls) :
-    ClaimWidths c ms sg ix pid := by
-  have row : Claims.split = exactly Move.count
-      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
-        Move.split Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
-  rw [row] at ran
-  exact claimWidthsOfRun (l := 9) 3 (Query.arg 1)
-    (fun sig => (Proofs.claimSplitBounds sig c.slot).2)
-    (fun sig => (Proofs.claimSplitBounds sig c.slot).1) bounds ran
-
-theorem claimMergeSizes (bounds : AgaveTxBounds c ms sg ix)
-    (ran : RanCalling Claims.merge c ms sg ix pid d calls) :
-    ClaimWidths c ms sg ix pid := by
-  have row : Claims.merge = exactly Move.count
-      (Handler.entryPda ((authorityOf Move.record Move.authority).storedBump Move.record Vault.bumpOff)
-        Move.merge Err.invalidArgument) Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
-  rw [row] at ran
-  exact claimWidthsOfRun (l := 9) 4 (Query.arg 1)
-    (fun sig => (Proofs.claimMergeBounds sig c.slot).2)
-    (fun sig => (Proofs.claimMergeBounds sig c.slot).1) bounds ran
 
 theorem claimRedeemSizes (bounds : AgaveTxBounds c ms sg ix)
     (ran : RanCalling Claims.redeem c ms sg ix pid d calls) :

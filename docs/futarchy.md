@@ -216,46 +216,42 @@ transaction commitment require separate evidence.
 
 The proof reads actual writes for realm creation (20), proposal creation
 (21), resolution (0) and veto (1). The [projection](../Percolator/Verify/FutarchyProjection.lean)
-exhausts the 30 production rows. Twenty-two are proved without a separate
-CPI frame premise. These include [spot swaps](../Percolator/Verify/FutarchyMarketFrames.lean)
-(7, 8), [fee sweeps](../Percolator/Verify/FutarchySweeps.lean) (9, 10),
-[auction bids](../Percolator/Verify/FutarchyBidFrames.lean) (25),
-[settlement](../Percolator/Verify/FutarchySeedFramesAward.lean) (26),
-[receipt payouts](../Percolator/Verify/FutarchyRewardFrames.lean) (27) and
-[retirement](../Percolator/Verify/FutarchySeedFrames.lean) (29). The
-retirement proof covers both a burn and a zero balance.
+covers all 30 production rows. Every other successful instruction preserves
+the projected proposal ledger and its funding invariant. The proof includes
+the following calls.
 
-The other eight still need evidence. `projectsCallsOfLinks` accepts
-preservation across the full instruction, or the more specific evidence
-below where available.
-
-| Instructions | Remaining evidence |
+| Opcodes | Evidence from the actual execution |
 | --- | --- |
-| 3, 4, 5 | [Claims](../Percolator/Verify/FutarchyClaimFrames.lean) needs the intermediate states of the SPL calls to satisfy `ClaimLinks`. |
-| 13, 14 | [LP redemptions](../Percolator/Verify/FutarchyMarketFramesRedeem.lean) need a host link between the signed self-call, the committed nested redemption and its SPL calls. |
-| 15 | A preservation proof for the full exchange instruction, including nested trades. |
-| 24 | [Opening an auction](../Percolator/Verify/FutarchySeedFramesRound.lean) needs a separate frame only if a nonzero claim can target this same program. |
-| 28 | [Activation](../Percolator/Verify/FutarchySeedFramesActivation.lean) needs the second payment linked to the state after the first. |
+| 3, 4, 5 | [Split, merge and redemption](../Percolator/Verify/FutarchyClaimFrames.lean) follow the transfer and both mint or burn calls in execution order. |
+| 7, 8, 9, 10 | [Spot swaps](../Percolator/Verify/FutarchyMarketFrames.lean) and [fee sweeps](../Percolator/Verify/FutarchySweeps.lean) track the transferred tokens and other accounts. |
+| 13, 14 | Both [LP redemptions](../Percolator/Verify/FutarchyMarketFramesRedeem.lean) enter the deployed claim handler and propagate its writeback. |
+| 15 | The [coupled swap](../Percolator/Verify/FutarchyLiveExchange.lean) receives tokens, merges matching claims, splits the shortfall and pays the trader. Each zero-quantity claim runs the read-only receipt. |
+| 24 | [Auction opening](../Percolator/Verify/FutarchySeedFramesRound.lean) excludes a nonzero fee claim to this program by the dispatcher's account-count check. |
+| 25, 26, 27 | [Bids](../Percolator/Verify/FutarchyBidFrames.lean), [settlement](../Percolator/Verify/FutarchySeedFramesAward.lean) and [receipt payouts](../Percolator/Verify/FutarchyRewardFrames.lean) preserve the proposal ledger. |
+| 28, 29 | [Activation](../Percolator/Verify/FutarchySeedFramesActivation.lean) follows both transfers into the pool. [Retirement](../Percolator/Verify/FutarchySeedFrames.lean) covers a burn and a zero balance. |
 
-* `proposalUsedOnce` rules out using a proposal number twice under the
-  same Incentives configuration, even across different supported actions,
-  account reaping or intervening transactions. The general result depends
-  on `ProjectsCalls`, reduced to `CpiFrames` by `projectsCallsOfCpiFrames`.
-* `proposalUsedOnceOnTrace` uses a finite check instead. Every relevant
-  committed instruction, starting at deployment, must be linked to its
-  real pre-state, account list and post-state by the recorded history.
-  A writable realm or proposal on either side fails the check, even if
-  the account was left unchanged. Read-only keys use the commit rule.
-* The commands above replay this same predicate against writable accounts
-  from signed LiteSVM tests. The exporter uses compiled transaction
-  permissions and accepts one observed instruction per transaction, plus
-  compute budget instructions. It records only successful calls. The Lean
-  reader requires at least one committed frame for each of the eight
-  remaining opcodes and retains 7, 8, 9, 10, 25, 26, 27 and 29 as regression
-  controls.
-  It also checks that removing a realm or introducing a proposal fails.
-  A replay checks the captured pairs. It cannot establish the completeness
-  of an arbitrary exported history or discharge `CpiFrames` universally.
+`projectsOnDeployed` uses lean-svm's `EntryStepWhere` with `Deployed` for
+the program's own address. A successful self-call runs the installed
+`Timed.dispatch` with the supplied accounts and returns its writes. This
+is the same deployment contract used for Reward's calls to Core. Plain
+`EntryStep` allows an abstract host to answer a self-call independently
+of the installed program.
+
+[`DeployedReach` and `DeployedJoined`](../Percolator/Verify/FutarchyDeployedHistory.lean)
+retain that premise from the initial state through the interleaved
+Incentives and governance history. `proposalUsedOnceDeployed` rules out
+two successful uses of the same proposal number for the same Incentives
+configuration. The two actions can differ and records can be reaped
+between them. The result requires no per-opcode frame premise or trace
+export. It does not guarantee any proposal passes, gets executed or
+receives a timely veto.
+
+The signed LiteSVM tests separately replay 16 opcodes against
+`checkSnapshot`. The exporter derives writable permissions from each
+committed transaction and allows one observed instruction plus compute
+budget instructions. Replay rejects a writable governance record on
+either side of a captured pair, including insertion or removal. It is a
+regression check on the sample.
 
 ### Compiler checks
 

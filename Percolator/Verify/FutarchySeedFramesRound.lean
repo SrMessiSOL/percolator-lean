@@ -73,17 +73,16 @@ private theorem claimSized : Handler.WellSized claimCall := by
   · change STACK_MEM_LO.toNat + 16 + 0 + 544 ≤ (STACK_MEM_HI - 40).toNat
     decide
 
-/-- What is left to check for a round. This premise is false for a
-    distinct Core program and for a round that collects no fees. -/
-def RoundSelfCall (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey) : Prop :=
+/-- A nonzero claim aimed at the caller. The deployed dispatcher excludes it. -/
+private def RoundSelfCall (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey) : Prop :=
   ∃ count : Start.count ≤ ms.length,
     let x := Query.trailingInputs c ms sg ix pid (prefixIndex Start.count count) Start.count
     let sign := (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff).signer x
     x.key Start.core = pid ∧ ∃ a, (Seed.roundHandler sign c.slot).read.eval x = .ok a ∧ a.auction.claim ≠ 0
 
-theorem projectRound (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+private theorem projectRound (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
     (ran : RanCalling Seed.startAuction c ms sg ix pid d calls)
-    (self : RoundSelfCall c ms sg ix pid → Funded pid d ∧ project pid c = project pid d) :
+    (self : ¬ RoundSelfCall c ms sg ix pid) :
     Funded pid d ∧ project pid c = project pid d := by
   have row : Seed.startAuction = CheckedDispatch.exactly Start.count
       (Handler.entryPda (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff)
@@ -131,7 +130,7 @@ theorem projectRound (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
   split at stepped
   · rename_i paid
     by_cases same : x.key Start.core = pid
-    · exact self ⟨count, same, a, read, bne_iff_ne.mp paid⟩
+    · exact (self ⟨count, same, a, read, bne_iff_ne.mp paid⟩).elim
     apply bridge
     unfold BoundCpiSpecExt.toAfterSigned at stepped
     refine Handler.ours_kept_by_call (v := a.auction) (slot := c.slot) (new := plan)
@@ -165,7 +164,6 @@ theorem projectRoundDeployed {linked : List (List UInt8)} {host : VerifyCpiHandl
     Funded pid d ∧ project pid c = project pid d := by
   apply projectRound bounds live ran.ranCalling
   rintro ⟨_, self, selected, read', nonzero⟩
-  exfalso
   have row : Seed.startAuction = CheckedDispatch.exactly Start.count
       (Handler.entryPda (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff)
         Seed.roundHandler Err.invalidArgument) Err.invalidArgument :=
