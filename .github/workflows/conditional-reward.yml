@@ -123,7 +123,10 @@ jobs:
             .lake/build
           key: conditional-dsl-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
       - name: Check DSL modules
-        run: lake build --wfail Percolator.Conditional.Program
+        run: |
+          set -euo pipefail
+          if grep -nE '\b(sorry|admit|axiom|native_decide)\b' Percolator/Conditional/*.lean; then exit 1; fi
+          lake build --wfail Percolator.Conditional.Program
       - name: Certify the standalone research entry with the pinned compiler
         run: |
           set -euo pipefail
@@ -150,30 +153,6 @@ jobs:
           python -m pip install --only-binary=:all: solders==0.29.0
           cd research/conditional-reward
           python -B -m unittest -v test_svm test_delivery test_replacement
-      - name: Locate unvalidated optimizer steps in veto delivery
-        if: failure() && hashFiles('.lake/build/lib/lean/Percolator/Conditional/Program.olean') != ''
-        run: |
-          cat > build/Report.lean <<'LEAN'
-          import LeanSVM.Compiler.LowerTrace
-          import LeanSVM.Compiler.OptimizeEndToEnd
-          import Percolator.Conditional.Program
-          namespace LeanSVM.Compiler
-          open Lean Elab Command OptimizeProofs
-          run_cmd do
-            let env ← getEnv
-            let .ok p := lowerEntrypoint env ``Percolator.Conditional.finishVeto | throwError "No program"
-            let (_, steps) := optimizeFuncWithTrace p.entry
-            for step in steps do
-              if !validateOptStep step then
-                let .forwardMask c := produceOptStepCert step | throwError "Unexpected pass"
-                for (a, b) in step.before.blocks.toList.zip step.after.blocks.toList do
-                  if !checkMaskBlock step.before c a b then
-                    logInfo m!"Forward check at {a.id} / {repr a.term} / {repr b.term}"
-                    for (x,y) in a.stmts.toList.zip b.stmts.toList do
-                      if x != y then logInfo m!"change {repr x} to {repr y}"
-          end LeanSVM.Compiler
-          LEAN
-          lake env lean build/Report.lean
       - name: Prove wide arithmetic and clock transitions
         if: always()
         run: lake build --wfail Percolator.Conditional.MathProofs Percolator.Conditional.ClockProofs

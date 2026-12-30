@@ -19,6 +19,7 @@ theorem scheduledLimit (id epoch applied active deadline : UInt64) (scheduled : 
     let c := code id id epoch applied
     c > 1 ∧ activation c = epoch ∧ limitFor c active deadline = active := by
   have above := UInt64.lt_iff_toNat_lt.mp scheduled
+  have first : (0 : UInt64).toNat < (1 : UInt64).toNat := by decide
   have nz : epoch ≠ 0 := by
     intro eq
     have h := congrArg UInt64.toNat eq

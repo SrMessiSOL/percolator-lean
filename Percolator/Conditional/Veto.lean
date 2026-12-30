@@ -85,9 +85,6 @@ structure State where
 @[noinline] def verdict (strong : Bool) (experiment : UInt64) (first second : Bool) : Bool :=
   strong || (experiment == 1 && first && second)
 
-@[noinline] def status (outcome : UInt64) : UInt8 :=
-  if outcome == 1 then VETOED else PASSED
-
 @[noinline] def deliver (outcome : UInt64) (scheduled : Bool) : Bool :=
   outcome == 1 && scheduled
 
@@ -154,7 +151,7 @@ open Finish in
     (Session.set [.outcome r.outcome, .vetoHeld r.held, .deadline v.clock.slotLimit])
     (Writes.put 304 r.remaining .nil)
     (Close.publish v.market r)
-    (GovProposal.set [.word0 PROPOSAL (status r.outcome)
+    (GovProposal.set [.word0 PROPOSAL (if r.outcome == 1 then VETOED else PASSED)
       v.action v.targetKind 0]) i
   after := fun v slot r p => do
     if r.burn != 0 then

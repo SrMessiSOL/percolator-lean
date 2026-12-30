@@ -276,6 +276,30 @@ class FrozenRate(Delivery):
         self.assertEqual((self.word(yes, 120), self.word(yes, 128)), (84, 588))
 
 
+class ExactCeiling(Delivery):
+    interval = 40
+    pot = veto_pot = 50
+    exception = 1
+
+    def test_display_rounding_does_not_grant_the_exception(self):
+        self.kind, self.watch = SET_RATE, self.target
+        self.proposal = self.propose()
+        self.original = self.open_decision(self.proposal)
+        self.mark = address(self.inc, b"inca", self.distributor, self.proposal)
+        self.apply_ix = self.change(self.proposal).apply_instruction(self.alice)
+        for _ in range(2):
+            self.paired(self.original, 8, 1)
+        self.send(self.finalize_ix(self.original, self.proposal))
+        self.schedule()
+        self.challenge()
+        self.paired(self.session, 8, 1)
+        self.paired(self.session, 8, 2)
+        # Truncating the KEEP average of 1.5 would admit a false 8/1 match.
+        self.assertEqual(unpack_from("<4Q", self.data(self.session), 232), (640, 0, 120, 0))
+        self.resolve(FAIL)
+        self.release(self.session)
+
+
 class SignedCeilingException(Delivery):
     exception = 1
 

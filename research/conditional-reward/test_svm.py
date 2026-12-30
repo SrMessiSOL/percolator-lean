@@ -298,6 +298,33 @@ class SignedAuctions(Market):
         self.assertEqual(self.word(self.cfg, 312), 0)
         self.assertEqual(self.vm.get_balance(receipt) or 0, 0)
 
+    def test_better_limit_precedes_an_earlier_ticket(self):
+        p = self.propose()
+        d = self.open_decision(p)
+        yes, no = self.open_books(d)
+        buyer, early, later = self.user(0, 14), self.user(21, 2), self.user(1, 2)
+        self.deposit(d, buyer, quote=14)
+        self.deposit(d, early, coin=21, quote=2)
+        self.deposit(d, later, coin=1, quote=2)
+        orders = [(book, user, self.order(d, book, user, buy, price, lots))
+                  for book, user, buy, price, lots in (
+                      (yes, early, False, 5, 21),
+                      (yes, later, False, 4, 1),
+                      (yes, buyer, True, 6, 2),
+                      (no, buyer, True, 4, 1),
+                      (no, later, False, 4, 1))]
+        self.seal(d, yes, no)
+        self.assertEqual(unpack_from("<4Q", self.data(yes), 104), (5, 2, 19, 95))
+        self.send(self.finalize_ix(d, p))
+        # Posting the earlier ask first cannot give it the better ask's lot.
+        for order in orders:
+            self.send(self.post_ix(d, *order))
+        self.withdraw(d, early, coin=1, quote=100)
+        self.withdraw(d, later, coin=0, quote=5)
+        self.withdraw(d, buyer, coin=2, quote=2)
+        self.assertEqual((self.supply(), self.word(self.cfg, 304)), (9_981, 9_811))
+        self.assertEqual(self.balances(self.escrow, self.cash), (0, 9_911))
+
     def test_fail_only_the_winning_world_trades(self):
         p = self.propose()
         d = self.open_decision(p)
