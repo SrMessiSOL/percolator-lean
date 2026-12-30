@@ -97,20 +97,86 @@ private theorem postOrderRow : ChecksInside postOrder := by
   refine .exactly _ _ (.handler _ _ fun t => ?_)
   dsl_bounded Orders.postHandler t
 
+open LeanSVM.Verify.Query
+
+/- Isolate the two optional records before proving the caller's guards.
+   Neither account has a positive minimum size in the handler specs. -/
+private theorem applied {n : Nat} (x : Inputs (Fin n)) (terms original target inc mark : Fin n)
+    (ht : Fits x terms 0 Terms.size.toNat) (ho : Fits x original 0 Session.size.toNat) :
+    (VetoClock.wasApplied terms original target inc mark).bounded x := by
+  unfold VetoClock.wasApplied
+  dsl_unfold_queries
+  svm_query_bounds [VetoClock.wasApplied]
+  all_goals first | exact True.intro | (refine Nat.le_trans ?_ ht; decide)
+    | (refine Nat.le_trans ?_ ho; decide)
+
+private theorem pending {n : Nat} (x : Inputs (Fin n)) (terms original target inc watch : Fin n)
+    (ht : Fits x terms 0 Terms.size.toNat) (ho : Fits x original 0 Session.size.toNat)
+    (hp : Fits x target 0 Percolator.Incentives.GovProposal.size.toNat)
+    (kind : UInt8) (number flag : UInt64) :
+    (VetoClock.targetPlan terms original target inc watch kind number flag).bounded x := by
+  unfold VetoClock.targetPlan
+  dsl_unfold_queries
+  svm_query_bounds [VetoClock.targetPlan]
+  all_goals first | exact True.intro | (refine Nat.le_trans ?_ ht; decide)
+    | (refine Nat.le_trans ?_ ho; decide) | (refine Nat.le_trans ?_ hp; decide)
+
+private theorem timing {n : Nat} (x : Inputs (Fin n)) (terms original target inc watch mark : Fin n)
+    (ht : Fits x terms 0 Terms.size.toNat) (ho : Fits x original 0 Session.size.toNat)
+    (hp : Fits x target 0 Percolator.Incentives.GovProposal.size.toNat) :
+    (VetoClock.timing terms original target inc watch mark).bounded x := by
+  have a := applied x terms original target inc mark ht ho
+  have p := pending x terms original target inc watch ht ho hp
+  unfold VetoClock.timing
+  generalize VetoClock.wasApplied terms original target inc mark = qa at a ⊢
+  generalize VetoClock.targetPlan terms original target inc watch = qp at p ⊢
+  dsl_unfold_queries
+  svm_query_bounds [Query.mulDiv, Query.add]
+  all_goals first | exact True.intro | exact a | apply p
+    | (refine Nat.le_trans ?_ ht; decide) | (refine Nat.le_trans ?_ ho; decide)
+    | (refine Nat.le_trans ?_ hp; decide)
+
 private theorem openVetoRow : ChecksInside openVeto := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Challenge.start t
+  refine (Challenge.start t).bounded ?wf (fun x _ sat _ => ?read)
+  case wf => dsl_each decide
+  case read =>
+    have clock := timing x Challenge.Start.terms Challenge.Start.original Challenge.Start.target Challenge.Start.inc Challenge.Start.watch Challenge.Start.mark
+      (by dsl_in_spec sat) (by dsl_in_spec sat) (by dsl_in_spec sat)
+    dsimp only [Challenge.start]
+    generalize VetoClock.timing Challenge.Start.terms Challenge.Start.original Challenge.Start.target Challenge.Start.inc Challenge.Start.watch Challenge.Start.mark = q at clock ⊢
+    dsl_unfold_queries
+    svm_query_bounds [Challenge.start]
+    all_goals first | exact clock | dsl_in_spec sat | exact True.intro
 
 private theorem finishVetoRow : ChecksInside finishVeto := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  dsl_bounded Challenge.finish s t
+  refine (Challenge.finish s t).bounded ?wf (fun x _ sat _ => ?read)
+  case wf => dsl_each decide
+  case read =>
+    have clock := timing x Challenge.Finish.terms Challenge.Finish.original Challenge.Finish.target Challenge.Finish.inc Challenge.Finish.watch Challenge.Finish.mark
+      (by dsl_in_spec sat) (by dsl_in_spec sat) (by dsl_in_spec sat)
+    dsimp only [Challenge.finish]
+    generalize VetoClock.timing Challenge.Finish.terms Challenge.Finish.original Challenge.Finish.target Challenge.Finish.inc Challenge.Finish.watch Challenge.Finish.mark = q at clock ⊢
+    dsl_unfold_queries
+    svm_query_bounds [Challenge.finish]
+    all_goals first | exact clock | dsl_in_spec sat | exact True.intro
 
 private theorem releaseVetoRow : ChecksInside releaseVeto := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Challenge.unusedHold t
+  refine (Challenge.unusedHold t).bounded ?wf (fun x _ sat _ => ?read)
+  case wf => dsl_each decide
+  case read =>
+    have clock := timing x Challenge.Unused.terms Challenge.Unused.decision Challenge.Unused.target Challenge.Unused.inc Challenge.Unused.watch Challenge.Unused.mark
+      (by dsl_in_spec sat) (by dsl_in_spec sat) (by dsl_in_spec sat)
+    dsimp only [Challenge.unusedHold, Challenge.release]
+    generalize VetoClock.timing Challenge.Unused.terms Challenge.Unused.decision Challenge.Unused.target Challenge.Unused.inc Challenge.Unused.watch Challenge.Unused.mark = q at clock ⊢
+    dsl_unfold_queries
+    svm_query_bounds [Challenge.unusedHold]
+    all_goals first | exact clock | dsl_in_spec sat | exact True.intro
 
 private theorem openAdditionRow : ChecksInside openAddition := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
@@ -120,7 +186,16 @@ private theorem openAdditionRow : ChecksInside openAddition := by
 private theorem releaseRemainderRow : ChecksInside releaseRemainder := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   refine .exactly _ _ (.handler _ _ fun t => ?_)
-  dsl_bounded Challenge.childHold t
+  refine (Challenge.childHold t).bounded ?wf (fun x _ sat _ => ?read)
+  case wf => dsl_each decide
+  case read =>
+    have clock := timing x Challenge.Remainder.terms Challenge.Remainder.original Challenge.Remainder.target Challenge.Remainder.inc Challenge.Remainder.watch Challenge.Remainder.mark
+      (by dsl_in_spec sat) (by dsl_in_spec sat) (by dsl_in_spec sat)
+    dsimp only [Challenge.childHold, Challenge.release]
+    generalize VetoClock.timing Challenge.Remainder.terms Challenge.Remainder.original Challenge.Remainder.target Challenge.Remainder.inc Challenge.Remainder.watch Challenge.Remainder.mark = q at clock ⊢
+    dsl_unfold_queries
+    svm_query_bounds [Challenge.childHold]
+    all_goals first | exact clock | dsl_in_spec sat | exact True.intro
 
 theorem allRows : ∀ r ∈ rows, ChecksInside r.2 := by
   intro r member

@@ -143,7 +143,7 @@ structure Withdrawal (v : Custody.Move.View) (r : Custody.Move.Plan) : Prop wher
 theorem deposit {v : Custody.Move.View} {slot : UInt64} {r : Custody.Move.Plan}
     (h : (Custody.Move.transferPlan false v slot).eval = .ok r) : Deposit v slot r := by
   unfold Custody.Move.transferPlan at h
-  rw [if_neg Bool.false_ne_true] at h
+  simp only [Bool.false_eq_true, ↓reduceIte] at h
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure, exists_const,
     Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   obtain ⟨⟨live, timely⟩, positive, total, grown, rfl⟩ := h
@@ -152,7 +152,7 @@ theorem deposit {v : Custody.Move.View} {slot : UInt64} {r : Custody.Move.Plan}
 theorem withdrawal {v : Custody.Move.View} {slot : UInt64} {r : Custody.Move.Plan}
     (h : (Custody.Move.transferPlan true v slot).eval = .ok r) : Withdrawal v r := by
   unfold Custody.Move.transferPlan at h
-  rw [if_pos rfl] at h
+  simp only [↓reduceIte] at h
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure, exists_const,
     Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   obtain ⟨ready, positive, rfl⟩ := h

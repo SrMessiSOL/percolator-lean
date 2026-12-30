@@ -292,4 +292,4 @@ jobs:
       - name: Check handler reads and accounting theorems
         run: |
           set -euo pipefail
-          lake build --wfail Percolator.Conditional.ReadProofs Percolator.Conditional.ReserveProofs Percolator.Conditional.FillProofs Percolator.Conditional.PostingProofs Percolator.Conditional.FlowProofs Percolator.Conditional.BatchProofs Percolator.Conditional.ReserveIndependence
+          lake build --wfail Percolator.Conditional.ReadProofs Percolator.Conditional.ReserveProofs Percolator.Conditional.FillProofs Percolator.Conditional.PostingProofs Percolator.Conditional.FlowProofs Percolator.Conditional.BatchProofs Percolator.Conditional.ReserveIndependence Percolator.Conditional.Conservation Percolator.Conditional.LockProofs
