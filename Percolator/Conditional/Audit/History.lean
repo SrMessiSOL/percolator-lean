@@ -38,13 +38,13 @@ inductive Posted (m : Market) : Chain → List Post.Call → Chain → Prop wher
 
 def tickets (ds : List Post.Call) := ds.map fun d => d.ticket.key
 
-def unused (c : Chain) (key : Pubkey) : Prop :=
+def ticketUnused (c : Chain) (key : Pubkey) : Prop :=
   (Ticket.readBytes (c.acctOrEmpty key).data).done = 0
 
 /-- A receipt already consumed at the beginning cannot be posted. Every
     successful posting sequence consumes distinct receipts. -/
 def Once : Prop := ∀ (m : Market) (c last : Chain) (ds : List Post.Call),
   Posted m c ds last →
-    (tickets ds).Nodup ∧ ∀ key ∈ tickets ds, unused c key
+    (tickets ds).Nodup ∧ ∀ key ∈ tickets ds, ticketUnused c key
 
 end Percolator.Conditional.Audit.History

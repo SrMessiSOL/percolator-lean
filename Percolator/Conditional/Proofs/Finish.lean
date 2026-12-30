@@ -25,33 +25,41 @@ private abbrev burnCall :=
 
 private def nonzero (_ : Close.View) (_ : UInt64) (r : Close.Result) : Bool := r.burn != 0
 
-/-- The checks, computation and writes do not depend on the signer. The
-    signed entry supplies the signer of the actual address check to the CPI. -/
-private noncomputable abbrev representative : PdaSigner (Fin count) :=
-  gate.signer ⟨fun _ => systemProgId, fun _ => ⟨systemProgId, systemProgId, 0, .empty, false⟩,
-    fun _ => false, fun _ => false, .empty, systemProgId, []⟩
+private abbrev checks (s : PdaSigner (Fin count)) (now : UInt64) :=
+  (Close.handler s now).toVerifiedHandlerN
 
-private noncomputable abbrev checks (now : UInt64) :=
-  (Close.handler representative now).toVerifiedHandlerN
+/-- The signer only affects the after-hook. The signed entry supplies the
+    signer of the actual address check to the CPI. -/
+private theorem asSigned (s : PdaSigner (Fin count)) :
+    Handler.entryPda gate Close.handler Err.invalidArgument =
+      Handler.signedEntry gate (checks s) burnCall nonzero Err.invalidArgument := rfl
 
-private noncomputable abbrev signed : Ptr → SolanaM Unit :=
-  Handler.signedEntry gate checks burnCall nonzero Err.invalidArgument
-
-private theorem row : ((19 : UInt8), exactly count signed Err.invalidArgument) ∈ rows := by
-  have eq : finishDecision = exactly count signed Err.invalidArgument :=
+private theorem row : ((19 : UInt8), exactly count
+    (Handler.entryPda gate Close.handler Err.invalidArgument) Err.invalidArgument) ∈ rows := by
+  have eq : finishDecision = exactly count
+      (Handler.entryPda gate Close.handler Err.invalidArgument) Err.invalidArgument :=
     funext fun _ => DslEvent.verifiedBody_eq ..
   rw [← eq]
   simp [rows]
 
 theorem exactAccounts : Exactly :=
-  Attempt.exactlyOf (inner := signed) (tooMany := Err.invalidArgument)
+  Attempt.exactlyOf (inner := Handler.entryPda gate Close.handler Err.invalidArgument) (tooMany := Err.invalidArgument)
     fun d ok => d.ran_routed (Program.routes row) ok
 
-private theorem safe (now : UInt64) : (checks now).toUpdateN.Safe := by
-  dsl_safe Close.handler representative now
+private theorem different (d : Call) (ok : d.ok) : d.Distinct := by
+  obtain ⟨n, ran⟩ := RanCalling.exactly d.fits (d.ran_routed (Program.routes row) ok) (by decide)
+  obtain ⟨_, _, same, _, _, _, _, _, _, _, _, _, _, run, _, _⟩ := ran
+  unfold Handler.entryPda at run
+  obtain ⟨_, parsed⟩ := HandlerContract.StrictInput.Prefix.of_ok Err.invalidArgument d.fits same
+    (by decide : count < 2 ^ 64) run
+  have u := parsed.unique
+  rwa [List.take_of_length_le (Nat.le_of_eq n)] at u
 
-private theorem bounded (now : UInt64) : (checks now).toUpdateN.Bounded :=
-  Reads.finishDecisionBounded representative now
+private theorem safe (s : PdaSigner (Fin count)) (now : UInt64) : (checks s now).toUpdateN.Safe := by
+  dsl_safe Close.handler s now
+
+private theorem bounded (s : PdaSigner (Fin count)) (now : UInt64) : (checks s now).toUpdateN.Bounded :=
+  Reads.finishDecisionBounded s now
 
 private theorem sized : Handler.WellSized burnCall := by
   refine ⟨by decide, fun _ _ _ => ?_, by decide, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
@@ -104,14 +112,13 @@ theorem effect : Effect := by
   intro d ok
   have route := Program.routes row
   obtain ⟨n, ran⟩ := d.ran_with_routed route ok
-  have met := d.met_signed_routed checks (authority := gate) (call := burnCall) (when_ := nonzero)
-    (dupErr := Err.invalidArgument) (owned := rfl) (unsigned := fun _ _ _ => rfl)
-    route (safe _) (bounded _) sized ok
-  have distinct := met.1.distinct
+  have distinct := different d ok
+  let signer := gate.signer d.inputs
+  rw [asSigned signer] at ran
   obtain ⟨_, v, r, _, pda, _, read, computed, _, calls, _, wrote, target, accepted⟩ :=
-    Handler.accepted_signed (authority := gate) checks (call := burnCall) (when_ := nonzero)
+    Handler.accepted_signed (authority := gate) (checks signer) (call := burnCall) (when_ := nonzero)
       (dupErr := Err.invalidArgument) (owned := rfl) (unsigned := fun _ _ _ => rfl)
-      (safe _) (bounded _) sized d.fits ran
+      (safe signer _) (bounded signer _) sized d.fits ran
   have seen : (Close.readMarket decision terms config proposal escrow mint token).eval d.inputs = .ok v ∧
       v.kind < 3 := by
     change (do

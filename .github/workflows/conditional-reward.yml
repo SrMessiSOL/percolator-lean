@@ -46,15 +46,19 @@ jobs:
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
         with:
           path: .lake/packages/lean-svm/.lake/build
-          key: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          key: b-proofs-v2-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          restore-keys: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
       - name: Build the pinned verification tools
-        run: lake build LeanSVM.Verify.DslAuto LeanSVM.Verify.HandlerMeets LeanSVM.Svm.Checker
+        run: |
+          lake build LeanSVM.Verify.DslAuto LeanSVM.Verify.HandlerMeets LeanSVM.Svm.Checker \
+            LeanSVM.Verify.BurnAccepted LeanSVM.Verify.ChecksInside LeanSVM.Verify.UnwrapAccepted \
+            LeanSVM.Verify.TransactionHandlerAccepted
       - name: Cache proof dependencies independently of the candidate
         if: steps.proofs.outputs.cache-hit != 'true'
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
         with:
           path: .lake/packages/lean-svm/.lake/build
-          key: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          key: ${{ steps.proofs.outputs.cache-primary-key }}
       - name: Restore compiled imports for the proof build
         id: imports
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
@@ -106,7 +110,8 @@ jobs:
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
         with:
           path: .lake/packages/lean-svm/.lake/build
-          key: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          key: b-proofs-v2-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          restore-keys: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
       - name: Restore the last full project build
         id: project
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809

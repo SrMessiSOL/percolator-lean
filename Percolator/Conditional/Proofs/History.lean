@@ -19,7 +19,7 @@ open Percolator.Conditional.Conservation
 
 private theorem fresh {m : Market} {c last : Chain} {ds : List Audit.Post.Call}
     (trace : Posted m c ds last) :
-    (tickets ds).Nodup ∧ ∀ k ∈ tickets ds, unused c k ∧ k ∉ m.positions ∧ k ≠ m.reward := by
+    (tickets ds).Nodup ∧ ∀ k ∈ tickets ds, ticketUnused c k ∧ k ∉ m.positions ∧ k ≠ m.reward := by
   induction trace with
   | nil => simp [tickets]
   | @step c last ds d same here ok _ ih =>
@@ -31,7 +31,7 @@ private theorem fresh {m : Market} {c last : Chain} {ds : List Audit.Post.Call}
     have cannot : d.ticket.key ∉ tickets ds := by
       intro used
       have zero := (ih.2 _ used).1
-      unfold unused at zero
+      unfold ticketUnused at zero
       rw [marked] at zero
       contradiction
     refine ⟨List.nodup_cons.mpr ⟨cannot, ih.1⟩, ?_⟩
@@ -40,7 +40,7 @@ private theorem fresh {m : Market} {c last : Chain} {ds : List Audit.Post.Call}
     rcases List.mem_cons.mp mem with eq | member
     · subst k
       refine ⟨?_, here.other, here.separate⟩
-      unfold unused
+      unfold ticketUnused
       rw [← same]
       exact before
     · obtain ⟨zero, apart, other⟩ := ih.2 _ member
@@ -49,7 +49,7 @@ private theorem fresh {m : Market} {c last : Chain} {ds : List Audit.Post.Call}
         simp only [List.mem_cons, List.not_mem_nil, or_false, here.config]
         exact fun h => h.elim (fun e => apart (e.symm ▸ here.trader)) (fun h => h.elim different other)
       refine ⟨?_, apart, other⟩
-      unfold unused at zero ⊢
+      unfold ticketUnused at zero ⊢
       rw [d.after_of_onlyChanges ok changes outside, same] at zero
       exact zero
 
