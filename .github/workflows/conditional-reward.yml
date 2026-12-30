@@ -71,8 +71,9 @@ jobs:
         run: |
           set -euo pipefail
           lake build Percolator.Reward.Proofs.SettleEpochChecks Percolator.Governance.Proofs.Decide
-          lake env lean -DwarningAsError=true research/conditional-reward/NativeVeto.lean
           cd research/conditional-reward
           lean -DwarningAsError=true -o Cap.olean Cap.lean
+          lean -DwarningAsError=true -o Strength.olean Strength.lean
           cd ../..
+          lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"; lean -DwarningAsError=true research/conditional-reward/NativeVeto.lean'
           lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"; lean -DwarningAsError=true research/conditional-reward/Bridge.lean'

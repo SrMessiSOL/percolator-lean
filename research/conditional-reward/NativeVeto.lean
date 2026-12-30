@@ -1,4 +1,5 @@
 import Percolator.Governance.Proofs.Decide
+import Strength
 
 /-!
 # What the original coin veto measures
@@ -29,6 +30,15 @@ theorem bounded_ballot (yes snapshot live oldYes : UInt64)
 /-- Fractional comparison for analysis, with the same unanimity exception. -/
 def ByShare (yes total oldYes oldTotal : Nat) : Prop :=
   0 < total ∧ total < 2 * yes ∧ (oldYes * total < yes * oldTotal ∨ yes = total)
+
+/-- Feeding the two price pairs to the *fractional* criterion in the
+    direction discussed in upstream issue 456 yields the relative price
+    comparison. With a positive KEEP quote, unanimity is impossible.
+    This is an algebraic map, not an identification of prices with votes. -/
+theorem share_analogue (p f v k : Nat) (keep : 0 < k) :
+    ByShare v (v + k) p (p + f) ↔ Strength.Stronger p f v k := by
+  rw [ByShare, Strength.normalized]
+  omega
 
 /-- With the same positive denominator, comparing support fractions and
     comparing raw votes give identical answers. -/
@@ -80,6 +90,7 @@ theorem unanimity_and_ties :
   decide
 
 #print axioms bounded_ballot
+#print axioms share_analogue
 #print axioms same_denominator
 #print axioms lower_supply
 #print axioms higher_supply

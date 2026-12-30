@@ -73,6 +73,13 @@ theorem scaled {a b : Nat} (ha : 0 < a) (hb : 0 < b) (p f v k : Nat) :
   unfold Stronger
   rw [left, right, cancel hb, cancel (Nat.mul_pos ha hb)]
 
+/-- Smallest integer numerator that can meet both strict inequalities
+    when the other three inputs stay fixed. No extra percentage is added. -/
+theorem least_required (p v k : Nat) (hf : 0 < f) :
+    Stronger p f v k ↔ max k (p * k / f) + 1 ≤ v := by
+  rw [Stronger, ← Nat.div_lt_iff_lt_mul hf]
+  omega
+
 /-- A positive keep price makes an exact normalized share of one
     impossible. Missing or zero keep data cannot stand for unanimity. -/
 theorem below_one (hk : 0 < k) (v : Nat) : v < v + k := by omega
@@ -106,6 +113,7 @@ theorem examples :
 #print axioms valid_iff
 #print axioms normalized
 #print axioms scaled
+#print axioms least_required
 #print axioms below_one
 #print axioms worst_case
 #print axioms product_width
