@@ -52,9 +52,20 @@ private theorem configureRow : ChecksInside configure := by
   refine .exactly _ _ (.create _ _ _ fun t => ?_)
   exact configureBounded t
 
+open LeanSVM.Verify.Query in
 theorem openDecisionBounded (t : UInt64) :
     (Opening.decisionHandler t).toUpdateN.Bounded := by
-  dsl_bounded Opening.decisionHandler t
+  refine (Opening.decisionHandler t).bounded ?wf (fun x _ sat _ => ?read)
+  case wf => dsl_each decide
+  case read =>
+    dsimp only [Opening.decisionHandler, Opening.decisionBase, Opening.handler]
+    dsl_unfold_queries
+    svm_query_bounds [Opening.decisionHandler]
+    all_goals first
+      | exact True.intro
+      | dsl_in_spec sat
+      | dsl_checked
+      | (dsl_split_guards <;> (simp_all <;> decide))
 
 private theorem openDecisionRow : ChecksInside openDecision := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
