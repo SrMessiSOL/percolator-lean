@@ -7,13 +7,89 @@ All production code from that snapshot is still present. Nothing routes
 funds through the experiment. The only changes are in this directory and
 [its fork-only workflow](../../.github/workflows/conditional-reward.yml).
 
-**Finding.** The protocol can fund capped purchases and a potential veto
-without owning a permanent LP. It cannot create a bilateral conditional
-price by funding the seller side alone. Eligible-order fees make a change
-between two valid, unique prices costly at a positive rate. A transition
-from a valid price to missing evidence can still be free of protocol fees.
-This is particularly consequential for vetoes. Keep the experiment separate
-from the deployable path.
+**Current B experiment.** Both prices come from users. Reward can buy
+residual supply at the observed price, subject to a cap, and burn only
+the COIN it buys in the selected outcome. Every tied book uses the lowest
+maximum-volume price. A veto must improve on the original price ratio.
+There is one deliberately open case for a ratio at the top of the grid.
+The simulation requires an explicit choice of ceiling experiment, with
+no default.
+
+## The veto hurdle
+
+The upstream [Governance predicate](../../Percolator/Governance/Impl/Layout.lean)
+requires a strict majority relative to the larger of snapshot and current
+supply. For a veto it also requires more affirmative votes than the
+original proposal, with an exception for unanimity. After burns or
+issuance the raw count and support fraction can move in opposite directions.
+In [issue 456](https://github.com/aeyakovenko/percolator-lean/issues/456)
+Anatoly Yakovenko proposed comparing fractions while preserving the
+unanimity exception. That issue concerns coin votes. The following use
+of conditional prices is an experiment on the fork.
+
+[NativeVeto.lean](NativeVeto.lean) imports the upstream proof for
+`strictVetoMajority`. If the original approval has 60 of 100 votes,
+65 of 100 clears that vote threshold while 52 of 80 does not. Both vetoes
+have 65 percent support. With unchanged supply the fractional criterion
+agrees with the original predicate for bounded votes. A price-only market
+cannot recover these absolute votes from a ratio.
+
+For the original decision keep the immutable slot-weighted sums **P**
+(approve) and **F** (reject) bound to its realm, address and proposal
+number. For the veto use **V** (revoke) and **K** (keep). The four
+accumulators must come from complete intervals with positive external
+crossing. Weights are the actual scheduled slot counts. Both outcomes
+in a pair share the same denominator. The original decision must have
+passed with P greater than F.
+
+```text
+revoke exactly when V > K and V * F > P * K       (strict experiment)
+minimum integer V = max(K, floor(P * K / F)) + 1
+```
+
+This is equivalent to requiring the normalized price V / (V + K) to
+exceed both one half and P / (P + F). It adds no fixed percentage.
+The normalized price describes a relative market valuation. It is
+neither an ownership share nor a probability. [Strength.lean](Strength.lean)
+proves normalization, the smallest integer hurdle and invariance to
+independent changes of units across the two decisions. [Decision.lean](Decision.lean)
+connects the comparison to the proposal identity, delivery deadline and
+the Reward spend of the selected outcome.
+
+| Original P / F | Veto V / K | Economic and governance outcome |
+| --- | --- | --- |
+| 6 / 5 | 11 / 10 | KEEP trades settle. Revocation has less relative support. |
+| 6 / 5 | 12 / 10 | KEEP trades settle. Matching the ratio is insufficient. |
+| 6 / 5 | 13 / 10 | REVOKE trades settle and the change is cancelled on timely delivery. |
+| 6 / 5 | Incomplete | No trades. Return all collateral and leave the original change in force. |
+
+No division or display rounding occurs in this decision. For example,
+13 against 1.5 over equal-length observations displays as 13 against 1
+at whole-tick precision. It cannot qualify as a 13 / 1 ceiling match.
+[Weighted.lean](Weighted.lean) proves bounds on the exact sums. With
+positive slots, reaching an endpoint requires every observation to be
+at that endpoint. Prices and total voting duration below 2^64 give sums
+below 2^128 and cross products below 2^256. Python uses arbitrary-precision
+integers. The deployed program would need appropriately wide operations.
+
+### Unresolved ceiling exception
+
+Both experiments require the same grid before the decision opens. When
+the original approval is at the highest tick against the lowest tick,
+no subsequent pair can strictly exceed it. Unanimity is possible for
+coins, but a positive KEEP price makes a normalized price of one impossible.
+A grid endpoint gives no evidence that every holder agrees.
+
+| Explicit experiment | Veto matches the same maximum ratio | All other cases |
+| --- | --- | --- |
+| `strict` | KEEP | Strict hurdle |
+| `match-ceiling` | REVOKE | Strict hurdle |
+
+The [pair enumeration](test_relative_veto.py) covers all 1,792 qualifying
+quadruples on ticks 1 through 8. Of the vetoes with V greater than K,
+368 are weaker than the original, 48 equal it and 368 are stronger.
+Only the 8 / 1 versus 8 / 1 case changes across the two experiments.
+No exception has been adopted. These counts are mathematical fixtures.
 
 ## 1. Where the price comes from
 
@@ -40,7 +116,7 @@ windows are known in advance. At each tick p, compute
 - S(p), the lots offered by users at p or lower.
 - M(p), the smaller of D(p) and S(p).
 
-The candidate prices maximize M subject to a positive depth requirement.
+Select the lowest price maximizing M subject to the fixed positive depth requirement.
 Only user orders contribute. A seller without a peer buyer produces no
 price, even with a large funded pot. Real users still need COIN, for
 example from Incentives, and USDC. They can supply them per proposal.
@@ -100,7 +176,7 @@ reporting.
 | Full participation by the new seller in both worlds | [Exposure.lean](Exposure.lean) shows the seller can still flip the result. Other orders may be unfilled. |
 | Rounding trial on 10,000 USDC of eligible notional in one branch | At 1, 5, 10 or 25 basis points the fees are respectively 1, 5, 10 or 25 USDC. These are sensitivity inputs only. |
 
-The simulator requires an explicit rounding trial. On a losing order for
+B rounds the USDC fee up per eligible order in each outcome. On a losing order for
 two lots at four quote atoms and a test fee rate of one percent, rounding
 up charges one atom and rounding down charges zero. Only the former meets
 the positive-coverage hypothesis. No rate, minimum
@@ -150,104 +226,93 @@ single final veto verdict. [escrows.py](escrows.py) exercises the absolute
 slot arithmetic, proposal binding, early and late scheduling and release.
 It simulates one veto attempt. Retries are outside this experiment.
 
-A veto can reach valid prices but miss delivery. Two explicit expiry
-trials compare refunding all principal and fees with settling trades while
-leaving the scheduled change in force. Neither can revoke late. The model
-requires an explicit experiment choice for an outstanding veto at expiry.
-No late-trade policy is selected.
+An original decision first settled at or beyond its apply deadline is
+void. A veto undelivered at its own deadline is also void. Expiry returns
+the full principal and fee holds of that round, burns nothing for it and
+releases its remaining budget once. It cannot reverse an earlier valid
+settlement. The expiry path must still be invoked. Nobody is assumed to
+deliver the result merely because the veto has been funded.
 
 ## 4. Missing evidence and ties
 
-For each scheduled interval the same slot weight applies to PASS and
-FAIL. The decision compares the two time-weighted averages, truncating
-each at the configured precision. Equal valid averages fail under the
-strict comparison used by [Resolve](../../Percolator/Futarchy/Impl/Resolve.lean).
-The auction trial does not replicate the spot oracle's clamped accumulator.
+In every batch both books must meet the precommitted minimum peer depth.
+A missing observation, no bids, no offers or an insufficient crossing in
+either book voids the whole session. Return principal and fees from prior
+batches. No protocol expenditure or burn is authorized. A valid negative
+outcome settles the negative book and charges eligible orders in both.
 
-An absent side, a missing interval or inadequate peer depth voids the
-whole trial, including earlier batches. All trader deposits return,
-the protocol spends nothing, no fees are retained and no COIN burns.
-A void proposal cannot authorize an action. A void veto does not revoke it.
+In the previous control a veto priced 6 to 5 against an original approval
+of 11 to 10 won. An additional ask for one lot at 4 made the maximum
+volume equal at 4, 5 and 6 in REVOKE. Requiring a unique tick refunded
+everything. The range of possible outcomes also overlapped KEEP at 5.
 
-Two different treatments of multiple maximizing ticks remain under study.
+With lowest-tick priority fixed in advance, the same case is **4 against
+5**. KEEP trades settle. The added seller gets the losing principal back
+and pays the fee on one eligible lot at 4. This choice favors buyers when
+there are multiple maximizing prices. It applies symmetrically in every
+book, including the original decision.
 
-| Peer clearing possibilities | Unique-price trial | Range trial |
-| --- | --- | --- |
-| PASS 5–7, FAIL 4 | Void and refund | PASS at every clearing price |
-| PASS 5–7, FAIL 6 | Void and refund | Indeterminate |
-| PASS 5–7, FAIL 8 | Void and refund | FAIL at every clearing price |
+[Priority.lean](Priority.lean) proves that adding accepted orders while
+retaining all existing orders cannot reduce the maximum crossed depth.
+A price change under fixed priority requires increased volume at the new
+price. [Link.lean](Link.lean) relates this to a strictly positive rounded
+charge on the added orders, including arbitrary interleavings. This rules
+out the previous free invalidation by adding orders to a complete session,
+provided it settles on time. It does not bound outside payoffs, guarantee
+delivery, or cover withdrawing or displacing other users' orders.
 
-The range trial compares the lowest and highest possible weighted averages.
-It cannot assign specific transfer prices or fee amounts when multiple
-prices agree on a direction. For example, the same single traded lot can
-owe 5, 6 or 7 quote atoms although every price beats 4. The range trial
-never authorizes settlement. The simulator
-can settle only the explicitly named unique-price experiment. Neither
-treatment is adopted as a protocol rule.
+The range analysis and unique-only settlement functions remain as controls.
+The active research route is `Hold` → `settle_low_trial`. It has no
+fallback to a spot price, a previous trade or a protocol-only quote.
 
-**Open issue for vetoes.** In the concrete test a veto has approval bids
-of one at 6 and one at 4, with one ask at 6. Its rejection book crosses one
-at 5. The veto would pass 6 to 5. Adding one approval ask at 4 makes ticks
-4, 5 and 6 tie for maximum volume. Both rules lose the decisive evidence.
-If an inconclusive round receives full refunds, this change costs no
-protocol fee and the scheduled action survives. Posting collateral, waiting
-and transaction costs remain. Increasing the rate on valid rounds alone
-cannot repair this case.
-
-[Sensitivity.lean](Sensitivity.lean) also gives a diagnostic independent
-of addresses. After deleting up to K lots per book per interval, a new
-maximizer must have been within K lots of the original peak. A peak of at
-least minimum depth plus K preserves depth. A lead of more than K over
-every other tick preserves uniqueness. Strict separation of the two
-weighted price ranges preserves direction in exact arithmetic. With
-finite precision the two rounded bounds must still separate. A wider
-range can preserve direction while a unique-price session still voids.
-The diagnostic does not impose a K threshold or protect against arbitrary
-replacement orders.
+[Sensitivity.lean](Sensitivity.lean) studies deleting up to K lots per
+book per interval. A new maximizer must have been within K lots of the
+original peak. A peak of at least minimum depth plus K preserves depth.
+A lead above K over all other ticks preserves uniqueness. The diagnostic
+does not impose an additional volume hurdle on a veto.
 
 ## 5. Verification boundary and reproduction
 
 | Evidence | Coverage |
 | --- | --- |
-| [Budget.lean](Budget.lean) | Aggregate funding of both exclusive plans, cumulative spend, old claims, veto isolation, conservation of both assets, terminal closure and full release. |
+| [Budget.lean](Budget.lean) | Aggregate funding of exclusive plans, cumulative spend, old claims, veto isolation, conservation of both assets, terminal closure and full release. |
 | [Claims.lean](Claims.lean) | Proposal-bound credits, conservation after withdrawal and no second claim given distinct pending owners. |
-| [Fee.lean](Fee.lean) and [Link.lean](Link.lean) | Necessary eligible exposure when a price changes between unique ticks, positive proportional payment, coverage under splitting, additional fee escrow. |
-| [auction.py](auction.py) and [the executable tests](test_auction.py) | Price-time order with submitted order as queue position, integer fills, fees, collateral, user proceeds, refunds, burn and carry. This priority is a simulation fixture. |
-| [Veto tests](test_escrows.py) | Immutable budgets and schedules, no new income, identity, expiry, timing and missing evidence. |
-| [Sensitivity tests](test_sensitivity.py) | 729 books, 19,143 deletion profiles up to three lots and 108 paired profiles covering 162 maximizing price combinations. |
+| [Fee.lean](Fee.lean) | Positive proportional payment, coverage under splitting and separate fee escrow. |
+| [auction.py](auction.py) and [the auction tests](test_auction.py) | Integer fills, fees, principal, proceeds, refunds, burn and carry. Order within a price level follows input order in this simulation. |
+| [Veto tests](test_escrows.py) and [relative veto tests](test_relative_veto.py) | Frozen budgets and schedules, voting windows, ceiling comparison, exact ratios, late refunds, identity and balances across both settlements. |
+| [Sensitivity tests](test_sensitivity.py) | 729 books, 19,143 deletion profiles of up to three lots, and 108 paired profiles covering 162 maximizing price combinations. |
 
-Of the 19,143 small-book deletion profiles, 692 change one unique price
-to another. Each such change removes eligible crossed volume. Of the
-profiles, 4,064 meet the depth bound and 510 meet the singleton bound.
-These are exhaustive counts on the specified toy grid. They are not
-estimates of real participation, price accuracy or veto reliability.
+Reading the 19,143 comparisons as additions to the smaller book, 15,502
+already had a sufficient cross. None lost it. All 4,878 changes of the
+selected price incurred a positive charge on the added group. Of those,
+4,186 involved ties and 692 changed one unique price to another.
 
-From the root of this fork, the lightweight checks use Python 3.10 or newer
+From the root of the fork, the lightweight checks use Python 3.10 or newer
 and the repository's pinned Lean.
 
 ```sh
-cd research/conditional-reward
-python3 -B -m unittest discover -v
-export LEAN_PATH="$PWD"
-for f in *.lean; do
-  if [ "$f" != Bridge.lean ] && [ "$f" != Link.lean ]; then
-    lean -DwarningAsError=true -o "${f%.lean}.olean" "$f" || exit 1
-  fi
-done
-lean -DwarningAsError=true Link.lean
+(
+  set -e
+  cd research/conditional-reward
+  python3 -B -m unittest discover -v
+  export LEAN_PATH="$PWD"
+  for f in *.lean; do
+    case "$f" in Bridge.lean|NativeVeto.lean|Link.lean|Decision.lean) continue ;; esac
+    lean -DwarningAsError=true -o "${f%.lean}.olean" "$f"
+  done
+  lean -DwarningAsError=true Link.lean
+  lean -DwarningAsError=true Decision.lean
+)
 ```
 
-The direct comparison uses the locked lean-svm checkout. From the repository root run
+For the upstream comparisons, run the following from the root after
+the lightweight steps have built Cap and Strength.
 
 ```sh
-lake build Percolator.Reward.Proofs.SettleEpochChecks
-(cd research/conditional-reward && lean -DwarningAsError=true -o Cap.olean Cap.lean)
+lake build Percolator.Reward.Proofs.SettleEpochChecks Percolator.Governance.Proofs.Decide
+lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"; lean -DwarningAsError=true research/conditional-reward/NativeVeto.lean'
 lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"; lean -DwarningAsError=true research/conditional-reward/Bridge.lean'
 ```
-
-[Link.lean](Link.lean) directly relates the implemented Lean reference price
-to the sum of rounded-up per-order fees for a removed group. The group is
-written as a prefix of the book. Ineligible orders contribute zero.
 
 These are composable mathematical results and executable examples.
 The theorems do not prove a refinement from Python to Lean or from matching

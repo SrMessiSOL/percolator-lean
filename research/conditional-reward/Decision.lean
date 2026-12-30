@@ -85,6 +85,47 @@ theorem ceiling {lo hi : Nat} (top : rev ≤ hi) (bottom : lo ≤ keep) :
     ¬Strength.Stronger hi lo rev keep :=
   fun win => Nat.not_lt_of_ge (Nat.mul_le_mul top bottom) win.2
 
+/-- The only difference between the two ceiling experiments. Each
+    pair uses its own slot count and the same endpoints. -/
+def AtLimits (lo hi slots yes no : Nat) : Prop :=
+  yes = hi * slots ∧ no = lo * slots
+
+def Relaxed (lo hi aSlots bSlots p f v k : Nat) : Prop :=
+  Strength.Stronger p f v k ∨
+    (AtLimits lo hi aSlots p f ∧ AtLimits lo hi bSlots v k)
+
+theorem ceiling_difference {lo hi aSlots bSlots p f v k : Nat} :
+    (Relaxed lo hi aSlots bSlots p f v k ∧ ¬Strength.Stronger p f v k) ↔
+    AtLimits lo hi aSlots p f ∧ AtLimits lo hi bSlots v k := by
+  constructor
+  · rintro ⟨h | h, old⟩
+    · exact False.elim (old h)
+    · exact h
+  · intro h
+    refine ⟨Or.inr h, ?_⟩
+    obtain ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩ := h
+    have same : hi * aSlots * (lo * bSlots) = hi * bSlots * (lo * aSlots) := by ac_rfl
+    intro win
+    have impossible := win.2
+    rw [same] at impossible
+    exact Nat.lt_irrefl _ impossible
+
+/-- At the deadline no positive verdict can still be delivered.
+    A pending veto releases its balance once, leaving the action in force.
+    A still-open original uses the no-signal transition. -/
+theorem late_release {slot deadline : Nat} (late : deadline ≤ slot) (cash cap : Nat)
+    (plan : Plan) (d : Verdict) :
+    deliver ⟨cash, .pending plan.target deadline cap⟩ plan.target slot d = none ∧
+    expire ⟨cash, .pending plan.target deadline cap⟩ slot =
+      some ⟨cash + cap, .closed plan.target .unchanged⟩ ∧
+    expire ⟨cash + cap, .closed plan.target .unchanged⟩ slot = none ∧
+    resolve ⟨cash, .voting plan⟩ (if slot < deadline then d else .noSignal) deadline =
+      some ⟨cash + plan.proposal + plan.veto, .closed plan.target .rejected⟩ := by
+  have closed := Nat.not_lt_of_ge late
+  simp [deliver, expire, resolve, closed, late, spent]
+
+#print axioms ceiling_difference
+#print axioms late_release
 #print axioms cancels_iff
 #print axioms weak_keeps
 #print axioms missing
