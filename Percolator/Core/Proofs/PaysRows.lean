@@ -49,15 +49,6 @@ theorem owed_le {c c' : Chain} {pid dex k : Pubkey} (was : MarketOf c pid dex k)
   rw [owed_market was, owed_market (c := c') ⟨owner, size, marker, dex'.trans was.2.2.2⟩]
   exact more
 
-/-- An account that still has data is not removed. -/
-theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n} (ok : d.ok)
-    {k : Pubkey} (long : (d.after.acctOrEmpty k).data.size ≠ 0) :
-    d.committed.acctOrEmpty k = d.after.acctOrEmpty k := by
-  rw [d.after_eq ok] at long ⊢
-  rcases InitDex.emptied d.c d.committed k with same | gone
-  · exact same.symm
-  · exact absurd gone long
-
 private theorem no_market {c : Chain} {pid dex k : Pubkey} (is : MarketOf c pid dex k) {n : Nat}
     (size : (c.acctOrEmpty k).data.size = n) (other : n ≠ Rec.Market.size.toNat) : False :=
   other (size.symm.trans is.2.1)

@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.History
+import Percolator.Core.Proofs.InitDex
 
 /-!
 # A market pays only its own
@@ -65,5 +66,14 @@ theorem paysOnlyItsOwn (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Pay
   rw [entry] at ran
   have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
   exact each _ listed dep dex k c c' metas sg data calls entry sane rfl step is falls
+
+/-- An account that still has data is not removed. -/
+theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n} (ok : d.ok)
+    {k : Pubkey} (long : (d.after.acctOrEmpty k).data.size ≠ 0) :
+    d.committed.acctOrEmpty k = d.after.acctOrEmpty k := by
+  rw [d.after_eq ok] at long ⊢
+  rcases InitDex.emptied d.c d.committed k with same | gone
+  · exact same.symm
+  · exact absurd gone long
 
 end Percolator.Core.Proofs.Pays
