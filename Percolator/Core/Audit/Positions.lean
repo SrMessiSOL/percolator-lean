@@ -56,12 +56,13 @@ def UpToDate (c : Chain) (p : Pubkey) : Prop := Settled c p ∧
 def OnlyMoneyMoved (m m' : Rec.Market) : Prop :=
   m' = { m with realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl, insurance := m'.insurance,
                 insFronted := m'.insFronted }
-/-- `m'` is `m`, except for that money, the buffer, both sides and the status. -/
+/-- `m'` is `m`, except for that money, the buffer, both sides, the status and the slot of the wind-down. -/
 def OnlyMoneyAndSides (m m' : Rec.Market) : Prop :=
   m' = { m with realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl, insurance := m'.insurance,
                 insFronted := m'.insFronted, buffer := m'.buffer, status := m'.status,
                 oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs }
+                rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs,
+                windDownSlot := m'.windDownSlot }
 /-- `h'` is `h`, except for the sums. -/
 def OnlySums (h h' : Rec.Portfolio) : Prop :=
   h' = { h with capital := h'.capital, totalLockedMm := h'.totalLockedMm, totalMm := h'.totalMm,

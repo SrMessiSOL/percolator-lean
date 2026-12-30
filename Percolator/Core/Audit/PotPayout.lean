@@ -15,8 +15,12 @@ Accounts, exactly these seven: dex, market, key holder (signs), receiving token 
 Data: `[9, 25 or 21, amount : u64]`. ONLY FOR THE REWARD POT AMOUNT 0 TAKES EVERYTHING; for the other two it is refused.
 The dex is only read, so it need not be writable.
 
-THE KEY HOLDER CAN TAKE THE WHOLE POT AT ANY TIME, also while positions are open and in every state of the market. A
-trader must not count on a pot that has a key.
+THE BUFFER KEY AND THE REWARD RECIPIENT CAN TAKE THEIR WHOLE POT AT ANY TIME, also while positions are open and in
+every state of the market. A trader must not count on a buffer that has a key.
+INSURANCE LEAVES ONLY WHEN NO GAIN NEEDS IT. While the market is not resolved, its key cannot lower what the market can
+pay toward the gains it owes: with O all gains owed and F what it can pay now (`funds`), it can still pay at least
+min(O, F) afterwards. All above that leaves at any time, so a smaller amount works where a large one is refused. Once
+the market is resolved, all of it can leave.
 How to read `Allowed`: AUDIT.md, part 3.
 -/
 set_option autoImplicit false
@@ -66,6 +70,10 @@ def Call.amount : {pot : Pot} → Call pot → UInt64
 
 /-! ### When it works -/
 
+/-- The market's sums fit their fields, so that what it can pay can be counted. -/
+def Countable (m : Rec.Market) : Prop := funds m ≤ most ∧
+  min (m.insurance.toNat + m.insFronted.toNat) most * m.maxFrontBps.toNat / BPS_DEN.toNat ≤ most
+
 def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
   let m := d.mkt.before
   d.metas.length = 7 ∧ d.Distinct ∧ 9 ≤ d.ix.size ∧
@@ -77,7 +85,11 @@ def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
   -- the vault and the token of the dex. The receiving account need not be yours: check it before you sign.
   d.vault.key = d.dex.before.vaultPda ∧ d.mint.key = d.dex.before.quoteMint ∧ TokenProgramAllowed d.token.key ∧
   d.dest.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧
-  0 < d.amount ∧ d.amount ≤ pot.held m
+  0 < d.amount ∧ d.amount ≤ pot.held m ∧
+  -- until the market is resolved, what it can pay toward the gains it owes does not fall. A buffer or a reward that
+  -- leaves changes nothing of that.
+  (m.status ≠ STATUS_RESOLVED → min m.totalPosPnl.toNat (funds m) ≤ funds (pot.take m d.amount)) ∧
+  (pot = .insurance → Countable m)
 
 /-- `Payment.VaultReady`. That the vault holds enough is sentence 0 of `Headline`. -/
 def Call.TokensReady {pot : Pot} (d : Call pot) : Prop :=
@@ -88,9 +100,9 @@ def Call.TokensReady {pot : Pot} (d : Call pot) : Prop :=
 def OnlyIf : Prop := (∀ (pot : Pot) (d : Call pot), d.ok → d.Allowed) ∧
   ∀ pot : Pot, Attempt.Exactly Core.program pot.op 7
 
-/-- 2. The key holder is paid whenever the amount is in the pot. Nothing here speaks of open positions, of the price or
-    of the state of the market. `LocalTxSetup` adds to `Allowed` only Solana's limits on the size of the accounts and
-    of the instruction data. -/
+/-- 2. The key holder is paid whenever the amount is in the pot and, for insurance, no gain needs it. Nothing here
+    speaks of open positions or of the price. `LocalTxSetup` adds to `Allowed` only Solana's limits on the
+    size of the accounts and of the instruction data. -/
 def Works : Prop := ∀ (pot : Pot) (d : Call pot), d.Allowed → d.TokensReady →
   LocalTxSetup d.c d.metas d.sg d.ix d.pid → d.ok
 

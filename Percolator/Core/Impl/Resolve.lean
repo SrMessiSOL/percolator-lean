@@ -5,7 +5,8 @@ import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 import Percolator.Core.Impl.HandOn
 
-/-! Core Op 16: anybody resolves a market that is winding down and has no position left. -/
+/-! Core Op 16: anybody resolves a market that is winding down and has no position left, but not in the slot in which
+the wind-down started. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Impl.Resolve
@@ -17,7 +18,7 @@ accounts Resolve := mkt
 /-- What Op 16 reads. -/
 structure Seen where
   (reserved : UInt8) (maxFrontBps : UInt16)
-  (gains pool insurance buffer rewards : UInt64)
+  (gains pool insurance buffer rewards since : UInt64)
   (noInsuranceKey noBufferKey noRecipient : Bool)
 
 open Resolve in
@@ -36,10 +37,12 @@ open Resolve in
     let first ← word mkt 0
     return ⟨← Rec.Market.q.reserved mkt, (first >>> 48).toUInt16, ← Rec.Market.q.totalPosPnl mkt,
       ← Rec.Market.q.realizedPool mkt, ← Rec.Market.q.insurance mkt, ← Rec.Market.q.buffer mkt,
-      ← Rec.Market.q.rewardAccrued mkt, ← keyIsZero (Rec.Market.q.insuranceAuth mkt),
+      ← Rec.Market.q.rewardAccrued mkt, ← Rec.Market.q.windDownSlot mkt,
+      ← keyIsZero (Rec.Market.q.insuranceAuth mkt),
       ← keyIsZero (Rec.Market.q.bufferAuth mkt),
       ← keyIsZero (Rec.Market.q.rewardRecipient mkt)⟩
-  compute := fun v _ =>
+  compute := fun v slot => do
+    Scalar.require (v.since < slot) PErr.invalidStatus
     handOn v.gains v.pool v.insurance v.buffer v.rewards (!v.noInsuranceKey) v.noBufferKey (!v.noRecipient)
   fields := fun _ v _ h => Rec.Market.set
     [.header STATUS_RESOLVED v.reserved v.maxFrontBps, .insFronted 0,

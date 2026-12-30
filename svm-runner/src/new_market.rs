@@ -3,7 +3,7 @@
 use super::*;
 
 /// The size of a market account.
-pub(crate) const MARKET_SIZE: usize = 456;
+pub(crate) const MARKET_SIZE: usize = 464;
 /// No key: "nobody".
 pub(crate) const NOBODY: Address = Address::new_from_array([0; 32]);
 

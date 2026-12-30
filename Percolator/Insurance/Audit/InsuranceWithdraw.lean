@@ -30,8 +30,13 @@ loan leaves at least half of a share's value in cash, with 0 nothing is lent, wi
 (`ShareValue`, 7). The loan returns to the insurance when the losers pay, and who has cancelled the request keeps the
 share of it. In a buffer pool, broke positions can cost all of the buffer.
 
-Lent money does not lock you in, unless all of the insurance is lent, or so much that your part is less than one unit:
-otherwise you can always leave with your part of the rest (6).
+**WARNING.** Core lets insurance leave only as far as the market does not need it for the gains it owes (Core's page
+`PotPayout`). While winners are owed money that the market can pay only with it, a withdrawal from an insurance pool is
+refused, all or in part. Try fewer shares. Anybody can refresh the winners, which pays them; else wait for them to be
+paid or to lose the gain, or for the market to be resolved.
+
+Lent money does not lock you in by itself, unless all of the insurance is lent, or so much that your part is less than
+one unit.
 
 **WARNING.** The pool accepts any program as Core. Only 1b and 7 are about the real one. And the receiving account
 need not be yours: check it before you sign.

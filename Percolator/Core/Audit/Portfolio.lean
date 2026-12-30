@@ -206,7 +206,8 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
 /-- 13. What the others in the market of a closed position notice. The buffer pays first (sentence 8). The rest is
     missing when the market pays its winners. The other side keeps its units, but in an active market its contracts
     fall by as many as were closed. If the buffer is empty afterwards, or a side is cut too far, the market winds
-    down, for no other reason, and then only my side falls. A side that had no contract before cannot be cut further.
+    down, for no other reason, and then only my side falls. A wind-down that starts here is dated
+    with this slot; one that had started keeps its date. A side that had no contract before cannot be cut further.
     Closing one of its positions can still cost the buffer, and only an empty buffer ends the market then. Prices and
     the market's rules stay.
     WARNING: if the closed position held every contract of its side, the holders of the other side are out too. Their
@@ -218,6 +219,7 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
   let other := if long then m'.rawBasisShort else m'.rawBasisLong
   OnlyMoneyAndSides m m' ∧ m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
   (m'.status = m.status ∨ m'.status = STATUS_WINDDOWN) ∧
+  m'.windDownSlot = (if m.status = STATUS_ACTIVE ∧ m'.status = STATUS_WINDDOWN then r.c.slot else m.windDownSlot) ∧
   (m'.status = STATUS_WINDDOWN ↔ m.status = STATUS_WINDDOWN ∨ m'.buffer = 0 ∨
     (if long then m.oiLong else m.oiShort) ≠ 0 ∧
       CutTooFar (m.oiLong.toNat - contracts l m) own.toNat other.toNat) ∧

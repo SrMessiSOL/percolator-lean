@@ -38,6 +38,8 @@ structure Seen where
   status : UInt8
   /-- The slot of the last price, and how old a price may be. -/
   (last maxAge : UInt64)
+  /-- The slot in which the wind-down started, 0 before it. -/
+  since : UInt64
   /-- The first 8 bytes of the market: `status` is one of them. -/
   word0 : UInt64
 
@@ -50,6 +52,7 @@ def seen (l : Place) : View Rec.Market.size.toNat Seen := do
     status
     last := ← View.u64 Rec.Market.lastOracleSlotOff
     maxAge := ← View.u64 Rec.Market.maxStalenessOff
+    since := ← View.u64 Rec.Market.windDownSlotOff
     word0 := ← View.u64 0
     p := {
       terms := {
@@ -83,7 +86,7 @@ def add (s : State) (m : Seen) (_ : Place) : Scalar State := do
 structure Written where
   (free spare slot debt : UInt64)
   (cash insurance owed lent : UInt64)
-  (word0 buffer openPositions : UInt64)
+  (word0 since buffer openPositions : UInt64)
   (ownContracts ownUnits otherContracts : UInt64)
   side : UInt8
   (entryK unpaid mm im lock : UInt64)
@@ -94,7 +97,8 @@ structure Written where
 def paid (s : State) (m : Seen) (l : Place) (free spare : UInt64) (q : Position) : Written :=
   let p := q.pool
   let t := q.trader
-  ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, m.word0, q.rest.buffer, q.rest.openPositions,
+  ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, m.word0, m.since, q.rest.buffer,
+    q.rest.openPositions,
     q.side.contracts, q.side.units, q.rest.contracts, l.side, t.entryK, t.unpaid, t.mm, t.im, t.cash,
     l.side == SIDE_FLAT && l.units == 0 && t.unpaid == 0 && t.cash == 0⟩
 
@@ -112,7 +116,9 @@ def payOrClose (s : State) (m : Seen) (l : Place) : Scalar Written := do
     let c ← close { q with rest := { q.rest with mayClose } }
     let p := c.pool
     let status := if c.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN
-    return ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, setByte m.word0 4 status, c.rest.buffer,
+    -- a wind-down that starts here is dated; one that had started keeps its slot
+    let since := if m.status == STATUS_ACTIVE && !c.terms.active then s.d else m.since
+    return ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, setByte m.word0 4 status, since, c.rest.buffer,
       c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side, 0, 0, 0, 0, 0, true⟩)
 
 /-! ### What is written -/
@@ -124,7 +130,7 @@ def poolWords (w : Written) (next : Writes) : Writes :=
 def sideWords (w : Written) : Writes :=
   let own : UInt64 := if w.side == SIDE_LONG then 0 else 8
   let other : UInt64 := if w.side == SIDE_LONG then 8 else 0
-  .put 0 w.word0 <| .put Rec.Market.bufferOff w.buffer <|
+  .put 0 w.word0 <| .put Rec.Market.windDownSlotOff w.since <| .put Rec.Market.bufferOff w.buffer <|
   .put Rec.Market.activeLegsOff w.openPositions <| .put (Rec.Market.oiLongOff + own) w.ownContracts <|
   .put (Rec.Market.rawBasisLongOff + own) w.ownUnits <| .put (Rec.Market.oiLongOff + other) w.otherContracts .nil
 

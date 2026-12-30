@@ -8,7 +8,9 @@ import Percolator.Core.Program
 /-! # Nobody's money gets stuck
 
 A market is dead if it winds down or its price is older than it allows. Its money can still be released, whatever
-anybody did before, without anybody's signature, and nobody loses to the release itself. -/
+anybody did before, without anybody's signature, and nobody loses to the release itself.
+It takes two slots: the wind-down starts in one, and the market is resolved in a later one. If the wind-down started in
+an earlier slot, one is enough. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.Exit
@@ -37,6 +39,10 @@ def Holders (c : Chain) (pid dex mkt : Pubkey) (holders : List Pubkey) : Prop :=
 be wound down first: anybody can, one more call for each. -/
 def OthersAreYoung (c : Chain) (mkt p : Pubkey) : Prop :=
   ∀ l ∈ positions c p, l.market ≠ mkt → (marketAt c l.market).status = STATUS_ACTIVE → Young c (marketAt c l.market)
+
+/-- The wind-down of `mkt` started in an earlier slot than this one. -/
+def WoundDownBefore (c : Chain) (mkt : Pubkey) : Prop :=
+  (marketAt c mkt).status = STATUS_WINDDOWN ∧ (marketAt c mkt).windDownSlot < c.slot
 
 /-! ### The calls and the money -/
 
@@ -87,12 +93,17 @@ def PaidOut (c c' : Chain) (mkt : Pubkey) (holders : List Pubkey) : Prop :=
 
 /-! ### The promises -/
 
-/-- **Nobody's money gets stuck, and this much of it is theirs.** At most `2 + 3 * holders.length` calls in one slot
-release a dead market. They need no trader's help: a trader can hand their position over in between, which adds a
+/-- **Nobody's money gets stuck, and this much of it is theirs.** At most `2 + 3 * holders.length` calls release a dead
+market: at most one now, which starts the wind-down, and the rest in any slot `later`. `later` may be this slot if the
+wind-down started before it. They need no trader's help: a trader can hand their position over in between, which adds a
 portfolio; nobody can open one. (A market without a price has no position.) -/
-def NobodyStuckEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey),
-  DeadMarket dep c dex mkt → Holders c dep.progId dex mkt holders → (∀ p ∈ holders, OthersAreYoung c mkt p) →
-  ∃ calls c', calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c calls c' ∧ Released c' dep.progId dex mkt ∧
+def NobodyStuckEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey)
+    (later : UInt64),
+  DeadMarket dep c dex mkt → Holders c dep.progId dex mkt holders →
+  c.slot ≤ later → (c.slot < later ∨ WoundDownBefore c mkt) →
+  (∀ p ∈ holders, OthersAreYoung { c with slot := later } mkt p) →
+  ∃ first calls c₀ c', first ≤ 1 ∧ first + calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c first c₀ ∧
+    Unsigned dep.progId { c₀ with slot := later } calls c' ∧ Released c' dep.progId dex mkt ∧
     (NoGainCut c mkt holders → PaidOut c c' mkt holders)
 
 /-- **My own way out** does not depend on anybody else: at most 3 calls close my position in the dead market and free
@@ -212,8 +223,8 @@ def EverybodyCanLeave : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey
       c'.acctOrEmpty k = c.acctOrEmpty k
 
 /-- **Everybody gets out of a dead market.** If the holders of a dead market hold no positions in other markets, then
-after calls that nobody has to sign (`NobodyStuckEver`) all of them can take out all their money, each with one
-withdrawal, in any order, in the same slot.
+after calls that nobody has to sign (`NobodyStuckEver`, in the same two slots) all of them can take out all their money,
+each with one withdrawal, in any order, in the slot `later`.
 If no gain is cut (`NoGainCut`), all their money is then at least what they had, less `lossNow`, plus their gain here at
 the market's fixed ratio, rounded down (`PaidOut`). A gain that the market cannot pay in full is paid only at that
 ratio: the rest of it does not stay booked. `into` is the token account that each holder names.
@@ -223,15 +234,17 @@ WARNING: who has an open position in another market too keeps money there as its
 `Withdraw.Works` allows.
 `Proofs/EverybodyOutDeadExample.lean` meets the premises on a chain that the program reached, with two holders. -/
 def EverybodyLeavesADeadMarket : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey)
-    (into : Pubkey → Pubkey),
+    (into : Pubkey → Pubkey) (later : UInt64),
   DeadMarket dep c dex mkt → Holders c dep.progId dex mkt holders →
+  c.slot ≤ later → (c.slot < later ∨ WoundDownBefore c mkt) →
   (∀ p ∈ holders, ∀ l ∈ positions c p, l.market = mkt) →
   TokenInOrder c dex → (∀ p ∈ holders, CanReceive c dex p (into p) ∧
     tokens c (into p) + tokens c (vaultOf c dex) < 2 ^ 64) →
   let leavers := holders.map fun p => (p, into p)
-  ∃ calls c₁ c', calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c calls c₁ ∧ Released c₁ dep.progId dex mkt ∧
+  ∃ first calls c₀ c₁ c', first ≤ 1 ∧ first + calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c first c₀ ∧
+    Unsigned dep.progId { c₀ with slot := later } calls c₁ ∧ Released c₁ dep.progId dex mkt ∧
     (NoGainCut c mkt holders → PaidOut c c₁ mkt holders) ∧
-    Leave dep.progId dex c₁ (asking c₁ leavers) c' ∧ c'.slot = c.slot ∧
+    Leave dep.progId dex c₁ (asking c₁ leavers) c' ∧ c'.slot = later ∧
     ∀ p ∈ holders, positions c' p = [] ∧ Headline.money c' p = 0 ∧ free c₁ p = Headline.money c₁ p ∧
       tokens c' (into p) = tokens c (into p) + paidTo c₁ leavers (into p)
 
@@ -254,8 +267,9 @@ def gainsPaid (c c' : Chain) (markets : List Pubkey) (p : Pubkey) : Nat :=
   (markets.map fun m => gainNow c m p * (marketAt c' m).resolvedNum.toNat / (marketAt c' m).resolvedDen.toNat).sum
 
 /-- **Everybody gets out of a DEX whose markets are over**, also who has positions in several of them. First, calls that
-nobody has to sign resolve every market and close every position. Then each holder takes out all their money with one
-withdrawal, in any order, in the same slot, and the last one is still paid.
+nobody has to sign resolve every market and close every position: now they start the wind-downs, at most one for each
+market, and everything else happens in any slot `later` (this one, if every wind-down started before it). Then each
+holder takes out all their money with one withdrawal, in any order, in that slot, and the last one is still paid.
 If no gain is cut in any market (`NoGainCut`), all their money is then at least what they had, less `lossNow`, plus their
 gain in each market at that market's fixed ratio, rounded down. For a market that is not resolved yet, the ratio is at
 least what its pool holds now over all that it owes (`owedThen`), so a lower bound is known before the first call. A
@@ -265,21 +279,24 @@ than Solana allows, and every holder can receive the money at `into` (as at `Eve
 `Proofs/EverybodyOutDexExample.lean` meets the premises on a chain that the program reached: two dead markets, three
 holders, two of them with a position in both. -/
 def EverybodyLeavesTheDex : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (markets holders : List Pubkey)
-    (into : Pubkey → Pubkey),
+    (into : Pubkey → Pubkey) (later : UInt64),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex → OnlyItSigns dep (vaultOf c dex) →
   tokens c (vaultOf c dex) < most → TokenInOrder c dex →
   AllOver dep c dex markets → AllHolders c dep.progId dex markets holders →
   (∀ p ∈ holders, CanReceive c dex p (into p) ∧
     tokens c (into p) + tokens c (vaultOf c dex) < 2 ^ 64) →
+  c.slot ≤ later →
+  (c.slot < later ∨ ∀ m ∈ markets, (marketAt c m).status = STATUS_RESOLVED ∨ WoundDownBefore c m) →
   let leavers := holders.map fun p => (p, into p)
-  ∃ calls c₁ c', calls ≤ 2 * markets.length + 18 * holders.length ∧ Unsigned dep.progId c calls c₁ ∧
+  ∃ first calls c₀ c₁ c', first ≤ markets.length ∧ first + calls ≤ 2 * markets.length + 18 * holders.length ∧
+    Unsigned dep.progId c first c₀ ∧ Unsigned dep.progId { c₀ with slot := later } calls c₁ ∧
     (∀ m ∈ markets, Released c₁ dep.progId dex m) ∧
     ((∀ m ∈ markets, NoGainCut c m holders) →
       (∀ m ∈ markets, (marketAt c m).status ≠ STATUS_RESOLVED →
         (marketAt c₁ m).resolvedDen.toNat = owedThen c m holders ∧
         min (marketAt c m).realizedPool.toNat (owedThen c m holders) ≤ (marketAt c₁ m).resolvedNum.toNat) ∧
       ∀ p ∈ holders, Headline.money c p + gainsPaid c c₁ markets p ≤ Headline.money c₁ p + lossNow c p) ∧
-    Leave dep.progId dex c₁ (asking c₁ leavers) c' ∧ c'.slot = c.slot ∧
+    Leave dep.progId dex c₁ (asking c₁ leavers) c' ∧ c'.slot = later ∧
     ∀ p ∈ holders, positions c' p = [] ∧ Headline.money c' p = 0 ∧ free c₁ p = Headline.money c₁ p ∧
       tokens c' (into p) = tokens c (into p) + paidTo c₁ leavers (into p)
 

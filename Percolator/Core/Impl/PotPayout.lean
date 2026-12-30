@@ -4,11 +4,13 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.VerifiedCpiHandler
 import Percolator.Records
+import Percolator.Core.Impl.Settle
 
 /-!
 # Core Op 9 `WithdrawInsurance` and Op 25 `WithdrawBuffer`: the key of a pot takes money out of it
 
 One handler for both; the pot is which key and which sum of the market. The dex is only read.
+While a market is not resolved, insurance that it needs to pay the gains it owes cannot leave.
 -/
 set_option autoImplicit false
 
@@ -21,10 +23,16 @@ open Percolator.Rec (Dex Market)
 
 accounts PotPayout := dex, mkt, auth, dest, mint, vault, token
 
+/-- What a pot stands behind: the gains that its market owes, and what else the market has to pay them
+    (`Settle.poolFunds`). Only insurance is part of that. -/
+structure Backing where
+  (lendBps cash owed lent : UInt64)
+
 /-- What the instruction reads. -/
 structure Seen where
   (amount held : UInt64)
   (decimals bump : UInt8)
+  (lendBps cash owed lent : UInt64)
 
 open PotPayout in
 /-- The vault pays the amount to `dest`. The vault is an address of this program, which signs for it. Only SPL Token:
@@ -39,17 +47,26 @@ open PotPayout in
   decimals := Seen.decimals
   programs := .classic
 
-/-- What is left in the pot. -/
+/-- What the market can pay winners with `insurance` in it. -/
+@[inline] def funds (v : Seen) (insurance : UInt64) : Scalar UInt64 :=
+  Settle.poolFunds ⟨0, 0, 0, 0, v.lendBps, false⟩ ⟨v.cash, insurance, v.owed, v.lent⟩
+
+/-- What is left in the pot. What the market can pay toward the gains it owes does not fall. -/
 @[inline] def left (v : Seen) : Scalar UInt64 := do
   Scalar.require (v.amount <= v.held) PErr.insufficientFunds
-  Scalar.sub v.held v.amount
+  let rest ← Scalar.sub v.held v.amount
+  let before ← funds v v.held
+  let after ← funds v rest
+  Scalar.require (Settle.least v.owed before <= after) PErr.insufficientFunds
+  return rest
 
 open PotPayout in
 /-- Ops 9 and 25. Data: `[op, amount : u64]`. `keyIsNobody` and `myKey` ask about the key of the pot, `held` is what
-    the pot holds and `set` writes what is left. -/
+    the pot holds, `behind` what it stands behind, and `set` writes what is left. -/
 @[inline] def withdraw (op : UInt8) (keyIsNobody : Query (Fin PotPayout.count) 9 Bool)
     (myKey : Query (Fin PotPayout.count) 9 Bool) (held : Query (Fin PotPayout.count) 9 UInt64)
-    (set : UInt64 → Writes) (_ : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 where
+    (behind : Query (Fin PotPayout.count) 9 Backing) (set : UInt64 → Writes) (_ : UInt64) :
+    Handler 1 (Fin PotPayout.count) 9 Seen UInt64 where
   targets  := fun _ => mkt
   specs    := [(auth, { signer := true }), (dex, Dex.account {}), (mkt, Market.account { writable := true })]
   errAlias := PErr.aliasedAccounts
@@ -64,21 +81,32 @@ open PotPayout in
     requireLamports vault
     let amount ← arg 1
     Query.check (amount > 0) PErr.invalidParams
-    return ⟨amount, ← held, ← Dex.q.decimals dex, ← Dex.q.vaultBump dex⟩
+    let b ← behind
+    return ⟨amount, ← held, ← Dex.q.decimals dex, ← Dex.q.vaultBump dex, b.lendBps, b.cash, b.owed, b.lent⟩
   compute  := fun v _ => left v
   fields   := fun _ _ _ rest => set rest
   event    := fun v _ _ => ⟨op.toUInt64, v.amount, 0, 0, 0⟩
   after    := splAfter payment
 
 open PotPayout in
+/-- The insurance stands behind the gains of its market until it is resolved. -/
+@[inline] def insured : Query (Fin PotPayout.count) 9 Backing := do
+  let status ← Market.q.status mkt
+  let owed ← Market.q.totalPosPnl mkt
+  return ⟨(← Market.q.maxFrontBps mkt).toUInt64, ← Market.q.realizedPool mkt,
+    if status == STATUS_RESOLVED then 0 else owed, ← Market.q.insFronted mkt⟩
+
+open PotPayout in
 @[inline] def insurance (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
   withdraw IxOp.withdrawInsurance (keyIsZero (Market.q.insuranceAuth mkt))
     (same (Market.q.insuranceAuth mkt) (.account auth)) (Market.q.insurance mkt)
-    (fun v => Market.set [.insurance v]) now
+    insured (fun v => Market.set [.insurance v]) now
 
 open PotPayout in
 @[inline] def buffer (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
   withdraw IxOp.withdrawBuffer (keyIsZero (Market.q.bufferAuth mkt))
-    (same (Market.q.bufferAuth mkt) (.account auth)) (Market.q.buffer mkt) (fun v => Market.set [.buffer v]) now
+    (same (Market.q.bufferAuth mkt) (.account auth)) (Market.q.buffer mkt)
+    -- the buffer stands behind no gain
+    (Query.pure ⟨0, 0, 0, 0⟩) (fun v => Market.set [.buffer v]) now
 
 end Percolator.Core.Impl.PotPayout

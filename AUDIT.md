@@ -33,6 +33,11 @@ A matcher is a program that a portfolio's owner may name. `TestMatcher` and `noo
 
 ## 2. What Core promises
 
+**No rug.** While a position is open, nobody can withdraw the money it needs: not its owner, not another trader, and not
+whoever funded the insurance. That money can only go through price moves, trades and fees, or when a market ends. Not
+covered: the buffer, whose key can still take all of it at any time, and the part above the maintenance margin, which
+price moves in another market can take ([NoRug](Percolator/Core/Audit/Headline.lean), at the end of the page).
+
 * [Headline](Percolator/Core/Audit/Headline.lean): what holds for capital, isolation, new markets and the pools.
 * [Never](Percolator/Core/Audit/Never.lean): what never happens.
 * [Exit](Percolator/Core/Audit/Exit.lean): nobody's money gets stuck, and everybody can take theirs out at the same time, also out of a dead market and out of a DEX whose markets are all over.
@@ -205,6 +210,8 @@ program on a 64-core machine, and up to 14 GB a process.
 
 * [the price key decides the price](Percolator/Core/Audit/Cranks.lean) (`Price.new`)
 * [when insurance is lent and when it is lost](Percolator/Core/Audit/Headline.lean) (point 4, SAFE POOLS)
+* [insurance that a market needs for the gains it owes cannot leave](Percolator/Core/Audit/PotPayout.lean), also not
+  out of an insurance pool
 * [when a share loses value, and why you can be paid less than it is worth](Percolator/Insurance/Audit/ShareValue.lean): a deposit does not stay whole
 
 **A market creator** should read:

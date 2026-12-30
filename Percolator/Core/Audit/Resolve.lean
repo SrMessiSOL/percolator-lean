@@ -8,6 +8,7 @@ import Percolator.Core.Program
 # The end of a market (Core Ops 16 and 17)
 
 How to read `Allowed`: AUDIT.md, part 3.
+A MARKET DOES NOT END IN A MOMENT: Op 16 is refused in the slot in which the wind-down started (`Never` 2e).
 A position that is flat holds no locked margin: that is part of `Positions.Sane`, which every operation keeps. Op 17
 refuses one that does.
 -/
@@ -66,6 +67,8 @@ def ResolveCall.Allowed (d : ResolveCall) : Prop :=
   let m := d.mkt.before
   d.metas.length = 1 ∧ d.ix.size = 1 ∧ d.mkt.writable ∧ MarketAt d.mkt.old d.pid ∧ m.status = STATUS_WINDDOWN ∧
   m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧ m.activeLegs = 0 ∧
+  -- the wind-down started in an earlier slot
+  m.windDownSlot < d.c.slot ∧
   (m.totalPosPnl = 0 → Room d.resolved)
 def ResolveCall.OnlyIf : Prop := ∀ d : ResolveCall, d.ok → d.Allowed
 def ResolveCall.Works : Prop := ∀ d : ResolveCall, d.Allowed → d.ok

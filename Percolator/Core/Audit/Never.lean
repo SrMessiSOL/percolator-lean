@@ -50,7 +50,7 @@ def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
   insFronted := b.insFronted, buffer := b.buffer, reserved := b.reserved,
   premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed,
-  remLong := b.remLong, remShort := b.remShort }
+  remLong := b.remLong, remShort := b.remShort, windDownSlot := b.windDownSlot }
 
 /-- **2a. A market's rules never change**, from its creation until it is closed. -/
 def RulesNeverChange : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain),
@@ -84,6 +84,13 @@ def AMarketStaysUntilItHasEnded : Prop := ∀ (dep : Deployment) (dex k : Pubkey
   (MarketOf c' dep.progId dex k ∧ OnlyMarketCounters (marketAt c k) (marketAt c' k) ∧
     (marketAt c k).status ≤ (marketAt c' k).status ∧ (marketAt c' k).status ≤ STATUS_RESOLVED) ∨
   (Ended (marketAt c k) ∧ (c'.acctOrEmpty k).data.size = 0)
+
+/-- **2e. A market does not end in a moment.** From a chain where it is active to one where it is resolved, at least one
+    slot passes: the wind-down and the resolving are never in the same slot. -/
+def AMarketDoesNotEndInAMoment : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
+  HistoryPath (EntryStep dep) c es c' → MarketOf c' dep.progId dex k →
+  (marketAt c' k).marketId = (marketAt c k).marketId → (marketAt c' k).status = STATUS_RESOLVED → c.slot < c'.slot
 
 /-- **3. Only I take my money out, and only I name who may trade for me.** Without my signature my portfolio stays,
     with its owner and its matcher, and no token leaves the vault for what it records. A matcher that I named trades

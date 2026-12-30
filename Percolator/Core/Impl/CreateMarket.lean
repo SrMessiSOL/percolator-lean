@@ -67,7 +67,7 @@ structure Seen where
     realizedPool := 0, insurance := 0, totalPosPnl := 0, oiLong := 0, oiShort := 0
     rawBasisLong := 0, rawBasisShort := 0, resolvedNum := 0, resolvedDen := 0, activeLegs := 0, remLong := 0
     remShort := 0
-    rewardAccrued := 0, insFronted := 0, buffer := 0 }
+    rewardAccrued := 0, insFronted := 0, buffer := 0, windDownSlot := 0 }
 
 /-- The market account exists already: it belongs to this program, was never used, and signs. -/
 @[inline] def unused : AccountSpec (Fin Create.count) where
