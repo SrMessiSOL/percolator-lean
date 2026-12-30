@@ -42,7 +42,7 @@ theorem short_stays_active : ∃ r : Call IxOp.liquidate, r.isClose ∧ r.Happen
     (by decide +kernel) (by decide +kernel)
   have lost : r.missing (legOf shortSide) = 4 := missing.trans (by decide +kernel)
   have buffer := (PortfolioMoney.marketMoney r (.inr close) happened _ mine).2.2.2.1
-  obtain ⟨-, -, status, ends, -, own, -⟩ := PortfolioMoney.othersInTheMarket r close happened _ mine broke
+  obtain ⟨-, -, status, -, ends, -, own, -⟩ := PortfolioMoney.othersInTheMarket r close happened _ mine broke
   rw [m, lost] at buffer
   rw [m] at status ends own
   refine ⟨r, close, happened, _, mine, broke, rfl, status.resolve_right fun down => ?_⟩
@@ -62,7 +62,7 @@ theorem short_winds_down : ∃ r : Call IxOp.liquidate, r.isClose ∧ r.Happened
   obtain ⟨r, close, happened, mine, broke, m, -⟩ := closes shortNoBuffer_ rfl (by decide)
     (by decide +kernel) (by decide +kernel)
   have buffer := (PortfolioMoney.marketMoney r (.inr close) happened _ mine).2.2.2.1
-  have ends := (PortfolioMoney.othersInTheMarket r close happened _ mine broke).2.2.2.1
+  have ends := (PortfolioMoney.othersInTheMarket r close happened _ mine broke).2.2.2.2.1
   rw [m] at buffer
   refine ⟨r, close, happened, _, mine, broke, rfl, (congrArg Rec.Market.status m).trans rfl,
     ends.mpr (.inr (.inl (UInt64.toNat_inj.mp ?_)))⟩

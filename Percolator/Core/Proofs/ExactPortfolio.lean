@@ -100,7 +100,7 @@ private theorem portfolio_moves {op : UInt8} (r : PortfolioText.Call op) (which 
     by_cases broke : r.Broke l
     · simp only [own_gone which h t m (.inl broke)]
       have isC := which.resolve_left fun isR => brokeIsRefused r isR h l m broke
-      obtain ⟨-, legs, -, -, long, short, -⟩ := othersInTheMarket r isC h l m broke
+      obtain ⟨-, legs, -, -, -, long, short, -⟩ := othersInTheMarket r isC h l m broke
       change _ + 1 = (marketAt r.c l.market).activeLegs.toNat at legs
       change _ = (marketAt r.c l.market).rawBasisLong.toNat - _ at long
       change _ = (marketAt r.c l.market).rawBasisShort.toNat - _ at short

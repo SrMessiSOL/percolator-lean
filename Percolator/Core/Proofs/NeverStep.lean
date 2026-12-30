@@ -52,7 +52,7 @@ private theorem insurance_settled (m : Rec.Market) (key : m.insuranceAuth ≠ Pu
 
 theorem resolve_kept (d : ResolveCall) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
   intro k
-  obtain ⟨_, _, _, was, winding, _, _, _, _, _, room⟩ := resolve_onlyIf d ok
+  obtain ⟨_, _, _, was, winding, _, _, _, _, _, _, room⟩ := resolve_onlyIf d ok
   obtain ⟨after, _, is, only⟩ := resolve_effect d ok
   by_cases mine : k = d.mkt.key
   · subst mine

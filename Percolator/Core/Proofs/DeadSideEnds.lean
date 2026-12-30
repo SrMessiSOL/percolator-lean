@@ -72,7 +72,7 @@ theorem stays_or_winds {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isC
   have all := Proofs.PortfolioMoney.othersInTheMarket r close h l inside broke
   dsimp only at all
   rw [before, here] at all
-  obtain ⟨-, -, status, down, -, -, long, short, -⟩ := all
+  obtain ⟨-, -, status, -, down, -, -, long, short, -⟩ := all
   by_cases winds : (marketAt r.after mkt).status = STATUS_WINDDOWN
   · refine .inr ⟨winds, ?_⟩
     rcases down.mp winds with was | empty | ⟨contract, -⟩

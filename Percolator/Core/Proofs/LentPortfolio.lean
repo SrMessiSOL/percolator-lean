@@ -216,7 +216,7 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
       PortfolioMoney.brokeIsRefused r refresh h l inside broke
     have others_ := PortfolioMoney.othersInTheMarket r close h l inside broke
     dsimp only at others_
-    obtain ⟨moved, -, status, down, -⟩ := others_
+    obtain ⟨moved, -, status, -, down, -⟩ := others_
     unfold OnlyMoneyAndSides at moved
     refine ⟨status, by rw [moved], by rw [moved], ?_, by rw [moved], by rw [moved]⟩
     refine Nat.le_of_not_lt fun short => ?_

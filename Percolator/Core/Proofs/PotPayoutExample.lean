@@ -56,13 +56,15 @@ theorem example_allowed {pot : Pot} {asked : UInt64} (asks : Asks pot asked) :
     (example_ pot asked asks true).Allowed := by
   rcases asks with ⟨_ | _ | _⟩ | _
   all_goals
-    unfold Call.Allowed Attempt.Distinct IsRecord
+    unfold Call.Allowed Attempt.Distinct IsRecord Countable
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-      ?_⟩
+      ?_, ?_, ?_⟩
     all_goals
       first
         | decide +kernel
         | exact List.mem_singleton_self _
+        | (intro h; cases h; done)
+        | (intro _; exact ⟨by decide +kernel, by decide +kernel⟩)
         | (change metaIsWritable _ _ = true
            decide +kernel)
 

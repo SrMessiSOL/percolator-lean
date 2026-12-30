@@ -79,7 +79,7 @@ theorem corePays (kind : PoolKind) {core dex market pool dest mint vault token :
     unfold Attempt.committed
     rw [d.result_of_run entry accepted]
   have paid := Percolator.Core.Audit.PotPayout.tokensArrive _ d ok
-  obtain ⟨_, _, _, _, _, _, _, record, dexIs, _, _, _, _, mintIs, _, _, _, _, enough⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, record, dexIs, _, _, _, _, mintIs, _, _, _, _, enough, -, -⟩ :=
     Percolator.Core.Audit.PotPayout.allowedOfOk _ d ok
   obtain ⟨took, ⟨live, only, size⟩, _, _, _, mark⟩ :=
     Percolator.Core.Audit.PotPayout.onlyThisPotPays _ d ok

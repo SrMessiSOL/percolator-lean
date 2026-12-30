@@ -51,7 +51,7 @@ theorem resolve_accepts : resolveCall.ok := by
   have rest : resolveCall.mkt.before.status = STATUS_WINDDOWN ∧ resolveCall.mkt.before.oiLong = 0 ∧
       resolveCall.mkt.before.oiShort = 0 ∧ resolveCall.mkt.before.rawBasisLong = 0 ∧
       resolveCall.mkt.before.rawBasisShort = 0 ∧ resolveCall.mkt.before.activeLegs = 0 := by decide +kernel
-  exact canResolve resolveCall (by decide) (by decide) writable isMarket owed rest
+  exact canResolve resolveCall (by decide) (by decide) writable isMarket owed rest (by decide +kernel)
 
 /-! ### Op 17: a gain of 5, for which the pool has 4. The owner gets 4. -/
 def ended : ChainAcct := record (key 11) Rec.Market.size
