@@ -197,7 +197,7 @@ class ConditionalBank(unittest.TestCase):
 
     def _market(self):
         # Same Core parameters and accounts as the upstream signed auction fixture.
-        self.dex, self.market = self.create(80, CORE), self.create(464, CORE)
+        self.dex, self.market = self.create(80, CORE), self.create(472, CORE)
         self.vault = address(CORE, b"dvlt", self.dex)
         self.send(Instruction(CORE, bytes(2), [
             meta(self.dex, "sw"), meta(self.payer, "sw"), meta(self.quote), meta(self.vault, "w"),
@@ -206,6 +206,9 @@ class ConditionalBank(unittest.TestCase):
         self.buffer = address(self.ins, b"bufp", self.market, bytes(8), bytes(8))
         terms = pack("<B10Q", 2, 1000, 500, 50, 20, 75, 10**12, 50, 1, 0, 10_000)
         terms += bytes(self.reward) + bytes(self.insurance) + bytes(self.buffer) + bytes(self.payer)
+        # Same test value as upstream Terms::new. The market creator chooses this on chain.
+        terms += pack("<Q", 0)
+        self.assertEqual(len(terms), 217)
         self.send(Instruction(CORE, terms, [
             meta(self.dex, "w"), meta(self.market, "sw"), meta(self.quote), meta(self.payer)]))
         self.assertEqual(self.data(self.market)[80:112], bytes(self.reward))

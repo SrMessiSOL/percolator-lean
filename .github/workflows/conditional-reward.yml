@@ -136,6 +136,7 @@ jobs:
           lake build --wfail Percolator
           lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
   svm:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '[proofs-only]')
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -184,6 +185,7 @@ jobs:
           lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch \
             -o build/conditional.so --certify | tee "$RUNNER_TEMP/conditional.log"
           sha256sum build/conditional.so
+          stat -c '%s bytes' build/conditional.so
           lake env "$compiler" build Percolator.InsuranceModule Percolator.InsuranceModule.dispatch \
             -o build/insurance_module.so --certify
           lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry \

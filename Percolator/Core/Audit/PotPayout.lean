@@ -1,5 +1,6 @@
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.PromiseWords
+import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.TokenWords
 import Percolator.Core.Audit.Payment
 import Percolator.Core.Audit.Positions
@@ -15,8 +16,15 @@ Accounts, exactly these seven: dex, market, key holder (signs), receiving token 
 Data: `[9, 25 or 21, amount : u64]`. ONLY FOR THE REWARD POT AMOUNT 0 TAKES EVERYTHING; for the other two it is refused.
 The dex is only read, so it need not be writable.
 
-THE BUFFER KEY AND THE REWARD RECIPIENT CAN TAKE THEIR WHOLE POT AT ANY TIME, also while positions are open and in
-every state of the market. A trader must not count on a buffer that has a key.
+THE BUFFER STAYS UP TO THE MARKET'S SHARE. Its key cannot lower it below `bufferAsks`: the share that was chosen when the
+market was created (`minBufferBps`, parts of 10,000) of what the open positions of the larger side are worth at the
+market's last price. All above that leaves at any time, also in parts. Nothing leaves a buffer that is already below
+it. Once no position is open, the positions ask nothing and all of it can leave (sentence 6). A MARKET WITH THE SHARE 0
+DOES NOT PROTECT ITS BUFFER. The share is no guarantee: a price can move by more, the price can be old (in a market
+that winds down it often is), and new positions are not refused while the buffer is below the share. On a side that was
+cut to no contracts, what is left of its positions is worth nothing and asks nothing, also if an old loss of theirs is
+not booked yet.
+THE REWARD RECIPIENT CAN TAKE ITS WHOLE POT AT ANY TIME.
 INSURANCE LEAVES ONLY WHEN NO GAIN NEEDS IT. While the market is not resolved, its key cannot lower what the market can
 pay toward the gains it owes: with O all gains owed and F what it can pay now (`funds`), it can still pay at least
 min(O, F) afterwards. All above that leaves at any time, so a smaller amount works where a large one is refused. Once
@@ -90,7 +98,9 @@ def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
   -- until the market is resolved, what it can pay toward the gains it owes does not fall. A buffer or a reward that
   -- leaves changes nothing of that.
   (m.status ≠ STATUS_RESOLVED → min m.totalPosPnl.toNat (funds m) ≤ funds (pot.take m d.amount)) ∧
-  (pot = .insurance → Countable m)
+  (pot = .insurance → Countable m) ∧
+  -- what the open positions ask of the buffer stays. Their worth fits its field in every market of the program.
+  (pot = .buffer → bufferAsks m ≤ m.buffer.toNat - d.amount.toNat ∧ openWorth m ≤ most)
 
 /-- `Payment.VaultReady`. That the vault holds enough is sentence 0 of `Headline`. -/
 def Call.TokensReady {pot : Pot} (d : Call pot) : Prop :=
@@ -101,8 +111,8 @@ def Call.TokensReady {pot : Pot} (d : Call pot) : Prop :=
 def OnlyIf : Prop := (∀ (pot : Pot) (d : Call pot), d.ok → d.Allowed) ∧
   ∀ pot : Pot, Attempt.Exactly Core.program pot.op 7
 
-/-- 2. The key holder is paid whenever the amount is in the pot and, for insurance, no gain needs it. Nothing here
-    speaks of open positions or of the price. `LocalTxSetup` adds to `Allowed` only Solana's limits on the
+/-- 2. The key holder is paid whenever the amount is in the pot and, for insurance, no gain needs it, and, for the
+    buffer, the open positions do not ask for it. `LocalTxSetup` adds to `Allowed` only Solana's limits on the
     size of the accounts and of the instruction data. -/
 def Works : Prop := ∀ (pot : Pot) (d : Call pot), d.Allowed → d.TokensReady →
   LocalTxSetup d.c d.metas d.sg d.ix d.pid → d.ok
@@ -126,7 +136,12 @@ def NothingElseChanges : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
 def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
   Transferred d.c d.committed d.dex.before.quoteMint d.vault.key d.dest.key d.vault.key d.amount
 
-def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive
+/-- 6. In every market that the program made: once no position is open, the positions ask nothing of the buffer. -/
+def NothingAskedWithoutPositions : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
+  Reached Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).activeLegs = 0 → bufferAsks (marketAt c k) = 0
+
+def Promises : Prop :=
+  OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive ∧ NothingAskedWithoutPositions
 
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/
 def Shown {pot : Pot} (signed unsigned : Call pot) : Prop :=
