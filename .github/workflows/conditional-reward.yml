@@ -1,0 +1,120 @@
+name: Conditional Reward
+on:
+  push:
+    branches: [feat/conditional-reward]
+  pull_request:
+    paths:
+      - 'Percolator/Conditional/**'
+      - 'Percolator/Conditional.lean'
+      - 'scripts/conditional/**'
+      - '.github/workflows/conditional-reward.yml'
+permissions:
+  contents: read
+jobs:
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check imports, links, ABI registry and operations table
+        run: |
+          set -euo pipefail
+          python3 -B scripts/check_orphans.py
+          python3 -B scripts/check_docs.py
+          python3 -B scripts/check_certified_artifacts.py --no-build-dir
+          python3 -B scripts/ops_table.py
+          python3 -B scripts/gate_scope.py programs origin/main
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean
+          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Resolve the locked dependency
+        run: |
+          lake env lean --version
+          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
+      - name: Restore the pinned proof dependencies
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Build all B statements and proofs
+        run: |
+          set -euo pipefail
+          lake build --wfail Percolator.Conditional
+          lake env lean -DwarningAsError=true Percolator/Conditional.lean
+      - name: Replay the B closure in a fresh Lean kernel
+        run: bash scripts/check-kernel.sh Percolator.Conditional
+  svm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean
+          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Resolve the locked dependency
+        run: |
+          lake env lean --version
+          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
+      - name: Restore the pinned compiler
+        id: compiler
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: b-compiler-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Build lean-svm
+        run: lake build lean-svm:lean-svm
+      - name: Cache the compiler without project artifacts
+        if: steps.compiler.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: b-compiler-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Compile the programs from this checkout
+        run: |
+          set -euo pipefail
+          lake build --wfail Percolator.Core.Program Percolator.InsuranceModule \
+            Percolator.IncentivesModule Percolator.Conditional.Program
+          mkdir -p build
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch \
+            -o build/conditional.so --certify | tee "$RUNNER_TEMP/conditional.log"
+          sha256sum build/conditional.so
+          if grep -q 'read-bounds  : NOT CERTIFIED' "$RUNNER_TEMP/conditional.log"; then
+            echo '::warning::Optimized IR read bounds are not certified.'
+            echo '**Open** — optimized IR read bounds. The native build is not a release certificate.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            grep -q 'read-bounds  : PASS' "$RUNNER_TEMP/conditional.log"
+          fi
+          lake env "$compiler" build Percolator.InsuranceModule Percolator.InsuranceModule.dispatch \
+            -o build/insurance_module.so --certify
+          lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry \
+            -o build/incentives_module.so --certify
+          lake env "$compiler" build Percolator.Core.Program Percolator.Core.program \
+            -o build/percolator.so --certify
+          python3 -B scripts/check_certified_artifacts.py
+      - name: Run signed LiteSVM transactions with Core, Insurance and Incentives
+        run: |
+          set -euo pipefail
+          test -s build/conditional.so
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install --only-binary=:all: solders==0.29.0
+          cd scripts/conditional
+          python -B -m unittest -v test_svm test_delivery test_replacement test_conservation
