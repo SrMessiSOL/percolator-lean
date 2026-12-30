@@ -104,6 +104,7 @@ def Effect : Prop := ∀ d : Call, d.ok →
   d.position.OnlyDataChanges ∧ d.ticket.OnlyDataChanges ∧ d.config.OnlyDataChanges ∧
   d.ticket.after = { d.ticket.before with done := 1 } ∧
   ∃ r, Accounting (observed d) r ∧
+    (Orders.settle (observed d) d.c.slot).eval = .ok r ∧
     d.position.after = { d.position.before with cash := r.cash, stock := r.stock, pending := r.pending } ∧
     d.config.after = { d.config.before with rollover := r.rollover }
 

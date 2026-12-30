@@ -64,6 +64,16 @@ connect the dispatcher to the handler preconditions and writes for
 opcodes 16 and 20. The signed test clients live under
 [scripts/conditional](../scripts/conditional).
 
+### Promises to read
+
+| Call | Promise and scope |
+| --- | --- |
+| [16 · Place](../Percolator/Conditional/Audit/Place.lean) | Admission in both directions. The trader reserves principal and fees, updates the book and records earlier quantity in the new ticket. |
+| [19 · Finish](../Percolator/Conditional/Audit/Finish.lean) | Exact account count and successful-call effects. The observed decision determines spending and writes. The SPL burn reduces escrow and supply equally. |
+| [20 · Post](../Percolator/Conditional/Audit/Post.lean) | Admission in both directions. The new position reflects the fill, the fee goes to Reward, and the ticket is consumed. |
+| [22 · Veto](../Percolator/Conditional/Audit/Veto.lean) | Given checked inputs and a grid that fits, the plan uses exact price sums. Both fixed policies are covered. The delivery condition includes scheduling and the exclusive deadline. |
+| [23 and 25 · Release](../Percolator/Conditional/Audit/Release.lean) | Given the handler's guarded account reads, success requires a positive hold, an elapsed deadline and a representable sum. The two exact writes clear the hold and credit Reward. |
+
 The [read proof](../Percolator/Conditional/ReadProofs.lean) covers all 26
 dispatch rows. [Reserve independence](../Percolator/Conditional/ReserveIndependence.lean)
 uses the SDK's SIMD-0460 model to vary a non-duplicate slot's growth
@@ -86,23 +96,28 @@ unposted tickets. Other sessions and ordinary Reward liabilities are held
 fixed. The [signed permutations](../scripts/conditional/test_conservation.py)
 exercise interleaved withdrawals against both mints.
 
+[Posting histories](../Percolator/Conditional/Audit/History.lean) use a
+fixed list of distinct position keys for one session. Ticket accounts
+are separate from positions and Reward. Time may pass between calls if
+the accounts stay unchanged. [The proof](../Percolator/Conditional/Proofs/History.lean)
+derives ticket uniqueness and both aggregate balance changes from the
+calls. [Delivery](../Percolator/Conditional/Proofs/Delivery.lean) connects
+an accepted original close and any such posting prefix to the vault
+equations, including pending amounts and the actual SPL burn.
+
 ### Remaining proof obligations
 
-* Derive complete book coverage, FIFO offsets, depth bounds and single
-  receipt consumption from a history of accepted calls. Show that
-  every admitted order can be posted and withdrawn under the applicable
-  runtime and funding assumptions.
-* Derive the opening balances, interleaving with ordinary Reward and
-  other sessions, and the transfer and burn effects from the account
-  histories and SPL model. The current equations use successful plans,
-  linked records and explicit transfer effects.
-* The only public statement in `Conditional/Audit` is `OnlyListed`.
-  For orders, express the allowed inputs independently of the handler,
-  prove both directions of success, and read back the changed balances,
-  ticket markers and book depth from committed accounts. Extend this
-  coverage to each operation as described in [OPS](../OPS.md).
-  A passing axiom audit checks the statements present on audit pages.
-  It cannot count statements that have yet to be written.
+* Derive the list of positions, book coverage, FIFO offsets, depth bounds
+  and correspondence between tickets and posting inputs from the full
+  admission history. Show that every admitted order can be posted and
+  withdrawn under the applicable runtime and funding assumptions.
+* Establish the initial vault backing and rollover from the account
+  history. Cover transfers, veto burns and arbitrary interleaving with
+  withdrawals, other sessions and ordinary Reward operations.
+* Complete public admission and effect promises per [OPS](../OPS.md).
+  In particular, expand the release reads into account conditions,
+  prove when closing succeeds and connect veto delivery to the callee.
+  The axiom audit checks only statements present on the audit pages.
 * Compose proposal and clock reads with Incentives scheduling,
   replacement, veto and release proofs for all three action types.
   Re-establish the existing five Reward operations under this dispatcher.
@@ -148,6 +163,10 @@ The first check must produce and replay `dataLenBoundsChecked` for
 For the second, look for a kernel PASS for `certifiedElf_so` and the hash
 of the exact file used in LiteSVM. Carry the applicable public statements
 with `elf_carries`. The two checks answer different questions.
+
+The full audit job runs on a pull request or a branch push tagged
+`[full-audit]`. It builds the root with `lake build --wfail Percolator`
+and runs `lake env lean -DwarningAsError=true scripts/AxiomAudit.lean`.
 
 The candidate is outside the release manifest. Use the full
 [repository checks](../AUDIT.md#6-how-to-check) before considering a

@@ -122,7 +122,7 @@ theorem effect : Effect := by
     obtain ⟨a, ha, kind, eq⟩ := read
     cases eq
     exact ⟨ha, kind⟩
-  refine ⟨distinct, pda, v, r, seen.1, seen.2, amounts computed, ?_⟩
+  refine ⟨distinct, pda, v, r, seen.1, seen.2, amounts computed, computed, ?_⟩
   by_cases yes : nonzero v d.c.slot r = true
   · rw [if_pos yes] at calls wrote
     have prog := target yes splTokenProgId rfl

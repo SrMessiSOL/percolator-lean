@@ -166,7 +166,7 @@ theorem effect : Effect := by
     d.onlyData ok wrote (i := Orders.Post.position) (.head _) List.not_mem_nil p.1 Position.readBytes,
     d.onlyData ok wrote (i := Orders.Post.ticket) (.tail _ (.head _)) List.not_mem_nil t.1 Ticket.readBytes,
     d.onlyData ok wrote (i := Orders.Post.config) (.tail _ (.tail _ (.head _))) List.not_mem_nil c.1 Reward.readBytes,
-    ?_, r, accounting plan, ?_, ?_⟩
+    ?_, r, accounting plan, plan, ?_, ?_⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl | rfl
     · exact .head _

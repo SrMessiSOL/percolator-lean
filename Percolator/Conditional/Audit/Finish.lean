@@ -69,6 +69,7 @@ def Effect : Prop := ∀ d : Call, d.ok → d.Distinct ∧
   ∃ (v : Close.View) (r : Close.Result),
     (Close.readMarket decision terms config proposal escrow mint token).eval d.inputs = .ok v ∧
     v.kind < 3 ∧ Amounts d.c.slot v r ∧
+    (Close.settle v d.c.slot v.limit (gt v.prices.yes v.prices.no) false).eval = .ok r ∧
     WroteBut d.c d.committed d.pid (changes d v r) (if r.burn != 0 then [d.key escrow, d.key mint] else []) ∧
     Destruction d r.burn
 
