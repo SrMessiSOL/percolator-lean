@@ -69,6 +69,10 @@ jobs:
         with:
           path: .lake/build
           key: ${{ steps.imports.outputs.cache-primary-key }}
+      - name: Check orders, posting histories, veto arithmetic and releases
+        run: |
+          lake build --wfail Percolator.Conditional.Proofs.Place Percolator.Conditional.Proofs.History \
+            Percolator.Conditional.Proofs.Veto Percolator.Conditional.Proofs.Release
       - name: Build all B statements and proofs
         run: |
           set -euo pipefail

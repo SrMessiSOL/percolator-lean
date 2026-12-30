@@ -49,7 +49,7 @@ private theorem sum_ok (a b r : UInt64) :
   refine ⟨fun h => (Percolator.Reward.Proofs.Scalar.add_ok h).1, fun h => ?_⟩
   have fits : a.toNat + b.toNat < 2^64 := h ▸ r.toNat_lt
   change (if a.toNat + b.toNat < 2^64 then Except.ok (a + b) else .error Err.arithmeticOverflow) = .ok r
-  rw [if_pos fits, Except.ok.injEq, ← UInt64.toNat_inj, UInt64.toNat_add, Nat.mod_eq_of_lt fits, h]
+  rw [ite_eq_left fits, Except.ok.injEq, ← UInt64.toNat_inj, UInt64.toNat_add, Nat.mod_eq_of_lt fits, h]
 
 private theorem sub_ok (a b r : UInt64) :
     (Scalar.sub a b).eval = .ok r ↔ r.toNat + b.toNat = a.toNat := by
@@ -99,7 +99,7 @@ private theorem charge_iff (a b r : UInt64) :
   refine ⟨q, ?_, ?_⟩
   · change (if (1000000 : UInt64) ≠ 0 ∧ a.toNat * b.toNat / 1000000 < 2^64 then
       Except.ok q else .error Err.arithmeticOverflow) = .ok q
-    rw [if_pos ⟨by decide, bound⟩]
+    rw [ite_eq_left ⟨by decide, bound⟩]
   · simp only [Orders.extra, beq_iff_eq, whole, quotient]
     split <;> simp only [UInt64.reduceToNat] <;> omega
 
@@ -109,10 +109,14 @@ private theorem minimum_ok (a b r : UInt64) :
   rw [Except.ok.injEq, ← UInt64.toNat_inj]
   split
   · rename_i le
-    rw [Nat.min_eq_left (UInt64.le_iff_toNat_le.mp le)]
+    have left : Nat.min a.toNat b.toNat = a.toNat :=
+      Nat.min_eq_left (UInt64.le_iff_toNat_le.mp le)
+    rw [left]
     exact eq_comm
   · rename_i lt
-    rw [Nat.min_eq_right (Nat.le_of_lt (Nat.lt_of_not_le fun le => lt (UInt64.le_iff_toNat_le.mpr le)))]
+    have right : Nat.min a.toNat b.toNat = b.toNat :=
+      Nat.min_eq_right (Nat.le_of_lt (Nat.lt_of_not_le fun le => lt (UInt64.le_iff_toNat_le.mpr le)))
+    rw [right]
     exact eq_comm
 
 theorem plan_iff (v : Orders.Sealed) (slot : UInt64) (r : Orders.Posted) :

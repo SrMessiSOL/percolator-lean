@@ -124,7 +124,7 @@ theorem effect : Effect := by
     exact ⟨ha, kind⟩
   refine ⟨distinct, pda, v, r, seen.1, seen.2, amounts computed, computed, ?_⟩
   by_cases yes : nonzero v d.c.slot r = true
-  · rw [if_pos yes] at calls wrote
+  · rw [ite_eq_left yes] at calls wrote
     have prog := target yes splTokenProgId rfl
     have took := accepted yes
     rw [prog] at took
@@ -132,21 +132,21 @@ theorem effect : Effect := by
     obtain ⟨made, single, shape⟩ := calls
     rw [prog] at shape
     change (r.burn != 0) = true at yes
-    rw [if_pos yes]
+    rw [ite_eq_left yes]
     refine ⟨wrote, ?_, pair.1, pair.2⟩
-    rw [if_pos yes]
+    rw [ite_eq_left yes]
     exact ⟨made, single, shape⟩
-  · rw [if_neg yes] at calls wrote
+  · rw [ite_eq_right yes] at calls wrote
     change ¬ (r.burn != 0) = true at yes
     have zero : r.burn = 0 := by simpa using yes
-    rw [if_neg yes]
+    rw [ite_eq_right yes]
     have unchanged : WroteBut d.c d.committed d.pid (changes d v r) [] := wrote
     have src := unchanged.others _ (notWritten d v r n distinct escrow (by decide) (by decide) (by decide))
       (List.not_mem_nil)
     have coin := unchanged.others _ (notWritten d v r n distinct mint (by decide) (by decide) (by decide))
       (List.not_mem_nil)
     refine ⟨unchanged, ?_, ?_, ?_⟩
-    · rw [if_neg yes]
+    · rw [ite_eq_right yes]
       exact calls
     · rw [src, zero]
       rfl

@@ -132,8 +132,9 @@ def Effect : Prop := ∀ d : Call, d.ok →
   d.book.OnlyDataChanges ∧ d.position.OnlyDataChanges ∧ d.ticket.OnlyDataChanges ∧
   ∃ r, Amounts d.order r ∧ d.book.after = afterBook d.book.before d.order r ∧
     d.position.after = afterPosition d.position.before d.order r ∧
-    d.ticket.after = { book := d.book.key, position := d.position.key, buy := d.order.buy,
-      tick := d.order.tick, lots := d.order.lots, prior := r.prior, done := 0 }
+    d.ticket.after =
+      { book := d.book.key, position := d.position.key, buy := d.order.buy,
+        tick := d.order.tick, lots := d.order.lots, prior := r.prior, done := 0 }
 
 def Promises : Prop := OnlyIf ∧ Works ∧ Effect
 

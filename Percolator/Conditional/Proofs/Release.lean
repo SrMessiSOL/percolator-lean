@@ -29,7 +29,7 @@ private theorem due_iff (v : Challenge.Hold) (slot free : UInt64) :
     refine ⟨⟨limit, held⟩, ?_⟩
     change (if v.free.toNat + v.held.toNat < 2 ^ 64 then Except.ok (v.free + v.held)
       else .error Err.arithmeticOverflow) = .ok free
-    rw [if_pos small]
+    rw [ite_eq_left small]
     exact congrArg Except.ok (UInt64.toNat_inj.mp (by rw [UInt64.toNat_add, Nat.mod_eq_of_lt small, eq]))
 
 private theorem meets_iff {n : Nat} {op : UInt8} (d : Attempt dispatch op n)
