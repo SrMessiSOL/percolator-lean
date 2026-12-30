@@ -40,6 +40,7 @@ class Trial:
     minimum: int
     rate: Fraction
     scale: int
+    rounding: str
 
     def __post_init__(self):
         require(self.ticks and self.ticks[0] > 0 and tuple(sorted(set(self.ticks))) == self.ticks,
@@ -47,10 +48,12 @@ class Trial:
         require(self.schedule and self.minimum > 0, "empty coverage or depth")
         require(isinstance(self.rate, Fraction) and self.rate >= 0, "expected exact fee rate")
         require(self.scale > 0, "missing fixed-point precision")
+        require(self.rounding in ("up", "down"), "choose a rounding experiment")
 
     def charge(self, price, lots):
-        # Ceiling per order is a test assumption to avoid zero-cost splitting.
         n = self.rate * price * lots
+        if self.rounding == "down":
+            return n.numerator // n.denominator
         return -(-n.numerator // n.denominator)
 
 

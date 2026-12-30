@@ -1,6 +1,7 @@
 import unittest
 from collections import Counter
 
+from auction import Batch
 from escrows import Clock, Hold, Session
 from test_auction import POLICY, ROUND, YES, book, sell, trial
 
@@ -142,6 +143,6 @@ class VetoTests(unittest.TestCase):
         h = Hold(KEY, CLOCK, 0, 200, 100, 100, POLICY, POLICY)
         with self.assertRaises(ValueError):
             h.finish(80, Session(KEY, POLICY, 1, 81, 100))
-        other = trial(type(ROUND)(80, 10, 2))
+        other = trial(Batch(80, 10, 2))
         with self.assertRaises(ValueError):
             h.finish(80, Session(KEY, other, 0, 80, 100))

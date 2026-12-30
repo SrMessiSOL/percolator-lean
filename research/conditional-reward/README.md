@@ -100,8 +100,10 @@ reporting.
 | Full participation by the new seller in both worlds | [Exposure.lean](Exposure.lean) shows the seller can still flip the result. Other orders may be unfilled. |
 | Rounding trial on 10,000 USDC of eligible notional in one branch | At 1, 5, 10 or 25 basis points the fees are respectively 1, 5, 10 or 25 USDC. These are sensitivity inputs only. |
 
-The ceiling trial rounds up to an atom per eligible order per branch.
-Rounding down lets an order below one atom pay zero. No rate, minimum
+The simulator requires an explicit rounding trial. On a losing order for
+two lots at four quote atoms and a test fee rate of one percent, rounding
+up charges one atom and rounding down charges zero. Only the former meets
+the positive-coverage hypothesis. No rate, minimum
 depth, lot size, grid, fee cap or slot schedule is selected for deployment.
 A positive fee is a lower bound on gross payment. It gives no guarantee
 of sufficient deterrence.
@@ -177,7 +179,9 @@ Two different treatments of multiple maximizing ticks remain under study.
 
 The range trial compares the lowest and highest possible weighted averages.
 It cannot assign specific transfer prices or fee amounts when multiple
-prices agree on a direction. It never authorizes settlement. The simulator
+prices agree on a direction. For example, the same single traded lot can
+owe 5, 6 or 7 quote atoms although every price beats 4. The range trial
+never authorizes settlement. The simulator
 can settle only the explicitly named unique-price experiment. Neither
 treatment is adopted as a protocol rule.
 
@@ -211,6 +215,12 @@ replacement orders.
 | [auction.py](auction.py) and [the executable tests](test_auction.py) | Price-time order with submitted order as queue position, integer fills, fees, collateral, user proceeds, refunds, burn and carry. This priority is a simulation fixture. |
 | [Veto tests](test_escrows.py) | Immutable budgets and schedules, no new income, identity, expiry, timing and missing evidence. |
 | [Sensitivity tests](test_sensitivity.py) | 729 books, 19,143 deletion profiles up to three lots and 108 paired profiles covering 162 maximizing price combinations. |
+
+Of the 19,143 small-book deletion profiles, 692 change one unique price
+to another. Each such change removes eligible crossed volume. Of the
+profiles, 4,064 meet the depth bound and 510 meet the singleton bound.
+These are exhaustive counts on the specified toy grid. They are not
+estimates of real participation, price accuracy or veto reliability.
 
 From the root of this fork, the lightweight checks use Python 3.10 or newer
 and the repository's pinned Lean.

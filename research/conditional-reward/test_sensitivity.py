@@ -29,7 +29,7 @@ class SensitivityTests(unittest.TestCase):
         # No protocol fills. A nonzero test rate checks the accounting of
         # eligible orders without assigning a value to the decision itself.
         batch = Batch(1, 0, 0)
-        trial = Trial(TICKS, (batch,), 1, Fraction(1, 100), 1)
+        trial = Trial(TICKS, (batch,), 1, Fraction(1, 100), 1, "up")
         books = cases = depth = stable = changes = 0
         for counts in product(range(3), repeat=len(BUCKETS)):
             books += 1
@@ -87,7 +87,7 @@ class SensitivityTests(unittest.TestCase):
 
     def test_weighted_pair(self):
         # Slot weights sum to the scale, so compared() preserves exact sums.
-        trial = Trial(TICKS, (Batch(2, 0, 0), Batch(5, 0, 0)), 1, Fraction(0), 7)
+        trial = Trial(TICKS, (Batch(2, 0, 0), Batch(5, 0, 0)), 1, Fraction(0), 7, "up")
         # First batch: 2 vs 3. Second batch: [2, 3] vs 1 after ≤1 deletion
         # per book. The strict sign survives even though uniqueness may not.
         counts = ((0, 3, 0, 0, 3, 0), (0, 0, 3, 0, 0, 3),

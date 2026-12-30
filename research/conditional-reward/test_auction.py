@@ -19,7 +19,7 @@ def book(price, lots=1):
 
 
 def trial(*windows):
-    return Trial(tuple(range(1, 9)), windows, 1, Fraction(1, 100), 10**12)
+    return Trial(tuple(range(1, 9)), windows, 1, Fraction(1, 100), 10**12, "up")
 
 
 def settle(rule, books):
@@ -39,7 +39,7 @@ class AuctionTests(unittest.TestCase):
         self.assertEqual(native(10, 1, [1, 1, 1]), (7, [2, 2, 2], 1, 3))
         self.assertEqual(native(10, 0, []), (0, [], 0, 10))
         r = Batch(1, 120000, 1200)
-        cfg = Trial((49, 50, 51), (r,), 1, Fraction(1, 1000), 10**12)
+        cfg = Trial((49, 50, 51), (r,), 1, Fraction(1, 1000), 10**12, "up")
         side = (buy("b", 50, 100), sell("s", 50, 500))
         a = quote(cfg, r, side)
         self.assertEqual((a.price, a.crossed, a.burned, a.spent), (50, 100, 400, 20000))
@@ -141,9 +141,25 @@ class AuctionTests(unittest.TestCase):
 
     def test_rounding_and_fee_sensitivity(self):
         for bps in (1, 5, 10, 25):
-            r = Trial((1, 2), (ROUND,), 1, Fraction(bps, 10000), 10**12)
+            r = Trial((1, 2), (ROUND,), 1, Fraction(bps, 10000), 10**12, "up")
             self.assertEqual(r.charge(1, 10_000 * 10**6), bps * 10**6)
             self.assertEqual(r.charge(1, 1), 1)
             self.assertEqual(int(r.rate * 1), 0)
             for lots in range(1, 101):
                 self.assertGreaterEqual(lots * r.charge(1, 1), r.charge(1, lots))
+
+    def test_small_losing_order_under_each_rounding_experiment(self):
+        books = [(YES, NO + (sell("x", 4, 2),))]
+        for mode, expected_charge in [("up", 1), ("down", 0)]:
+            cfg = Trial(POLICY.ticks, POLICY.schedule, 1, POLICY.rate, POLICY.scale, mode)
+            r = settle(cfg, books)
+            self.assertEqual(r.outcome, "PASS")
+            self.assertEqual(r.returned_coin["x"], 2)
+            self.assertEqual(r.fees_future["x"], expected_charge)
+
+    def test_direction_agreement_does_not_determine_a_payment(self):
+        plateau = (buy("b", 7, 1), sell("s", 5, 1))
+        winners = peaks(profile(POLICY.ticks, plateau), 1)
+        self.assertEqual(winners, [5, 6, 7])
+        self.assertTrue(all(p > 4 for p in winners))
+        self.assertEqual({p * profile(POLICY.ticks, plateau)[p] for p in winners}, {5, 6, 7})
