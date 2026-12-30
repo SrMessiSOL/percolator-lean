@@ -53,7 +53,7 @@ private theorem tablesExec (tok a amount : UInt64) (decimals : UInt8) :
     (KeepsTables.instruction _ _ _ _ _ _).bind fun _ =>
     KeepsTables.call ⟨buf, buf + 104, 4, 0, 0⟩
 
-private theorem tablesUnsigned (tok src mint dst auth amount : UInt64) (decimals : UInt8) :
+theorem tablesUnsigned (tok src mint dst auth amount : UInt64) (decimals : UInt8) :
     KeepsTables (CPI.tokenTransferChecked tok src mint dst auth amount decimals) := by
   change KeepsTables (do
     let a ← stackAlloc 32
