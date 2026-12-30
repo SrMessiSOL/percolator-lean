@@ -118,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B scripts/check_orphans.py
-          grep -E '^import Percolator\.(Futarchy\.|Verify\.ImplCheck\.Futarchy|Verify\.Futarchy(FrontBridge|PinnedIR|Projection|ReturnIR)|Verify\.CpiBounds(Alloc|Layout|Pda|Resize)|Governance\.Proofs\.|Incentives\.Proofs\.(Claims|HistoryShares|Liveness|Unknown)$)' Percolator.lean > FocusedAudit.lean
+          grep -E '^import Percolator\.(Futarchy\.|Verify\.ImplCheck\.Futarchy|Verify\.Futarchy(FrontBridge|PinnedIR|Projection|ReturnIR)|Verify\.CpiBounds(Alloc|Layout|Pda|Resize)|Governance\.Proofs\.|Reward\.Proofs\.(InitReward|SettleEpoch|SubmitBid)Witness$|Incentives\.Proofs\.(Claims|HistoryShares|Liveness|Unknown)$)' Percolator.lean > FocusedAudit.lean
           grep -q '^import Percolator.Governance.Proofs.Audit$' FocusedAudit.lean
           grep -q '^import Percolator.Incentives.Proofs.Liveness$' FocusedAudit.lean
           grep -q '^import Percolator.Futarchy.Proofs.Shortfall$' FocusedAudit.lean
@@ -126,6 +126,9 @@ jobs:
           grep -q '^import Percolator.Futarchy.Proofs.DispatchBounds$' FocusedAudit.lean
           grep -q '^import Percolator.Futarchy.Proofs.GovernanceHistory$' FocusedAudit.lean
           grep -q '^import Percolator.Futarchy.Proofs.DispatchArity$' FocusedAudit.lean
+          for proof in InitRewardWitness SettleEpochWitness SubmitBidWitness; do
+            grep -Fxq "import Percolator.Reward.Proofs.$proof" FocusedAudit.lean
+          done
           mapfile -t modules < <(cut -d' ' -f2 FocusedAudit.lean)
           lake build --wfail "${modules[@]}"
           tail -n +2 scripts/AxiomAudit.lean >> FocusedAudit.lean
