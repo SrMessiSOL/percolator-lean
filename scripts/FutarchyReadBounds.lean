@@ -1,12 +1,14 @@
 import Lean
 import LeanSVM.Compiler.CertifyDriver
 import LeanSVM.Compiler.DataLenBoundsCertify
+import Percolator.Verify.FutarchyWalkIR
 
 /-!
 Check the exact optimized program from the strict compiler. Search up to 32
 account slots, then replay the original VC. Keep the checker's minimum slot
 precondition separate from the search limit. No synthetic helper contracts,
-IR substitutions, compiler patches or alternative entry points.
+IR substitutions, compiler patches or alternative entry points. The separate
+walk proof covers the exact entry prefix and cannot authorize the full ELF.
 -/
 set_option autoImplicit false
 open Lean LeanSVM.Compiler LeanSVM.Compiler.DataLenBounds
@@ -178,6 +180,16 @@ def target : String → Option Target
   | "matcher" => some ⟨`Percolator.TestMatcher, `Percolator.TestMatcher.entry, 1⟩
   | _ => none
 
+/-- Negative control for the prefix checker. Only this control sees the mutated
+    helper. No inference or compilation uses it. -/
+def alteredStride (p : Program) : Program :=
+  { p with helpers := p.helpers.map fun f =>
+    if f.labelPrefix == "fn_1_" then
+      { f with blocks := f.blocks.map fun b =>
+        if b.id == 2 then { b with stmts := b.stmts.setIfInBounds 0 (.load .b8 8 0 88) }
+        else b }
+    else f }
+
 end FutarchyReadBounds
 
 open FutarchyReadBounds
@@ -206,6 +218,15 @@ def main (args : List String) : IO UInt32 := do
       IO.eprintln s!"ELF mismatch for {t.entry}"
       return 1
     IO.println s!"Exact strict ELF {t.entry} ({r.elfBytes.size} bytes)"
+    if key == "futarchy" then
+      unless Percolator.Futarchy.Optimized.checkWalk r.optProg do
+        IO.eprintln "Walk certificate does not match the optimized entry or helpers"
+        return 1
+      if Percolator.Futarchy.Optimized.checkWalk (alteredStride r.optProg) then
+        IO.eprintln "Walk certificate accepted a changed length offset"
+        return 1
+      IO.println "CHECKED prefix: count, marker, length, stride, loop, ix_len and opcode (full slots)"
+      IO.println "REJECTED mutation: length offset 80 changed to 88"
     describe r.optProg
     directCalls r.optProg
     match findCert r.optProg t.shortest with
