@@ -191,7 +191,7 @@ lake build --wfail Percolator.FutarchyModule Percolator.Verify.ImplCheck.Futarch
   Percolator.Futarchy.Proofs.DispatchBounds Percolator.Futarchy.Proofs.Shortfall \
   Percolator.Verify.FutarchyProjection Percolator.Verify.FutarchyFrontBridge \
   Percolator.Verify.FutarchyReturnIR Percolator.Verify.CpiBoundsResize \
-  Percolator.Verify.CpiBoundsLayout
+  Percolator.Verify.CpiBoundsPda
 lake build lean-svm:lean-svm
 compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
 lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch \
@@ -234,7 +234,8 @@ below where available.
 | Instructions | Remaining evidence |
 | --- | --- |
 | 3, 4, 5 | [Claims](../Percolator/Verify/FutarchyClaimFrames.lean) needs the intermediate states of the SPL calls to satisfy `ClaimLinks`. |
-| 13, 14, 15 | Preservation across nested LP redemptions and exchange. |
+| 13, 14 | [LP redemptions](../Percolator/Verify/FutarchyMarketFramesRedeem.lean) need a host link between the signed self-call, the committed nested redemption and its SPL calls. |
+| 15 | A preservation proof for the full exchange instruction, including nested trades. |
 | 24 | [Opening an auction](../Percolator/Verify/FutarchySeedFramesRound.lean) needs a separate frame only if a nonzero claim can target this same program. |
 | 28 | [Activation](../Percolator/Verify/FutarchySeedFramesActivation.lean) needs the second payment linked to the state after the first. |
 
@@ -350,6 +351,15 @@ the pinned frame and allocation checks to the actual address returned by
 zero counter and counter preservation outside allocations, `arenaSlice`
 proves that an in-range access through this pointer stays below account
 memory. The proof does not treat temporary buffers as frame pointers.
+
+[The PDA checker](../Percolator/Verify/CpiBoundsPda.lean) is an independent
+predicate on actual syscall arguments and memory. It checks the seed table,
+the public key, the program id and result buffers. For a stored bump at data
+offset 4, the live length must be at least five. A search uses four seeds
+and writes the bump into the temporary buffer. `bumpBoundary` exercises
+both paths. `atCall` proves the account bounds for a matching request under
+live bounds. The static inventory of 14 create and five search sites does
+not show that all executions at these sites meet this predicate.
 
 The pinned whole-entry search still loses pointer information between
 `skipAccounts` and `nextCursor`. The new search also needs a whole-entry

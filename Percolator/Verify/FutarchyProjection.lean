@@ -1,3 +1,4 @@
+import Percolator.Verify.FutarchyMarketFramesRedeem
 import Percolator.Verify.FutarchyClaimFrames
 import Percolator.Verify.FutarchySeedFramesAward
 import Percolator.Verify.FutarchySeedFramesRound
@@ -30,6 +31,7 @@ discharges that obligation using the actual committed account states.
 set_option autoImplicit false
 
 namespace Percolator.Futarchy.GovernanceBridge
+open LeanSVM.Verify.VerifiedCpiHandler
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.CheckedDispatch LeanSVM.Verify.DslPdaExt Percolator.Incentives
 open Percolator.Governance.Audit (IsRealm realmAt)
@@ -391,8 +393,11 @@ def CpiFrames (gov : Deployment) : Prop :=
 /-- Semantic alternatives for the unresolved calls. The general proof can
     take a committed frame or the more local facts used to derive one. -/
 def Handoff (op : UInt8) (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
-    (ix : ByteArray) (pid : Pubkey) : Prop :=
+    (ix : ByteArray) (pid : Pubkey) (d : Chain) (calls : List CpiCall) : Prop :=
   if op == 3 || op == 4 || op == 5 then ClaimLinks c ms sg ix pid
+  else if op == 13 || op == 14 then
+    ∃ host, RedeemLink host pid c d ∧
+      RanWith host (if op == 14 then LP.redeemQuote else LP.redeemBase) c ms sg ix pid d calls
   else if op == 24 then ¬ RoundSelfCall c ms sg ix pid
   else if op == 28 then ActivationQuoteLink c ms sg ix pid
   else False
@@ -403,13 +408,13 @@ def LinkedFrames (gov : Deployment) : Prop :=
     Reached Timed.dispatch gov a → Funded gov.progId a →
     EntryStep gov a (.ours metas signers data trace) b → byteArrayRead data 0 ∈ pendingRows →
     (Funded gov.progId b ∧ project gov.progId a = project gov.progId b) ∨
-      Handoff (byteArrayRead data 0) a metas signers data gov.progId
+      Handoff (byteArrayRead data 0) a metas signers data gov.progId b trace
 
 private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row ∈ Timed.rows)
     (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
     (ran : RanCalling row.2 c ms sg ix pid d calls)
     (rest : row.1 ∈ pendingRows → (Funded pid d ∧ project pid c = project pid d) ∨
-      Handoff row.1 c ms sg ix pid) :
+      Handoff row.1 c ms sg ix pid d calls) :
     Funded pid d ∧ (project pid c = project pid d ∨ ProposalHistory.Step (project pid c) (project pid d)) := by
   have quiet : Funded pid d ∧ project pid c = project pid d →
       Funded pid d ∧ (project pid c = project pid d ∨ ProposalHistory.Step (project pid c) (project pid d)) :=
@@ -440,8 +445,18 @@ private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row
   · exact quiet (projectSweep true bounds live ran)
   · exact quiet (startRow bounds live ran)
   · exact quiet (releaseRow bounds live ran)
-  · exact quiet ((rest (by decide)).resolve_right (fun h => h))
-  · exact quiet ((rest (by decide)).resolve_right (fun h => h))
+  · rcases rest (by decide) with proven | links
+    · exact quiet proven
+    · change ∃ host, RedeemLink host pid c d ∧
+        RanWith host LP.redeemBase c ms sg ix pid d calls at links
+      obtain ⟨_, link, nested⟩ := links
+      exact quiet (projectLpRedeem false bounds live link nested)
+  · rcases rest (by decide) with proven | links
+    · exact quiet proven
+    · change ∃ host, RedeemLink host pid c d ∧
+        RanWith host LP.redeemQuote c ms sg ix pid d calls at links
+      obtain ⟨_, link, nested⟩ := links
+      exact quiet (projectLpRedeem true bounds live link nested)
   · exact quiet ((rest (by decide)).resolve_right (fun h => h))
   · exact quiet (configureRow bounds live ran)
   · exact quiet (issueRow bounds live ran)
