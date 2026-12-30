@@ -106,12 +106,6 @@ jobs:
           lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch \
             -o build/conditional.so --certify | tee "$RUNNER_TEMP/conditional.log"
           sha256sum build/conditional.so
-          if grep -q 'read-bounds  : NOT CERTIFIED' "$RUNNER_TEMP/conditional.log"; then
-            echo '::warning::Optimized IR read bounds are not certified.'
-            echo '**Open** — optimized IR read bounds. The native build is not a release certificate.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            grep -q 'read-bounds  : PASS' "$RUNNER_TEMP/conditional.log"
-          fi
           lake env "$compiler" build Percolator.InsuranceModule Percolator.InsuranceModule.dispatch \
             -o build/insurance_module.so --certify
           lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry \
@@ -119,6 +113,27 @@ jobs:
           lake env "$compiler" build Percolator.Core.Program Percolator.Core.program \
             -o build/percolator.so --certify
           python3 -B scripts/check_certified_artifacts.py
+      - name: Report the native optimized read check separately
+        run: |
+          set -euo pipefail
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          # Only the pinned checker's explicit missing certificate is open for review.
+          # An unexpected compiler failure or a failed Lean replay fails this job.
+          if lake env "$compiler" certify Percolator.Conditional.Program \
+              Percolator.Conditional.dispatch --require-read-bounds \
+              --dump-cert build/ConditionalCert.lean ConditionalCert 2>&1 | tee "$RUNNER_TEMP/bounds.log"; then
+            grep -q 'read-bounds  : PASS' "$RUNNER_TEMP/conditional.log"
+            grep -q 'theorem dataLenBoundsChecked' build/ConditionalCert.lean
+            lake env lean -DwarningAsError=true build/ConditionalCert.lean
+            echo '**Passed** — optimized IR read bounds replayed in Lean.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            status=$?
+            test "$status" = 1
+            grep -Fxq 'certify error (Percolator.Conditional.dispatch): read-bounds VC not certified' "$RUNNER_TEMP/bounds.log"
+            grep -q 'read-bounds  : NOT CERTIFIED' "$RUNNER_TEMP/conditional.log"
+            echo '::warning::Optimized IR read bounds are not certified.'
+            echo '**Open** — optimized IR read bounds. The native build is not a release certificate.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Run signed LiteSVM transactions with Core, Insurance and Incentives
         run: |
           set -euo pipefail

@@ -64,6 +64,12 @@ connect the dispatcher to the handler preconditions and writes for
 opcodes 16 and 20. The signed test clients live under
 [scripts/conditional](../scripts/conditional).
 
+The [read proof](../Percolator/Conditional/ReadProofs.lean) covers all 26
+dispatch rows. [Reserve independence](../Percolator/Conditional/ReserveIndependence.lean)
+uses the SDK's SIMD-0460 model to vary a non-duplicate slot's growth
+reserve. It preserves each guarded query's result, including failures.
+This says nothing about the bytes a compiled helper can read.
+
 The [clearing theorem](../Percolator/Conditional/ClearingProofs.lean)
 uses the actual eight-tick scan. Its natural-number version requires
 both depth totals to fit in a word. [Fee coverage](../Percolator/Conditional/Proofs/SealedFee.lean)
@@ -90,11 +96,16 @@ exercise interleaved withdrawals against both mints.
   other sessions, and the transfer and burn effects from the account
   histories and SPL model. The current equations use successful plans,
   linked records and explicit transfer effects.
-* Give each new instruction its own public conditions, success and
-  effect promises. Compose the live proposal and clock reads with the
-  Incentives scheduling, replacement, veto and release proofs. Existing
-  promises about the five-opcode Reward dispatcher do not automatically
-  apply to this entry.
+* The only public statement in `Conditional/Audit` is `OnlyListed`.
+  For orders, express the allowed inputs independently of the handler,
+  prove both directions of success, and read back the changed balances,
+  ticket markers and book depth from committed accounts. Extend this
+  coverage to each operation as described in [OPS](../OPS.md).
+  A passing axiom audit checks the statements present on audit pages.
+  It cannot count statements that have yet to be written.
+* Compose proposal and clock reads with Incentives scheduling,
+  replacement, veto and release proofs for all three action types.
+  Re-establish the existing five Reward operations under this dispatcher.
 * Distinguish [guarded read bounds](../Percolator/Conditional/ReadProofs.lean)
   from PDA checks, after-hooks, other programs and optimized IR reads.
   The pinned compiler's native `--certify` output reports read bounds
@@ -122,11 +133,21 @@ lake env "$compiler" build Percolator.Conditional.Program \
 The independent compiled-read and byte-level checks are
 
 ```sh
-lake env "$compiler" build Percolator.Conditional.Program \
-  Percolator.Conditional.dispatch -o build/conditional-gated.so --require-read-bounds
 lake env "$compiler" certify Percolator.Conditional.Program \
-  Percolator.Conditional.dispatch --kernel-proof --jobs 1
+  Percolator.Conditional.dispatch --require-read-bounds \
+  --dump-cert build/ConditionalCert.lean ConditionalCert &&
+  lake env lean -DwarningAsError=true build/ConditionalCert.lean
+
+sha256sum build/conditional.so
+lake env "$compiler" certify Percolator.Conditional.Program \
+  Percolator.Conditional.dispatch --so build/conditional.so --kernel-proof --jobs 1
 ```
+
+The first check must produce and replay `dataLenBoundsChecked` for
+`optProg`. If it fails, no read bound has been established by this test.
+For the second, look for a kernel PASS for `certifiedElf_so` and the hash
+of the exact file used in LiteSVM. Carry the applicable public statements
+with `elf_carries`. The two checks answer different questions.
 
 The candidate is outside the release manifest. Use the full
 [repository checks](../AUDIT.md#6-how-to-check) before considering a
