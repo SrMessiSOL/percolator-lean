@@ -131,6 +131,25 @@ jobs:
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so --certify
           sha256sum build/conditional.so
+      - name: Fetch the pinned baseline programs from this fork
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 782a095e74fcde48f5c3bf4182056f9e6cc6aab2
+          path: baseline
+          sparse-checkout: .github/fixtures
+      - name: Run signed LiteSVM transactions with Core, Insurance and Incentives
+        run: |
+          set -euo pipefail
+          test -s build/conditional.so
+          for name in percolator.so insurance_module.so incentives_module.so; do
+            base64 --decode "baseline/.github/fixtures/$name.gz.b64" | gzip -d > "build/$name"
+          done
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install --only-binary=:all: solders==0.29.0
+          cd research/conditional-reward
+          python -B -m unittest -v test_svm
       - name: Prove wide arithmetic
         if: always()
         run: lake build --wfail Percolator.Conditional.MathProofs

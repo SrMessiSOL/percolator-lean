@@ -40,10 +40,11 @@ structure Window where
   endSlot : UInt64
 
 @[inline] def emptyBook (key : Pubkey) (w : Window) (side : UInt64) : Writes :=
-  Book.init { decision := key, batch := w.batch, world := side, first := w.first, endSlot := w.endSlot,
-    totalBid := 0, totalAsk := 0, closed := 0, tick := 0, price := 0, volume := 0, burn := 0, spent := 0,
-    bid0 := 0, bid1 := 0, bid2 := 0, bid3 := 0, bid4 := 0, bid5 := 0, bid6 := 0, bid7 := 0,
-    ask0 := 0, ask1 := 0, ask2 := 0, ask3 := 0, ask4 := 0, ask5 := 0, ask6 := 0, ask7 := 0 }
+  Book.init
+    { decision := key, batch := w.batch, world := side, first := w.first, endSlot := w.endSlot,
+      totalBid := 0, totalAsk := 0, closed := 0, tick := 0, price := 0, volume := 0, burn := 0, spent := 0,
+      bid0 := 0, bid1 := 0, bid2 := 0, bid3 := 0, bid4 := 0, bid5 := 0, bid6 := 0, bid7 := 0,
+      ask0 := 0, ask1 := 0, ask2 := 0, ask3 := 0, ask4 := 0, ask5 := 0, ask6 := 0, ask7 := 0 }
 
 open Pair in
 @[inline] def openHandler (_ : UInt64) : Handler 3 (Fin count) 1 Schedule Window where

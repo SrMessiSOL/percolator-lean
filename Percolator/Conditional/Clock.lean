@@ -1,3 +1,4 @@
+import Percolator.Governance.Impl.Layout
 import Percolator.Conditional.Layout
 
 /-!
@@ -13,6 +14,7 @@ set_option autoImplicit false
 namespace Percolator.Conditional.VetoClock
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslPubkeyQuery
 open Percolator.Incentives
+open Percolator.GovernanceModule (SET_RATE SET_WEIGHT ADD_TARGET)
 
 structure Timing where
   slotLimit : UInt64
