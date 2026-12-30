@@ -2,13 +2,15 @@ import Lean
 import LeanSVM.Compiler.CertifyDriver
 import LeanSVM.Compiler.DataLenBoundsCertify
 import Percolator.Verify.FutarchyPinnedIR
+import Percolator.Verify.FutarchyReturnIR
+import Percolator.Verify.CpiBounds
 
 /-!
 Check the exact optimized program from the strict compiler. Search up to 32
 account slots, then replay the original VC. Keep the checker's minimum slot
 precondition separate from the search limit. No synthetic helper contracts,
 IR substitutions, compiler patches or alternative entry points. The separate
-walk proof covers the exact entry prefix and cannot authorize the full ELF.
+checks on the dispatcher and CPI continuations cannot authorize the full ELF.
 -/
 set_option autoImplicit false
 open Lean LeanSVM.Compiler LeanSVM.Compiler.DataLenBounds
@@ -176,6 +178,53 @@ def alteredCount (p : Program) : Program :=
             else b }
       else f }
 
+/-- Negative controls are separate from the candidate and never feed the
+    compiler. Change the successful return and insert an unguarded load
+    on the error path after the retirement CPI. -/
+def alteredReturn (p : Program) : Program :=
+  { p with entry := { p.entry with blocks := p.entry.blocks.map fun b =>
+      if b.id == 63 then { b with stmts := #[.constImm 76 1] } else b } }
+
+def alteredAfterBurn (p : Program) : Program :=
+  { p with helpers := p.helpers.map fun f =>
+      if f.labelPrefix == "fn_2_" then
+        { f with blocks := f.blocks.map fun b =>
+            if b.id == 191 then { b with stmts := #[.load .b8 534 0 0] ++ b.stmts }
+            else b }
+      else f }
+
+open Percolator.Verify.CpiBounds in
+def checkedTail (p : Program) (f : Func) (b : Block) : Bool :=
+  match inferTail p f b with
+  | none => false
+  | some fc => checkTail p f b fc
+
+def burnTail (p : Program) : Bool :=
+  match ProgramRefinement.findHelper? p.helpers.toList "fn_2_" with
+  | none => false
+  | some f =>
+    match findBlockById? f.blocks.toList 190 with
+    | none => false
+    | some b => checkedTail p f b
+
+/-- Count sites, not dynamic invocations. A syscall with more statements
+    in the same block cannot use the block-end continuation proof. -/
+def reportTails (p : Program) : IO Unit := do
+  let mut total := 0
+  let mut passed := 0
+  for f in p.helpers.push p.entry do
+    for b in f.blocks do
+      for i in [:b.stmts.size] do
+        if let some (.syscall _ sym _) := b.stmts[i]? then
+          if isCpiSyscall sym then
+            total := total + 1
+            if i + 1 == b.stmts.size && decide (findBlockById? f.blocks.toList b.id = some b) &&
+                checkedTail p f b then
+              passed := passed + 1
+            else
+              IO.println s!"OPEN post-CPI {f.name} bb{b.id} statement {i}"
+  IO.println s!"CHECKED post-CPI continuations {passed}/{total} with no inherited register or length facts"
+
 end FutarchyReadBounds
 
 open FutarchyReadBounds
@@ -226,6 +275,23 @@ def main (args : List String) : IO UInt32 := do
         IO.eprintln "A changed opcode or account count passed the front-end checks"
         return 1
       IO.println "REJECTED mutations: dispatcher branch and retirement count"
+      unless Percolator.Futarchy.Optimized.checkReturns r.optProg &&
+          !Percolator.Futarchy.Optimized.checkReturns (alteredReturn r.optProg) do
+        IO.eprintln "Dispatcher return check or its control failed"
+        return 1
+      IO.println "CHECKED returns: 30 tagged results including errors, changed success code rejected"
+      unless burnTail r.optProg && !burnTail (alteredAfterBurn r.optProg) do
+        IO.eprintln "Retirement continuation check or its control failed"
+        return 1
+      IO.println "REJECTED post-burn load without a fresh pointer bound"
+      reportTails r.optProg
+      match Percolator.Verify.CpiBounds.inferCert r.optProg 32 with
+      | some c =>
+        if Percolator.Verify.CpiBounds.check c r.optProg && decide (c.minSlots ≤ t.shortest) then
+          IO.println "CHECKED nested CPI program, independent of the pinned release gate"
+        else
+          IO.println "OPEN nested CPI program does not cover the minimum account count"
+      | none => IO.println "OPEN nested CPI program has no whole-entry certificate"
       if Percolator.Futarchy.Optimized.cpiRoute r.optProg 3 then
         IO.println "CHECKED blocker: opcode 3 selects a CPI helper under the pinned checker"
       IO.println "CHECKED routes: all 30 opcodes and both arity guards in each helper"

@@ -122,7 +122,7 @@ private theorem closeReceipt {receipt bidder : Pubkey} (live : Funded pid c)
       have no := closed.lamports
       rw [zero, UInt64.toNat_zero] at no
       exact before (UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega))
-    exact ⟨before, after, congrArg ChainAcct.owner same, congrArg ChainAcct.data same⟩
+    exact ⟨before, after, by rw [same], by rw [same]⟩
   have eq : d.acctOrEmpty j = e.acctOrEmpty j := by
     unfold Chain.acctOrEmpty
     rw [closed.others j gone credited (limit j)]

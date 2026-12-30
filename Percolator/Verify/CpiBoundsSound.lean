@@ -632,14 +632,45 @@ theorem tailSound {p : Program} {l : DataLenLayout} {f : Func} {b : Block}
   simp only [checkTail, Bool.and_eq_true, beq_iff_eq] at ok
   obtain ⟨⟨rank, term⟩, body⟩ := ok
   have start : Invariant (localCert fc) l p host fc ⟨f, b.id, [], st, host⟩ := by
-    refine ⟨body, rfl, b, cold, cold, block, fun _ h => nomatch h, rfl, termSound term,
+    refine ⟨body, rfl, b, cold, cold, block, (by intro _ h; cases h), rfl, termSound term,
       ?_, ro, lo, ?_⟩
-    · exact ⟨live, nofun, fun _ => trivial, fun _ _ _ => Nat.zero_le _, nofun, Nat.zero_le _,
-        fun _ h => nomatch h, fun _ h => nomatch h⟩
+    · refine ⟨live, ?_, fun _ => trivial, fun _ _ _ => Nat.zero_le _, ?_, Nat.zero_le _, ?_, ?_⟩
+      · intro h
+        cases h
+      · intro h
+        cases h
+      · intro _ h
+        cases h
+      · intro _ h
+        cases h
     · change st.stackPtr.toNat + 4096 * fc.rank + 66560 ≤ _
       rw [rank, Nat.mul_zero, Nat.add_zero]
       exact hi
   obtain ⟨_, inv⟩ := nested (cert := localCert fc) (by rfl) (Nat.zero_le _) bounded path start
   exact fun _ _ h => nextInBounds inv h
+
+/-- The bound for a resumed block follows from the actual CPI transition.
+    This also covers a new live length smaller than the old one. -/
+theorem afterCpi {p : Program} {l : DataLenLayout} {f : Func} {b : Block}
+    {fc : FuncDataLenCert} {st : IRState} {host nextHost : SvmMeta} {c : IRCursor}
+    {dst : Option VReg} {args : Array VReg} {rv : UInt64} {mem : UInt64 → UInt8}
+    (ok : checkTail p f b fc = true)
+    (block : findBlock? f.blocks.toList b.id = some b)
+    (live : l.LiveBoundsIntact st.mem) (ro : st.rodataBase = l.rodataBase)
+    (lo : 65536 ≤ st.stackPtr.toNat) (hi : st.stackPtr.toNat + 66560 ≤ ACC_MEM_LO.toNat)
+    (bounded : CpiHostBounded l host)
+    (call : solanaSyscallSem.call "sol_invoke_signed_c" (evalCallArgs st args)
+      st.mem host = some (rv, mem, nextHost))
+    (path : IRReachWithCalls p ⟨f, b.id, [], hostResult st dst rv mem, nextHost⟩ c) :
+    ∀ s rest, c.stmts = s :: rest → StmtAccessInBounds (l.liveRegions c.st.mem) c.st s := by
+  have resized := bounded _ _ _ _ _ _ rfl call live
+  have stable := syscall_cpi_preserves_handler call
+  have afterBounded : CpiHostBounded l nextHost :=
+    fun a m md r m' md' h => bounded a m md r m' md' (h.trans stable)
+  refine tailSound ok block ?_ ?_ ?_ ?_ afterBounded path
+  · cases dst <;> exact resized
+  · cases dst <;> exact ro
+  · cases dst <;> exact lo
+  · cases dst <;> exact hi
 
 end Percolator.Verify.CpiBounds

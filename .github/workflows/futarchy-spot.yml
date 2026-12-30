@@ -39,6 +39,9 @@ jobs:
           restore-keys: timed-local-objects-v1-
       - name: Verify selected modules
         run: lake build --wfail Percolator.Verify.CpiBoundsResize Percolator.Verify.FutarchyProjection Percolator.Verify.FutarchyBidFrames Percolator.Verify.FutarchyReturnIR
+      - name: Typecheck the replay driver
+        if: ${{ !cancelled() }}
+        run: lake env lean -DwarningAsError=true scripts/FutarchyReadBounds.lean
       - name: Save this fork's Lean objects
         if: ${{ !cancelled() }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809

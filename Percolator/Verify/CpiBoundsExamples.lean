@@ -1,4 +1,5 @@
 import Percolator.Verify.CpiBounds
+import LeanSVM.Compiler.DataLenBoundsEnv
 
 /-!
 # Regression examples for helper contracts with a CPI
@@ -16,6 +17,56 @@ open LeanSVM LeanSVM.SBPF LeanSVM.Compiler LeanSVM.Compiler.DataLenBounds
 
 set_option maxHeartbeats 2200000
 set_option maxRecDepth 6000
+
+/-- The walk, lower bounds and every length-derived register alias are
+    invalid after a helper call, including calls to forwarding wrappers. -/
+def cleared (pre post : DataLenEnv) : Prop :=
+  post.preCpi = false ∧ post.minLen = [] ∧ post.walk = [] ∧
+    ∀ r, (pre.getReg r).dependsOnDataLen = true → post.getReg r = .unknown
+
+private theorem scrub (e : DataLenEnv) : cleared e e.scrubDataLen := by
+  refine ⟨rfl, rfl, rfl, fun r dep => ?_⟩
+  have mapped : e.scrubDataLen.regs =
+      e.regs.map (fun p => (p.1, if p.2.dependsOnDataLen then .unknown else p.2)) := by
+    unfold DataLenEnv.scrubDataLen
+    refine List.map_congr_left fun p _ => ?_
+    cases p.2.dependsOnDataLen <;> rfl
+  unfold DataLenEnv.getReg at dep ⊢
+  rw [mapped, assocGet_map_same_key e.regs (fun k => if k.dependsOnDataLen then .unknown else k) r]
+  cases h : assocGet e.regs r with
+  | none => rfl
+  | some k =>
+    rw [h] at dep
+    change k.dependsOnDataLen = true at dep
+    simp [dep]
+
+private theorem overwrite {e post : DataLenEnv} (d : VReg) (ok : cleared e post) :
+    cleared e (post.setReg d .unknown) := by
+  refine ⟨ok.1, ok.2.1, ?_, fun r dep => ?_⟩
+  · rw [walk_setReg, ok.2.2.1]
+    rfl
+  · by_cases eq : r = d
+    · subst r
+      exact getReg_setReg_same ..
+    rw [getReg_setReg_ne _ _ _ _ eq]
+    exact ok.2.2.2 r dep
+
+theorem clearsCalls {n rank : Nat} {fs : List Func} {cs : HelperCerts}
+    {pre post : DataLenEnv} {s : Stmt}
+    (call : (∃ d lbl args, s = .call d lbl args) ∨ (∃ t w lbl args, s = .callTagWord t w lbl args))
+    (ok : transfer n rank fs cs pre s = some post) : cleared pre post := by
+  unfold transfer at ok
+  cases h : checkAndStepStmt n rank fs cs pre s with
+  | none => simp [h] at ok
+  | some env =>
+    rw [h] at ok
+    have eq : afterStep pre s env = post := Option.some.inj ok
+    subst post
+    rcases call with ⟨d, _, _, rfl⟩ | ⟨t, w, _, _, rfl⟩
+    · cases d with
+      | none => exact scrub pre
+      | some r => exact overwrite r (scrub pre)
+    · exact overwrite w (overwrite t (scrub pre))
 
 def arguments : Array VReg := #[10, 11, 12, 13, 14]
 
