@@ -31,7 +31,7 @@ theorem affordable {pot virt p r : Nat} (price : 0 < p)
   unfold demand at limit
   rw [Nat.mul_comm]
   apply (Nat.le_div_iff_mul_le price).mp
-  exact limit.trans (Nat.sub_le _ _)
+  exact Nat.le_trans limit (Nat.sub_le _ _)
 
 theorem strictlyDifferent :
     400 ≤ demand 120000 1200 50 ∧
