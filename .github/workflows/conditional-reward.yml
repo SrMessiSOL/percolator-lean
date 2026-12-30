@@ -124,12 +124,12 @@ jobs:
           key: conditional-dsl-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
       - name: Check DSL modules
         run: lake build --wfail Percolator.Conditional.Program
-      - name: Build the standalone research program
+      - name: Certify the standalone research entry with the pinned compiler
         run: |
           set -euo pipefail
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so
+          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so --certify
           sha256sum build/conditional.so
       - name: Fetch the pinned baseline programs from this fork
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -150,21 +150,14 @@ jobs:
           python -m pip install --only-binary=:all: solders==0.29.0
           cd research/conditional-reward
           python -B -m unittest -v test_svm test_delivery test_replacement
-      - name: Certify the exact entry tested in LiteSVM
-        if: always() && hashFiles('build/conditional.so') != ''
-        run: |
-          set -euo pipefail
-          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/certified.so --certify
-          cmp build/conditional.so build/certified.so
       - name: Identify any remaining certification obligations
-        if: failure() && hashFiles('build/conditional.so') != '' && hashFiles('build/certified.so') == ''
+        if: failure() && hashFiles('.lake/build/lib/lean/Percolator/Conditional/Program.olean') != ''
         run: |
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           for entry in releaseRemainder finishVeto openVeto releaseVeto openDecision; do
             echo "Checking $entry"
             lake env "$compiler" build Percolator.Conditional.Program "Percolator.Conditional.$entry" -o "build/$entry.so" --certify 2>&1 | tail -c 3600 || true
           done
-      - name: Prove wide arithmetic
+      - name: Prove wide arithmetic and clock transitions
         if: always()
-        run: lake build --wfail Percolator.Conditional.MathProofs
+        run: lake build --wfail Percolator.Conditional.MathProofs Percolator.Conditional.ClockProofs

@@ -49,19 +49,13 @@ abbrev invalid := Err.invalidAccountData
   if pending == id && epoch != 0 then epoch
   else if pending > id || applied != 0 then 0 else 1
 
-@[noinline] def linkedKey (kind : UInt8) (addition weight : Bool) : Bool :=
-  if kind == ADD_TARGET then addition else weight
-
-@[noinline] def observe (kind : UInt8) (bound : Bool) : Bool :=
-  if kind == ADD_TARGET then bound else true
-
 @[noinline] def absent (kind : UInt8) : UInt64 := if kind == ADD_TARGET then 1 else 0
 
 @[inline] def targetPlan {n : Nat} (terms original target inc watch : Fin n)
     (kind : UInt8) (number applied : UInt64) : Query (Fin n) 1 UInt64 := do
-  let added ← same (.account watch) (Session.q.original original)
-  let weight ← same (GovProposal.q.targetKey target) (.account watch)
-  check (linkedKey kind added weight) invalid
+  Query.branch (kind == ADD_TARGET)
+    (do check (← same (.account watch) (Session.q.original original)) invalid)
+    (do check (← same (GovProposal.q.targetKey target) (.account watch)) invalid)
   let bytes ← Query.size watch
   Query.branch (bytes == 0)
     (do
@@ -72,8 +66,9 @@ abbrev invalid := Err.invalidAccountData
       check (← same (.owner watch) (Terms.q.incProgram terms)) invalid
       check ((← tag watch 0) == IncentiveTarget.marker) invalid
       check (← same (IncentiveTarget.q.cfg watch) (.account inc)) invalid
-      let bound ← same (GovProposal.q.targetKey target) (IncentiveTarget.q.targetKey watch)
-      check (observe kind bound) invalid
+      Query.branch (kind == ADD_TARGET)
+        (do check (← same (GovProposal.q.targetKey target) (IncentiveTarget.q.targetKey watch)) invalid)
+        (Query.pure ())
       return code number (← IncentiveTarget.q.pendingPropId watch) (← IncentiveTarget.q.pendingActivateEpoch watch) applied)
 
 @[noinline] def activation (c : UInt64) : UInt64 := if c > 1 then c else 0

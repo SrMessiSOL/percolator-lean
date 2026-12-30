@@ -138,26 +138,18 @@ open Decision in
 @[noinline] def acceptsKind (kind : UInt8) : Bool :=
   kind == SET_RATE || kind == SET_WEIGHT
 
-@[noinline] def validWatch (kind : UInt8) (keyMatches cfgMatches isDistributor : Bool) : Bool :=
-  if kind == SET_WEIGHT then keyMatches && cfgMatches else isDistributor
-
-open Percolator.Incentives in
-@[noinline] def validRecord (kind : UInt8) (bytes : UInt64) (magic : UInt32) : Bool :=
-  if kind == SET_WEIGHT then bytes == IncentiveTarget.size && magic == IncentiveTarget.marker
-  else bytes == IncentiveConfig.size && magic == IncentiveConfig.marker
-
 open Decision Percolator.Incentives in
 @[inline] def decisionHandler (now : UInt64) : Handler 3 (Fin count) 1 View Plan :=
   let base := handler 9 decision terms config proposal (fun kind => do
     check (acceptsKind kind) bad
     check (← same (.owner watch) (Terms.q.incProgram terms)) bad
-    let bytes ← Query.size watch
-    check (bytes >= 40) bad
-    check (validRecord kind bytes (← tag watch 0)) bad
-    let keyMatches ← same (.account watch) (GovProposal.q.targetKey proposal)
-    let cfgMatches ← same (IncentiveTarget.q.cfg watch) (Terms.q.incentives terms)
-    let isDistributor ← same (.account watch) (Terms.q.incentives terms)
-    check (validWatch kind keyMatches cfgMatches isDistributor) bad
+    Query.branch (kind == SET_WEIGHT)
+      (do
+        check ((← Query.size watch) == IncentiveTarget.size) bad
+        check ((← tag watch 0) == IncentiveTarget.marker) bad
+        check (← same (.account watch) (GovProposal.q.targetKey proposal)) bad
+        check (← same (IncentiveTarget.q.cfg watch) (Terms.q.incentives terms)) bad)
+      (do check (← same (.account watch) (Terms.q.incentives terms)) bad)
     readKey mark) now
   { base with after := fun _ _ _ p => do
       let _ ← appliedAddress.run p

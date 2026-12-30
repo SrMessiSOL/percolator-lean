@@ -72,11 +72,19 @@ the pinned compiler and the research entry. It fetches baseline Core,
 Insurance and Incentives ELFs from a pinned commit of this fork and
 checks their hashes against `programs.json`. The tests use solders
 LiteSVM with real SPL instructions, separate from the offline model.
-The strict certification step recompiles the same entry with
-`--certify` and requires byte-for-byte identity with the tested ELF.
+CI builds the entry with `--certify` and feeds that exact ELF to LiteSVM.
+The compiler reports its separate read-bounds result in the log.
+Lowering, optimization and ELF refinement certificates do not establish
+that every memory access in the optimized program is bounded.
 [MathProofs.lean](../../Percolator/Conditional/MathProofs.lean) checks
 the arithmetic used by the entry, including the 128-bit accumulators
 under the stated bounds and full 256-bit cross-products.
+[ClockProofs.lean](../../Percolator/Conditional/ClockProofs.lean)
+checks how the clock distinguishes an unapplied action, a live
+activation, a consumed weight and a superseding proposal.
+The ordinary auction in the rate-change test doubles its reserve rate
+after the proposal opens. The veto still reserves one lot using the
+original snapshot, where repricing would have reserved two.
 
 ## The veto hurdle
 
