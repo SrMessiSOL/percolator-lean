@@ -8,8 +8,9 @@ import LeanSVM.Verify.TransactionHandlerAccepted
 /-! From a successful call of the real table to the quote accounting,
     the single optional SPL instruction and its effect on both accounts. -/
 set_option autoImplicit false
-set_option maxHeartbeats 6000000
-set_option maxRecDepth 8192
+set_option Elab.async false
+set_option maxHeartbeats 750000
+set_option maxRecDepth 2048
 
 namespace Percolator.Conditional.Proofs.Finish
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.CheckedDispatch
