@@ -30,7 +30,7 @@ jobs:
           rc=0
           export LEAN_PATH="$PWD"
           for proof in *.lean; do
-            if [[ "$proof" == Bridge.lean || "$proof" == Link.lean ]]; then continue; fi
+            if [[ "$proof" == Bridge.lean || "$proof" == NativeVeto.lean || "$proof" == Link.lean ]]; then continue; fi
             lean -DwarningAsError=true -o "${proof%.lean}.olean" "$proof" || rc=1
           done
           lean -DwarningAsError=true Link.lean || rc=1
@@ -66,10 +66,11 @@ jobs:
           path: .lake/packages/lean-svm/.lake/build
           key: conditional-reward-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
           enableCrossOsArchive: false
-      - name: Check against Reward's own settlement theorem
+      - name: Check against upstream Reward and Governance theorems
         run: |
           set -euo pipefail
-          lake build Percolator.Reward.Proofs.SettleEpochChecks
+          lake build Percolator.Reward.Proofs.SettleEpochChecks Percolator.Governance.Proofs.Decide
+          lake env lean -DwarningAsError=true research/conditional-reward/NativeVeto.lean
           cd research/conditional-reward
           lean -DwarningAsError=true -o Cap.olean Cap.lean
           cd ../..
