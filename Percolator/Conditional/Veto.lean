@@ -82,6 +82,15 @@ structure State where
 
 @[noinline] def equalWide (a b : Wide) : Bool := a.lo == b.lo && a.hi == b.hi
 
+@[noinline] def verdict (strong : Bool) (experiment : UInt64) (first second : Bool) : Bool :=
+  strong || (experiment == 1 && first && second)
+
+@[noinline] def status (outcome : UInt64) : UInt8 :=
+  if outcome == 1 then VETOED else PASSED
+
+@[noinline] def deliver (outcome : UInt64) (scheduled : Bool) : Bool :=
+  outcome == 1 && scheduled
+
 /-- Both worlds have the same total duration. Touching a boundary in
     one batch or a rounded display price is insufficient for the exception. -/
 @[inline] def wins (s : State) : Bool :=
@@ -89,9 +98,9 @@ structure State where
   let v := s.market.prices
   let top := scaled (s.low + s.step * 7) s.slots
   let bottom := scaled s.low s.slots
-  stronger p.yes p.no v.yes v.no ||
-    (s.exception == 1 && equalWide p.yes top && equalWide p.no bottom &&
-      equalWide v.yes top && equalWide v.no bottom)
+  verdict (stronger p.yes p.no v.yes v.no) s.exception
+    (equalWide p.yes top && equalWide p.no bottom)
+    (equalWide v.yes top && equalWide v.no bottom)
 
 accounts Finish := decision, terms, config, proposal, escrow, mint, authority, token,
   original, target, inc, watch, distributor, payer, mark
@@ -138,12 +147,12 @@ open Finish in
     (Session.set [.outcome r.outcome, .vetoHeld r.held, .deadline v.clock.slotLimit])
     (Writes.put 304 r.remaining .nil)
     (Close.publish v.market r)
-    (GovProposal.set [.word0 PROPOSAL (if r.outcome == 1 then VETOED else PASSED)
+    (GovProposal.set [.word0 PROPOSAL (status r.outcome)
       v.action v.targetKind 0]) i
   after := fun v slot r p => do
     if r.burn != 0 then
       (Close.burnSpec (V := State) escrow mint authority token Close.Result.burn).toAfterSigned sig v slot r p
-    if r.outcome == 1 && v.clock.scheduled then
+    if deliver r.outcome v.clock.scheduled then
       if v.action == SET_RATE then (revoke 8).toAfter v slot r p
       else if v.action == SET_WEIGHT then (revoke 10).toAfter v slot r p
       else (revoke 11).toAfter v slot r p
