@@ -77,6 +77,7 @@ private theorem expand (ah al bh bl : Nat) :
   simp only [Nat.add_mul, Nat.mul_add, high, middle, ← Nat.mul_assoc al bh]
   omega
 
+set_option maxRecDepth 12000 in
 private theorem assemble (a b c d : Nat) (bottom left right top : Wide)
     (ha : value bottom = a)
     (hb : value left = b + bottom.hi.toNat)

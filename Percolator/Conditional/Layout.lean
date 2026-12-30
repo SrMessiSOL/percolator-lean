@@ -14,7 +14,7 @@ import Percolator.Incentives.Records
     World 0 is PASS or REVOKE. World 1 is FAIL or KEEP. Outcome 3 refunds. -/
 set_option autoImplicit false
 namespace Percolator.Conditional
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 
 svm_struct Terms marker "BTRM" where
   | realm        : pubkey @ 8

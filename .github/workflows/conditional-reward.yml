@@ -112,4 +112,4 @@ jobs:
           path: .lake/packages/lean-svm/.lake/build
           key: conditional-reward-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
       - name: Check DSL modules and wide arithmetic
-        run: lake build --wfail Percolator.Conditional.Custody Percolator.Conditional.Book Percolator.Conditional.MathProofs
+        run: lake build --wfail Percolator.Conditional.Funding Percolator.Conditional.Orders Percolator.Conditional.Custody Percolator.Conditional.Book Percolator.Conditional.MathProofs
