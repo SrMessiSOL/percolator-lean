@@ -77,3 +77,48 @@ jobs:
           cd ../..
           lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"; lean -DwarningAsError=true research/conditional-reward/NativeVeto.lean'
           lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"; lean -DwarningAsError=true research/conditional-reward/Bridge.lean'
+  svm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean
+          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Resolve the locked dependency
+        run: |
+          lake env lean --version
+          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
+      - name: Restore compiler and handler dependencies
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        id: restore
+        with:
+          path: |
+            .lake/packages/lean-svm/.lake/build
+            .lake/build
+          key: conditional-dsl-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Restore base SDK
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: conditional-reward-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Build pinned compiler and upstream interfaces
+        run: |
+          lake build lean-svm:lean-svm Percolator.RewardModule Percolator.Futarchy.Impl.Resolve Percolator.Governance.Impl.Propose Percolator.Governance.Impl.OpenRealm
+      - name: Save compiler and handler dependencies
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: |
+            .lake/packages/lean-svm/.lake/build
+            .lake/build
+          key: conditional-dsl-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
