@@ -145,7 +145,8 @@ at its scheduled epoch without a second vote.
 | Change the emission rate | 2 | 4 | 8 |
 
 A veto is a new decision (kind 3) in the same realm, naming the exact
-proposal address and number. For a scheduled action, submit Futarchy op 1
+proposal address and number. A winning veto before scheduling can cancel
+the approval with op 1 alone. For a scheduled action, submit Futarchy op 1
 and the matching Incentives revocation **in one transaction**. The latter
 checks that the activation epoch has not started. A late attempt then rolls
 back both writes. Op 1 alone checks the winning veto and proposal identity

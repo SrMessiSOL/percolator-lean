@@ -233,6 +233,16 @@ class Execution(auction.AuctionBank):
         self.assertIsNone(self.vm.get_account(apply.accounts[2].pubkey))
         self.assertEqual(self.data(self.distributor), before)
 
+    def test_veto_before_scheduling_blocks_execution(self):
+        before = self.data(self.distributor)
+        original = self.decide(SET_RATE, 7500, self.distributor)
+        veto = self.decide(VETO, self.word(original, 40), original)
+        # There is no pending Incentives record yet. Cancel only the approval.
+        self.send(Instruction(PROGRAM, bytes([1]), [meta(veto), meta(original, "w")]))
+        self.assertEqual(self.data(original)[4], 2)
+        self.send(self.change(original).apply_instruction(self.alice), reject=True)
+        self.assertEqual(self.data(self.distributor), before)
+
     def check_veto(self, kind, *, late=False, side=PASS):
         original = self.data(self.distributor), self.data(self.target)
         proposal, activate = self.approve(kind)

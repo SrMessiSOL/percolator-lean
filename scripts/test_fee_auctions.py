@@ -244,6 +244,22 @@ class AuctionBank(unittest.TestCase):
         self.assertEqual(self.balances(dest, self.cash), (before + expected, cash - expected))
         self.assertEqual(self.vm.get_balance(receipt) or 0, 0)
 
+    def resolve(self):
+        # Stale oracle, no open legs. Core still owes fees until Reward collects them.
+        self.vm.warp_to_slot(self.word(self.market, 288) + self.word(self.market, 264) + 1)
+        for op in (14, 16):
+            self.send(Instruction(CORE, bytes([op]), [meta(self.market, "w")]))
+        self.assertEqual(self.data(self.market)[4], 2)
+        self.close_ix = Instruction(CORE, bytes([26]), [meta(self.market, "w"), meta(self.payer, "w")])
+        if self.word(self.market, 400):
+            self.send(self.close_ix, reject=True)
+
+    def abandon_ix(self):
+        return Instruction(PROGRAM, bytes([ABANDON]), [
+            meta(self.cfg, "w"), meta(self.escrow, "w"), meta(self.dex), meta(self.market),
+            meta(self.reward), meta(self.coin, "w"), meta(self.pool, "w"), meta(self.cash),
+            meta(TOKEN), meta(CORE)])
+
     def activate_ix(self):
         return Instruction(PROGRAM, bytes([ACTIVATE]), [
             meta(self.cfg), meta(self.pool, "w"), meta(self.reward), meta(self.escrow, "w"),
@@ -341,22 +357,6 @@ class ClosedAuctions(AuctionBank):
     def setUp(self):
         self.setup_market(1_000_000)
 
-    def resolve(self):
-        # Stale oracle, no open legs. Core still owes fees until Reward collects them.
-        self.vm.warp_to_slot(self.word(self.market, 288) + self.word(self.market, 264) + 1)
-        for op in (14, 16):
-            self.send(Instruction(CORE, bytes([op]), [meta(self.market, "w")]))
-        self.assertEqual(self.data(self.market)[4], 2)
-        self.close_ix = Instruction(CORE, bytes([26]), [meta(self.market, "w"), meta(self.payer, "w")])
-        if self.word(self.market, 400):
-            self.send(self.close_ix, reject=True)
-
-    def abandon_ix(self):
-        return Instruction(PROGRAM, bytes([ABANDON]), [
-            meta(self.cfg, "w"), meta(self.escrow, "w"), meta(self.dex), meta(self.market),
-            meta(self.reward), meta(self.coin, "w"), meta(self.pool, "w"), meta(self.cash),
-            meta(TOKEN), meta(CORE)])
-
     def start_from_carry(self, pot):
         # Reward still requires the original market address after Core closes.
         self.assertEqual(self.vm.get_balance(self.market) or 0, 0)
@@ -407,6 +407,16 @@ class ClosedAuctions(AuctionBank):
         self.send(self.abandon_ix())
         self.start(15_005)
         self.send(self.close_ix)
+
+    def test_no_fees_or_inventory_cannot_start_empty_buyback(self):
+        self.bind(1)
+        self.resolve()
+        self.send(self.close_ix)
+        self.send(self.abandon_ix())
+        self.assertEqual(self.data(self.pool)[:4], b"VOID")
+        self.send(self.start_ix(), reject=True)
+        self.send(self.abandon_ix(), reject=True)
+        self.assertEqual(self.balances(self.cash, self.escrow), (0, 0))
 
     def test_odd_final_fees_without_inventory(self):
         self.bind(2)
@@ -556,6 +566,32 @@ class FirstEmission(AuctionBank):
         self.send(claim)
         self.assertEqual((self.supply(), self.balance(self.source)), (10_000, 10_000))
         return cfg, target
+
+    def test_shortfall_does_not_need_or_release_insurance(self):
+        self.bind(6000)
+        receipt = self.insurance_receipt()
+        self.first_claim(receipt)
+        self.accrue()
+        self.start(5000)
+        first = self.bid(5000)
+        self.settle(paid=2500, rollover=5000, matched=2500, coin=5000)
+        self.resolve()
+        self.assertEqual(self.word(self.market, 400), 0)
+        self.assertEqual(self.word(self.market, 368), 100_000)
+        protected = (self.market, self.insurance, receipt, self.vault)
+        before = tuple(map(self.data, protected))
+        self.send(self.close_ix, reject=True)
+        self.send(self.abandon_ix())
+        self.assertEqual(self.supply(), 5000)
+        self.start(7500)
+        second = self.bid(5000)
+        self.settle(paid=3000, rollover=4500, matched=0, coin=0, burn=5000)
+        self.claim(second, 3000)
+        self.claim(first, 2500)
+        self.assertEqual(self.supply(), 0)
+        self.assertEqual(self.balance(self.cash), 4500)
+        self.assertEqual(tuple(map(self.data, protected)), before)
+        self.send(self.close_ix, reject=True)
 
     def test_first_coin_to_protocol_pool(self):
         self.assertEqual(self.supply(), 0)
