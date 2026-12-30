@@ -37,8 +37,30 @@ jobs:
           path: .lake/build
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
-      - name: Verify selected modules
-        run: lake build --wfail Percolator.Verify.FutarchyProjection Percolator.Verify.FutarchyWalkIR
+      - name: Verify the proposal writes and account traversal
+        run: |
+          lake build --wfail Percolator.Verify.FutarchyEffects Percolator.Verify.FutarchyFrontIR
+          printf '%s\n' 'import Percolator.Verify.FutarchyFrontIR' 'import Percolator.Verify.FutarchyEffects' '#print axioms Percolator.Futarchy.Optimized.frontSound' '#print axioms Percolator.Futarchy.GovernanceBridge.projectCancel' '#print axioms Percolator.Futarchy.GovernanceBridge.projectSettle' > Verify.lean
+          lake env lean -DwarningAsError=true Verify.lean
+      - name: Match traversal against the exact ELF
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          lake build --wfail Percolator.FutarchyModule futarchy-read-bounds lean-svm:lean-svm
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          mkdir -p build
+          lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch -o build/futarchy.so --certify
+          sha256sum build/futarchy.so
+          status=0
+          bash scripts/check_futarchy_read_bounds.sh build 2>&1 | tee build/bounds.log || status=$?
+          grep -q '^CHECKED prefix' build/bounds.log
+          grep -q '^REJECTED mutation' build/bounds.log
+          if [[ "$status" = 2 ]]; then
+            grep -q '^BLOCKED futarchy ' build/bounds.log
+          else
+            test "$status" = 0
+            grep -q '^PASS futarchy ' build/bounds.log
+          fi
       - name: Save this fork's Lean objects
         if: ${{ !cancelled() }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809

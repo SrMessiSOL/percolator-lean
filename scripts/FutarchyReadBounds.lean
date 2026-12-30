@@ -1,7 +1,7 @@
 import Lean
 import LeanSVM.Compiler.CertifyDriver
 import LeanSVM.Compiler.DataLenBoundsCertify
-import Percolator.Verify.FutarchyWalkIR
+import Percolator.Verify.FutarchyFrontIR
 
 /-!
 Check the exact optimized program from the strict compiler. Search up to 32
@@ -225,6 +225,17 @@ def main (args : List String) : IO UInt32 := do
       if Percolator.Futarchy.Optimized.checkWalk (alteredStride r.optProg) then
         IO.eprintln "Walk certificate accepted a changed length offset"
         return 1
+      unless Percolator.Futarchy.Optimized.checkRoutes r.optProg do
+        IO.eprintln "Opcode routing does not match the optimized dispatcher"
+        return 1
+      unless Percolator.Futarchy.Optimized.checkCounts r.optProg do
+        IO.eprintln "Some arity checks do not match the optimized handlers"
+        for route in Percolator.Futarchy.Optimized.routes do
+          if let some f := ProgramRefinement.findHelper? r.optProg.helpers.toList route.label then
+            unless Percolator.Futarchy.Optimized.Arity.accepts f route.opcode do
+              IO.eprintln s!"Unmatched arity: {route.opcode} {f.name}"
+        return 1
+      IO.println "CHECKED routes: all 30 opcodes and both arity guards in each helper"
       IO.println "CHECKED prefix: count, marker, length, stride, loop, ix_len and opcode (full slots)"
       IO.println "REJECTED mutation: length offset 80 changed to 88"
     describe r.optProg
