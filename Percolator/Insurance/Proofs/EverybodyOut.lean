@@ -99,6 +99,9 @@ structure Ready (kind : PoolKind) (ins : Pubkey) (c : Chain) (pool : Pubkey) (ls
   once : (ls.map (·.receipt)).Nodup
   each : ∀ l ∈ ls, Fit kind ins c pool l
   held : (ls.map fun l => sharesAt c l.receipt).sum ≤ (poolAt c pool).totalShares.toNat
+  countable : Percolator.Core.Audit.PotPayout.Countable (mktAt c pool)
+  /-- No gain needs the insurance. -/
+  free : kind = .insurance → (mktAt c pool).status = STATUS_RESOLVED ∨ (mktAt c pool).totalPosPnl = 0
 
 theorem tok {c : Chain} {k : Pubkey} (own : (c.acctOrEmpty k).owner = splTokenProgId) :
     tokens c k = (c.acctOrEmpty k).splAmount.toNat := by
@@ -244,7 +247,16 @@ theorem facts {d : Withdraw kind} (ready : Ready kind ins c pool (l :: ls)) (cha
     have dexB : Percolator.Rec.Dex.readBytes d.dex.old.data = dexAt c (poolAt c pool).dex := by rw [old3]; rfl
     refine ⟨old3 ▸ k9 ▸ dexRec, old4 ▸ k9 ▸ ⟨mktLive, mktOwner, mktSize, mktMark⟩, by rw [mktR, k3]; exact mktDex,
       by rw [mktR, k0]; exact mktKey, by rw [k0]; exact pot.notZero, by rw [k7, dexB]; rfl,
-      by rw [k6, dexB]; exact dexMint.symm, old5 ▸ intoLive, old7 ▸ pot.vault.1, ?_, ?_, pid ▸ pot.notToken, ?_⟩
+      by rw [k6, dexB]; exact dexMint.symm, old5 ▸ intoLive, old7 ▸ pot.vault.1, ?_, ?_, ?_, pid ▸ pot.notToken, ?_⟩
+    · rw [mktR]
+      refine ⟨fun open_ => ?_, fun _ => ready.countable⟩
+      have free := ready.free
+      cases kind
+      · rcases free rfl with resolved | none_
+        · exact absurd resolved open_
+        · rw [none_]
+          exact Nat.le_trans (Nat.min_le_left ..) (Nat.zero_le _)
+      · exact Nat.min_le_right ..
     · rw [dexB, k9, k3, old7, old6, old5, k7, k6]; exact less
     · intro a member
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
@@ -343,6 +355,32 @@ theorem bytes_keep {a b : ChainAcct} (h : OnlyBalance a b) :
   · exact LeanSVM.Verify.DslSubWordAndSize.byteArrayReadU32_congr fun i h => at_ 109 i (by omega)
   · exact LeanSVM.Verify.DslSubWordAndSize.byteArrayReadU32_congr fun i h => at_ 72 i (by omega)
   · exact LeanSVM.Verify.DslSubWordAndSize.byteArrayReadPubkey_congr fun i h => at_ 76 i (by omega)
+
+/-- Less cash of a pot keeps the market's sums countable. -/
+theorem countable_less (kind : PoolKind) {a b : Percolator.Rec.Market} (only : OnlyCashChanges kind a b)
+    (less : cashIn kind b ≤ cashIn kind a) (h : Percolator.Core.Audit.PotPayout.Countable a) :
+    Percolator.Core.Audit.PotPayout.Countable b := by
+  cases kind
+  · unfold OnlyCashChanges at only
+    unfold cashIn at less
+    dsimp only at less
+    have front : min (b.insurance.toNat + b.insFronted.toNat) Percolator.Core.Audit.Positions.most * b.maxFrontBps.toNat /
+          BPS_DEN.toNat ≤
+        min (a.insurance.toNat + a.insFronted.toNat) Percolator.Core.Audit.Positions.most * a.maxFrontBps.toNat /
+          BPS_DEN.toNat := by
+      rw [show b.insFronted = a.insFronted from (congrArg (·.insFronted) only :),
+        show b.maxFrontBps = a.maxFrontBps from (congrArg (·.maxFrontBps) only :)]
+      exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (by omega))
+    refine ⟨Nat.le_trans ?_ h.1, Nat.le_trans front h.2⟩
+    unfold Percolator.Core.Audit.Positions.funds
+    rw [show b.realizedPool = a.realizedPool from (congrArg (·.realizedPool) only :)]
+    have lent : b.insFronted = a.insFronted := (congrArg (·.insFronted) only :)
+    rw [lent] at front ⊢
+    exact Nat.add_le_add_left (Nat.le_min.mpr ⟨Nat.le_trans (Nat.min_le_left ..) less,
+      Nat.le_trans (Nat.min_le_right ..) (Nat.sub_le_sub_right front _)⟩) _
+  · unfold OnlyCashChanges at only
+    rw [only]
+    exact h
 
 /-- One withdrawal leaves all that the others need, and moves exactly what it pays. -/
 theorem one_leaves {d : Withdraw kind} (ready : Ready kind ins c pool (l :: ls)) (is : IsCall ins c pool l d)
@@ -742,7 +780,7 @@ theorem one_leaves {d : Withdraw kind} (ready : Ready kind ins c pool (l :: ls))
     by_cases h7 : k = vaultOf c pool
     · rw [h7, ← k7, vaultLamports, chain, k7]; exact .inl pot.vault.1
     rw [chain]; exact .inr (only k h0 h1 h4 h5 h7)
-  refine ⟨⟨?_, ?_, fun l' h => (other l' h).1, ?_⟩, fun l' h => (other l' h).2.2, recGone, slot, recsKept,
+  refine ⟨⟨?_, ?_, fun l' h => (other l' h).1, ?_, ?_, ?_⟩, fun l' h => (other l' h).2.2, recGone, slot, recsKept,
     fun k own => (tokenOwner k own).1, fun k own no => (tokenOwner k own).2 no, vaultDrop, cashThen, vaultThen, fMkt,
     afterSame⟩
   · refine ⟨poolNew, ?_, ?_, pot.notZero, ?_, pot.notToken, ?_, ?_, ?_⟩
@@ -777,6 +815,19 @@ theorem one_leaves {d : Withdraw kind} (ready : Ready kind ins c pool (l :: ls))
     simp only [List.map_cons, List.sum_cons] at h
     change _ ≤ t.toNat
     omega
+  · have only_ := onlyCash
+    rw [mktR, ← mktAtThen] at only_
+    exact countable_less kind only_ (by
+      have := cashThen
+      unfold cashAt at this
+      omega) ready.countable
+  · intro insurance
+    have only_ := onlyCash
+    rw [mktR, ← mktAtThen] at only_
+    subst insurance
+    unfold OnlyCashChanges at only_
+    rw [only_]
+    exact ready.free rfl
 
 /-! ### What the induction needs besides -/
 
@@ -801,8 +852,8 @@ theorem ready_congr {kind : PoolKind} {ins : Pubkey} {a b : Chain} {pool : Pubke
   have shares_ : sharesAt a = sharesAt b := by funext k; unfold sharesAt; rw [receipts]
   have owes : owed kind a = owed kind b := by funext k r; unfold owed; rw [pools, mkts, receipts, shares_]
   have metas : metasFor a = metasFor b := by funext k l; unfold metasFor; rw [pools, receipts, vaults]
-  obtain ⟨pot, once, each, held⟩ := ready
-  refine ⟨?_, once, fun l member => ?_, by rw [shares_, pools]; exact held⟩
+  obtain ⟨pot, once, each, held, countable, free⟩ := ready
+  refine ⟨?_, once, fun l member => ?_, by rw [shares_, pools]; exact held, mkts ▸ countable, mkts ▸ free⟩
   · obtain ⟨isPool, ofKind, signs, notZero, core, notToken, market, dex, vault⟩ := pot
     exact ⟨by unfold IsPool; rw [accts]; exact isPool, pools ▸ ofKind, pools ▸ signs, notZero, pools ▸ core,
       notToken, by rw [pools, mkts, accts]; exact market, by rw [pools, dexes, accts]; exact dex,
