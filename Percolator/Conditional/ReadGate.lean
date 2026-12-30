@@ -85,6 +85,22 @@ theorem taggedCpi {p : Program} {l : DataLenLayout} {cert : DataLenBoundsCert}
   have absent := noCpiLookup rank env args valid lookup invokes
   simp [checkAndStepStmt, checkAndStepStmtCore, lookup, absent] at must
 
+theorem directCpi {p : Program} {l : DataLenLayout} {cert : DataLenBoundsCert}
+    {x : Input} {b : Block} {c : IRCursor} {rest : List Stmt} {f : Func}
+    {label : String} {dest : Option VReg} {args : Array VReg}
+    (input : ValidDataLenEntryState cert l p x)
+    (host : CpiHostBounded l x.hostState)
+    (first : findBlock? p.entry.blocks.toList 0 = some b)
+    (run : IRReachWithCalls p (initCursor p x b) c)
+    (atStmt : c.stmts = .call dest label args :: rest)
+    (lookup : p.helpers.toList.find? (fun g => g.labelPrefix == label) = some f)
+    (invokes : funcHasNoCpi f = false) :
+    checkDataLenBounds cert p ≠ true := by
+  intro valid
+  obtain ⟨rank, env, must⟩ := necessary valid input host first run atStmt
+  have absent := noCpiLookup rank env args valid lookup invokes
+  simp [checkAndStepStmt, checkAndStepStmtCore, lookup, absent] at must
+
 theorem unmodelled {p : Program} {l : DataLenLayout} {cert : DataLenBoundsCert}
     {x : Input} {b : Block} {c : IRCursor} {rest : List Stmt}
     {dest : Option VReg} {sym : String} {args : Array VReg}
@@ -100,6 +116,23 @@ theorem unmodelled {p : Program} {l : DataLenLayout} {cert : DataLenBoundsCert}
   obtain ⟨_, _, must⟩ := necessary valid input host first run atStmt
   simp [checkAndStepStmt, checkAndStepStmtCore, a, b', d, e] at must
 
+/-- Both PDA syscalls used by the account gates lie outside the four
+    syscall classes understood by the pinned transfer function. -/
+theorem pda {p : Program} {l : DataLenLayout} {cert : DataLenBoundsCert}
+    {x : Input} {b : Block} {c : IRCursor} {rest : List Stmt}
+    {dest : Option VReg} {sym : String} {args : Array VReg}
+    (input : ValidDataLenEntryState cert l p x)
+    (host : CpiHostBounded l x.hostState)
+    (first : findBlock? p.entry.blocks.toList 0 = some b)
+    (run : IRReachWithCalls p (initCursor p x b) c)
+    (atStmt : c.stmts = .syscall dest sym args :: rest)
+    (op : sym = "sol_create_program_address" ∨ sym = "sol_try_find_program_address") :
+    checkDataLenBounds cert p ≠ true := by
+  rcases op with rfl | rfl <;>
+    exact unmodelled input host first run atStmt (by decide) (by decide) (by decide) (by decide)
+
+#print axioms directCpi
+#print axioms pda
 #print axioms taggedCpi
 #print axioms unmodelled
 end Percolator.Conditional.ReadGate

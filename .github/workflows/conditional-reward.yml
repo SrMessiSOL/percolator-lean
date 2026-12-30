@@ -165,8 +165,13 @@ jobs:
             .lake/packages/lean-svm/.lake/build
             .lake/build
           key: conditional-b-main-v2-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          restore-keys: |
+            conditional-dsl-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Keep only the pinned toolchain from a legacy cache
+        if: startsWith(steps.restore.outputs.cache-matched-key, 'conditional-dsl-v1-')
+        run: mv .lake/build "$RUNNER_TEMP/previous-project-build"
       - name: Restore base SDK
-        if: steps.restore.outputs.cache-hit != 'true'
+        if: steps.restore.outputs.cache-matched-key == ''
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
         with:
           path: .lake/packages/lean-svm/.lake/build
@@ -246,8 +251,11 @@ jobs:
           cd research/conditional-reward
           python -B -m unittest -v test_svm test_delivery test_replacement test_conservation
       - name: Prove wide arithmetic and clock transitions
-        if: always()
-        run: lake build --wfail Percolator.Conditional.MathProofs Percolator.Conditional.ClockProofs Percolator.Conditional.ReadGate
+        if: ${{ !cancelled() }}
+        run: lake build --wfail Percolator.Conditional.MathProofs Percolator.Conditional.ClockProofs
+      - name: Prove necessary conditions for the native read gate
+        if: ${{ !cancelled() }}
+        run: lake build --wfail Percolator.Conditional.ReadGate
   proofs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55

@@ -5,6 +5,13 @@ It adds a standalone program under [Percolator/Conditional](../../Percolator/Con
 alongside the original models. The production entry points and release
 manifest remain unchanged.
 
+The research history includes PR 11. To review B independently, start
+at fork main and take only `Percolator/Conditional/`, `research/conditional-reward/`
+and the B workflow with its trigger adjusted for the review branch.
+All CI jobs reconstruct this source tree on [fork main at a6c7e9d1](https://github.com/SrMessiSOL/percolator-lean/commit/a6c7e9d12f5b183a3a4e83139a90475af8ca1416).
+They exclude the spot proposal and its test helpers. The signed suite
+uses three hash-checked baseline binaries from the fork's CI fixtures.
+
 **Current B experiment.** Both prices come from users. Reward can buy
 residual supply at the observed price, subject to a cap, and burn only
 the COIN it buys in the selected outcome. Every tied book uses the lowest
@@ -344,6 +351,75 @@ does not impose an additional volume hurdle on a veto.
 
 ## 5. Verification boundary and reproduction
 
+### What the Handler proofs establish
+
+[ReadProofs.lean](../../Percolator/Conditional/ReadProofs.lean) proves
+`ChecksInside dispatch` for all 26 rows using the upstream Reward proofs
+for the first five. The checks on each optional Incentives account occur
+before any data read. [ReserveIndependence.lean](../../Percolator/Conditional/ReserveIndependence.lean)
+applies lean-svm's SIMD-0460 bridge to the 21 local row proofs. For a
+serialized input meeting the stated length and non-duplicate slot conditions,
+changing growth-reserve bytes preserves the guarded query's value or error.
+This scope excludes address gates, subsequent writes and external calls.
+
+[Conservation.lean](../../Percolator/Conditional/Conservation.lean) follows
+the successful computations used by the two close handlers. Its `Pairs`
+witness starts at zero, seals the selected book and combines each pair
+in sequence. `conserved` accepts any permutation of the resulting receipt
+list. The equalities in token atoms are
+
+* final position USDC + final free Reward + remaining veto hold =
+  initial position USDC + free Reward before close + both reserved amounts
+* final position COIN + burned COIN = initial position COIN.
+
+The fee debit and the credit to future Reward cancel for every ticket.
+A void round posts no receipts. `inFlight` reconciles vault balances
+after any prefix by including the signed transfers still pending. It
+assumes initially backed positions, an executed burn and unchanged
+unrelated liabilities. `deposited` and `withdrawn` account for individual
+SPL movements separately. The [signed tests](test_conservation.py)
+interleave withdrawals with all 24 permutations of four tickets for
+each outcome, checking the two mints, both vaults and live positions.
+
+| Step | Proof |
+| --- | --- |
+| Funding and releasing a veto | [ReserveProofs](../../Percolator/Conditional/ReserveProofs.lean) |
+| Coverage of both sides and per-ticket fee hold | [LockProofs](../../Percolator/Conditional/LockProofs.lean) |
+| Price priority, FIFO and residual fill | [FillProofs](../../Percolator/Conditional/FillProofs.lean) |
+| Checked spend caps and conversion to COIN atoms | [BatchProofs](../../Percolator/Conditional/BatchProofs.lean) |
+| Fees, collateral and posting | [PostingProofs](../../Percolator/Conditional/PostingProofs.lean) and [FlowProofs](../../Percolator/Conditional/FlowProofs.lean) |
+| Handler fields, transfer amounts and burn instruction | [SettlementWrites](../../Percolator/Conditional/SettlementWrites.lean) |
+
+The proof needs a complete priority-ordered receipt witness linked to
+the sealed depth and a faithful frame for unaffected positions. It
+does not derive these premises for every possible on-chain history or
+prove that an arbitrary external program honors its token instructions.
+
+### Separate optimized IR gate
+
+The pinned compiler reports **NOT CERTIFIED** for the optimized IR.
+The research workflow records the native result, exercises the stricter
+build separately and uses only the original `--certify` ELF in LiteSVM.
+A successful research run is not a release certificate.
+[ReadGate.lean](../../Percolator/Conditional/ReadGate.lean) proves necessary
+conditions of the existing checker. On valid inputs with a bounded CPI
+host, a reachable call to a CPI-containing helper or a reachable PDA
+syscall rules out acceptance. Finding such statements in an IR dump
+alone does not establish reachability. No additional checker or compiler
+patch is used.
+
+```sh
+lake build --wfail Percolator.Conditional.ReserveIndependence \
+  Percolator.Conditional.Conservation Percolator.Conditional.LockProofs \
+  Percolator.Conditional.SettlementWrites Percolator.Conditional.ReadGate
+lake build lean-svm:lean-svm Percolator.Conditional.Program
+lake env .lake/packages/lean-svm/.lake/build/bin/lean-svm build \
+  Percolator.Conditional.Program Percolator.Conditional.dispatch \
+  -o build/conditional-gated.so --require-read-bounds
+```
+
+### Reference models
+
 | Evidence | Coverage |
 | --- | --- |
 | [Budget.lean](Budget.lean) | Aggregate funding of exclusive plans, cumulative spend, old claims, veto isolation, conservation of both assets, terminal closure and full release. |
@@ -385,9 +461,7 @@ lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"
 lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"; lean -DwarningAsError=true research/conditional-reward/Bridge.lean'
 ```
 
-The mathematical proofs cover their stated hypotheses. A refinement
-proof connecting all matching, custody, external calls and final balances
-is still open. Signed traces exercise concrete executions. One account
+One account
 cannot buy and sell in the same book, but the program cannot identify
 common control across different accounts. Order accounts must remain
 available for permissionless posting. The study gives no end-to-end
