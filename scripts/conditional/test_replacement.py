@@ -1,8 +1,8 @@
-"""Signed replacement of a pending rate while its original veto is live."""
+"""Signed replacement of a pending action while its original veto is live."""
 from struct import unpack_from
 import unittest
 
-from test_delivery import Delivery, SET_RATE, PASS, VOID, meta
+from test_delivery import Delivery, SET_RATE, SET_WEIGHT, ADD_TARGET, PASS, VOID, meta, replace
 
 
 class SignedReplacement(Delivery):
@@ -19,13 +19,20 @@ class SignedReplacement(Delivery):
             meta(self.distributor, "w"), meta(self.watch, "w"), meta(self.inc), meta(self.alice, "w"),
             meta(self.mark)])
 
-    def replace_rate(self, *, staggered):
-        self.approve(SET_RATE)
+    def replace_action(self, kind, *, staggered):
+        self.approve(kind)
         self.schedule()
         if not staggered:
             self.challenge()
-        new = self.propose(SET_RATE, 6_000)
-        decision = self.open_decision(new)
+        if kind == SET_RATE:
+            new = self.propose(SET_RATE, 6_000)
+            decision = self.open_decision(new)
+        else:
+            new_weight = 1_500 if kind == ADD_TARGET else 8_500
+            new = self.propose(SET_WEIGHT, new_weight, self.watch)
+            opening = replace(self.open_decision_ix(new), 4, meta(self.watch))
+            self.send(opening)
+            decision = opening.accounts[0].pubkey
         if staggered:
             self.open_later_veto()
         self.assertEqual((self.word(self.cfg, 304), self.word(self.session, 168)), (9_700, 100))
@@ -56,8 +63,12 @@ class SignedReplacement(Delivery):
 
         self.send(self.change(new).apply_instruction(self.alice))
         epoch = (now - self.origin) // self.length + self.delay
-        self.assertEqual(unpack_from("<5Q", self.data(self.distributor), 160),
-                         (10_000, 6_000, epoch, 1, self.word(new, 40)))
+        if kind == SET_RATE:
+            self.assertEqual(unpack_from("<5Q", self.data(self.distributor), 160),
+                             (10_000, 6_000, epoch, 1, self.word(new, 40)))
+        else:
+            self.assertEqual(unpack_from("<3Q", self.data(self.watch), 112),
+                             (new_weight, epoch, self.word(new, 40)))
         self.assertEqual((self.word(self.cfg, 304), self.word(decision, 176)), (9_800, 100))
         self.scheduled = self.data(self.distributor), self.data(self.watch)
         replacement = self.data(new), self.data(decision)
@@ -75,10 +86,16 @@ class SignedReplacement(Delivery):
         self.assertEqual((self.data(self.distributor), self.data(self.watch)), self.scheduled)
 
     def test_replacement_voids_cleared_stronger_veto(self):
-        self.replace_rate(staggered=False)
+        self.replace_action(SET_RATE, staggered=False)
 
     def test_replacement_refunds_open_veto_before_its_end_slot(self):
-        self.replace_rate(staggered=True)
+        self.replace_action(SET_RATE, staggered=True)
+
+    def test_new_weight_preserved_after_revocation_market(self):
+        self.replace_action(SET_WEIGHT, staggered=False)
+
+    def test_weight_supersedes_addition_while_veto_trades(self):
+        self.replace_action(ADD_TARGET, staggered=True)
 
 
 if __name__ == "__main__":

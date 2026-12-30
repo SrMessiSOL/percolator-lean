@@ -185,6 +185,35 @@ class SignedDelivery(Delivery):
         self.assertEqual(self.supply(), 9_999)
         self.release(self.session, held=95)
 
+    def pool_at_activation(self, kind, expected_cap):
+        self.approve(kind)
+        self.schedule()
+        target = self.watch if kind == ADD_TARGET else self.target
+        epoch = (self.deadline - self.origin) // self.length
+        pool = address(self.inc, b"incp", target, pack("<Q", epoch))
+        opening = Instruction(self.inc, pack("<BQ", 1, epoch), [
+            meta(self.distributor, "w"), meta(target, "w"), meta(pool, "w"),
+            meta(self.payer, "sw"), meta(SYSTEM)])
+        self.vm.warp_to_slot(self.deadline - 1)
+        self.send(opening, reject=True)
+        self.vm.warp_to_slot(self.deadline)
+        self.send(opening)
+        self.assertEqual(self.data(pool)[:4], b"INCP")
+        self.assertEqual((self.word(pool, 40), self.word(pool, 48)), (epoch, expected_cap))
+        self.assertEqual(self.data(pool)[72:104], bytes(target))
+        self.send(opening, reject=True)
+        self.send(self.apply_ix, reject=True)
+        self.send(self.release_ix(self.original))
+        self.assertEqual((self.word(self.original, 176), self.word(self.cfg, 304)), (0, 10_000))
+        self.send(self.release_ix(self.original), reject=True)
+
+    def test_rate_governs_real_epoch_pool(self):
+        self.pool_at_activation(SET_RATE, 12_500 * 7_500 // 10_000 * 8_000 // 10_000)
+
+    def test_proposed_target_earns_its_first_real_cap(self):
+        self.pool_at_activation(ADD_TARGET, 12_500 * 2_000 // 10_000)
+        self.assertEqual(unpack_from("<3Q", self.data(self.added), 104), (2_000, 0, 0))
+
     def test_first_weight_consumed_by_open_pool_cannot_be_vetoed(self):
         self.approve(SET_WEIGHT)
         self.assertEqual(self.word(self.proposal, 40), 0)
