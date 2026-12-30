@@ -1,5 +1,9 @@
 import Percolator.Verify.ImplCheck.Conditional
 import Percolator.Conditional.Proofs.OrderSafety
+import Percolator.Conditional.Proofs.Place
+import Percolator.Conditional.Proofs.Post
+import Percolator.Conditional.Proofs.Finish
+import Percolator.Conditional.Proofs.Release
 import Percolator.Conditional.ReserveIndependence
 import Percolator.Conditional.Proofs.SealedFee
 import Percolator.Conditional.LockProofs
