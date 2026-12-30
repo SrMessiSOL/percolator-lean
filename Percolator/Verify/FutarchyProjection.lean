@@ -1,3 +1,10 @@
+import Percolator.Verify.FutarchyMarketFramesRedeem
+import Percolator.Verify.FutarchyClaimFrames
+import Percolator.Verify.FutarchySeedFramesAward
+import Percolator.Verify.FutarchySeedFramesRound
+import Percolator.Verify.FutarchySeedFramesActivation
+import Percolator.Verify.FutarchyMarketFrames
+import Percolator.Verify.FutarchySeedFrames
 import Percolator.Verify.FutarchySweeps
 import Percolator.Verify.FutarchyBidFrames
 import Percolator.Verify.FutarchyEffects
@@ -24,6 +31,7 @@ discharges that obligation using the actual committed account states.
 set_option autoImplicit false
 
 namespace Percolator.Futarchy.GovernanceBridge
+open LeanSVM.Verify.VerifiedCpiHandler
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.CheckedDispatch LeanSVM.Verify.DslPdaExt Percolator.Incentives
 open Percolator.Governance.Audit (IsRealm realmAt)
@@ -165,6 +173,35 @@ theorem projectSweep (isQuote : Bool) (bounds : AgaveTxBounds c ms sg ix) (live 
     have := congrArg Fin.val same
     exact this)
   have frame := sweepFrame b idx (fun i => (at_ i).1) inj memory low policy caller privileges lens
+    (v := v) (new := new) after agree
+  refine largeWrites live ?_ saw sat wrote frame
+  exact fun _ => ⟨_, List.Mem.head _, rfl, rfl, by decide⟩
+
+theorem projectSwap (buy : Bool) (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (ran : RanCalling (if buy then Spot.buy else Spot.sell) c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  have row : (if buy then Spot.buy else Spot.sell) =
+      exactly Spot.Swap.count
+        (Handler.entryPda
+          ((Spot.authorityOf Spot.Swap.pool Spot.Swap.authority).storedBump Spot.Swap.pool Spot.Pool.bumpOff)
+          (Spot.Swap.handler buy) Err.invalidArgument) Err.invalidArgument := by
+    cases buy
+    · change Spot.sell = _
+      exact funext fun _ => DslEvent.verifiedBody_eq ..
+    · change Spot.buy = _
+      exact funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
+  obtain ⟨count, v, new, b, before, done, saw, _, sat, _, _, _, at_, memory, low, _, _, _, policy,
+    _, _, _, lens, _, wrote, after, agree, _⟩ :=
+    Handler.ran_pda (Spot.Swap.handler buy)
+      (fun s => (Proofs.spotSwapBounds buy s c.slot).2)
+      (fun s => (Proofs.spotSwapBounds buy s c.slot).1) bounds inner (by decide)
+  let idx := prefixIndex Spot.Swap.count count
+  have inj : ∀ i j, idx i = idx j → i = j := fun i j same => Fin.ext (by
+    have := congrArg Fin.val same
+    exact this)
+  have frame := swapFrame b idx (fun i => (at_ i).1) inj memory low policy lens
     (v := v) (new := new) after agree
   refine largeWrites live ?_ saw sat wrote frame
   exact fun _ => ⟨_, List.Mem.head _, rfl, rfl, by decide⟩
@@ -339,10 +376,10 @@ private theorem issueRow (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid 
   exact freshDecision live created rest
 
 /-- The remaining projection obligations are exactly these CPI rows. -/
-def pendingRows : List UInt8 := [3, 4, 5, 7, 8, 13, 14, 15, 24, 26, 28, 29]
+def pendingRows : List UInt8 := [3, 4, 5, 13, 14, 15, 24, 28]
 
 /-- Keep the independently proved transfers in the signed replay as regression controls. -/
-def replayRows : List UInt8 := [9, 10, 25, 27] ++ pendingRows
+def replayRows : List UInt8 := [7, 8, 9, 10, 25, 26, 27, 29] ++ pendingRows
 
 /-- Only reachable, committed transactions on the outstanding rows
     need a non-interference argument for the proposal ledger. -/
@@ -353,10 +390,31 @@ def CpiFrames (gov : Deployment) : Prop :=
     EntryStep gov a (.ours metas signers data trace) b → byteArrayRead data 0 ∈ pendingRows →
     Funded gov.progId b ∧ project gov.progId a = project gov.progId b
 
+/-- Semantic alternatives for the unresolved calls. The general proof can
+    take a committed frame or the more local facts used to derive one. -/
+def Handoff (op : UInt8) (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (pid : Pubkey) (d : Chain) (calls : List CpiCall) : Prop :=
+  if op == 3 || op == 4 || op == 5 then ClaimLinks c ms sg ix pid
+  else if op == 13 || op == 14 then
+    ∃ host, RedeemLink host pid c d ∧
+      RanWith host (if op == 14 then LP.redeemQuote else LP.redeemBase) c ms sg ix pid d calls
+  else if op == 24 then ¬ RoundSelfCall c ms sg ix pid
+  else if op == 28 then ActivationQuoteLink c ms sg ix pid
+  else False
+
+def LinkedFrames (gov : Deployment) : Prop :=
+  ∀ {a b : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
+    {data : ByteArray} {trace : List CpiCall},
+    Reached Timed.dispatch gov a → Funded gov.progId a →
+    EntryStep gov a (.ours metas signers data trace) b → byteArrayRead data 0 ∈ pendingRows →
+    (Funded gov.progId b ∧ project gov.progId a = project gov.progId b) ∨
+      Handoff (byteArrayRead data 0) a metas signers data gov.progId b trace
+
 private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row ∈ Timed.rows)
     (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
     (ran : RanCalling row.2 c ms sg ix pid d calls)
-    (rest : row.1 ∈ pendingRows → Funded pid d ∧ project pid c = project pid d) :
+    (rest : row.1 ∈ pendingRows → (Funded pid d ∧ project pid c = project pid d) ∨
+      Handoff row.1 c ms sg ix pid d calls) :
     Funded pid d ∧ (project pid c = project pid d ∨ ProposalHistory.Step (project pid c) (project pid d)) := by
   have quiet : Funded pid d ∧ project pid c = project pid d →
       Funded pid d ∧ (project pid c = project pid d ∨ ProposalHistory.Step (project pid c) (project pid d)) :=
@@ -371,19 +429,35 @@ private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row
   · exact changed (projectSettle bounds live ran)
   · exact changed (projectCancel bounds live ran)
   · exact quiet (claimRow bounds live ran)
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
+  · rcases rest (by decide) with proven | links
+    · exact quiet proven
+    · exact quiet (projectClaimSplit bounds live links ran)
+  · rcases rest (by decide) with proven | links
+    · exact quiet proven
+    · exact quiet (projectClaimMerge bounds live links ran)
+  · rcases rest (by decide) with proven | links
+    · exact quiet proven
+    · exact quiet (projectClaimRedeem bounds live links ran)
   · exact quiet (bindRow bounds live ran)
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
+  · exact quiet (projectSwap false bounds live ran)
+  · exact quiet (projectSwap true bounds live ran)
   · exact quiet (projectSweep false bounds live ran)
   · exact quiet (projectSweep true bounds live ran)
   · exact quiet (startRow bounds live ran)
   · exact quiet (releaseRow bounds live ran)
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
+  · rcases rest (by decide) with proven | links
+    · exact quiet proven
+    · change ∃ host, RedeemLink host pid c d ∧
+        RanWith host LP.redeemBase c ms sg ix pid d calls at links
+      obtain ⟨_, link, nested⟩ := links
+      exact quiet (projectLpRedeem false bounds live link nested)
+  · rcases rest (by decide) with proven | links
+    · exact quiet proven
+    · change ∃ host, RedeemLink host pid c d ∧
+        RanWith host LP.redeemQuote c ms sg ix pid d calls at links
+      obtain ⟨_, link, nested⟩ := links
+      exact quiet (projectLpRedeem true bounds live link nested)
+  · exact quiet ((rest (by decide)).resolve_right (fun h => h))
   · exact quiet (configureRow bounds live ran)
   · exact quiet (issueRow bounds live ran)
   · exact quiet (observeRow bounds live ran)
@@ -392,16 +466,20 @@ private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row
   · exact changed (projectPropose bounds live ran)
   · exact quiet (emptyRow bounds live ran)
   · exact quiet (initRow bounds live ran)
-  · exact quiet (rest (by decide))
+  · rcases rest (by decide) with proven | external
+    · exact quiet proven
+    · exact quiet (projectRound bounds live ran fun self => False.elim (external self))
   · exact quiet (projectBid bounds live ran)
-  · exact quiet (rest (by decide))
+  · exact quiet (projectAward bounds live ran)
   · exact quiet (projectPayout bounds live ran)
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
+  · rcases rest (by decide) with proven | links
+    · exact quiet proven
+    · exact quiet (projectActivation bounds live links ran)
+  · exact quiet (projectAbandon bounds live ran)
 
 /-- Exhaustive on the production table. Adding an opcode requires
     revisiting the proof, including the list of pending CPI cases. -/
-theorem projectsCallsOfCpiFrames {gov : Deployment} (frame : CpiFrames gov) : ProjectsCalls gov := by
+theorem projectsCallsOfLinks {gov : Deployment} (frame : LinkedFrames gov) : ProjectsCalls gov := by
   intro a b metas signers data trace reached live step
   obtain ⟨bounds, ran⟩ := step.ranCalling
   have dispatch : Timed.dispatch = dispatchRows Timed.rows Err.invalidInstructionData :=
@@ -409,6 +487,11 @@ theorem projectsCallsOfCpiFrames {gov : Deployment} (frame : CpiFrames gov) : Pr
   rw [reached.1, dispatch] at ran
   obtain ⟨_, handler, mem, executed⟩ := RanCalling.row bounds ran (by decide)
   exact projectRow (byteArrayRead data 0, handler) mem bounds live executed (frame reached live step)
+
+theorem projectsCallsOfCpiFrames {gov : Deployment} (frame : CpiFrames gov) : ProjectsCalls gov := by
+  apply projectsCallsOfLinks
+  intro _ _ _ _ _ _ reached live step row
+  exact .inl (frame reached live step row)
 
 /-- A CPI instruction's inputs and committed result. The equality to the
     real transaction is carried by RecordedStep, never supplied by a flag. -/
@@ -482,7 +565,7 @@ theorem projectsOnTrace (ok : checkTrace gov.progId log = true) :
   obtain ⟨_, handler, mem, executed⟩ := RanCalling.row bounds ran (by decide)
   refine projectRow (byteArrayRead data 0, handler) mem bounds live executed fun pending => ?_
   unfold checkTrace at ok
-  exact checkSnapshot_sound live run (List.all_eq_true.mp ok _ (listed pending))
+  exact .inl (checkSnapshot_sound live run (List.all_eq_true.mp ok _ (listed pending)))
 
 /-- The trace must also cover the prefix from deployment. This prevents
     supplying an arbitrary starting ledger with reused proposal numbers. -/
