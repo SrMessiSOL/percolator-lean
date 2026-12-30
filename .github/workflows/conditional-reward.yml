@@ -65,6 +65,7 @@ jobs:
         with:
           path: .lake/build
           key: b-imports-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional.lean', '!Percolator/Conditional/Audit/**', '!Percolator/Conditional/Proofs/**') }}
+          restore-keys: b-imports-v1-
       - name: Prepare the deployed programs and guarded read lemmas
         run: lake build --wfail Percolator.Conditional.ReadProofs Percolator.Conditional.Conservation
       - name: Cache imports before checking new proofs
@@ -118,6 +119,7 @@ jobs:
         with:
           path: .lake/build
           key: b-project-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional/**', '!Percolator/Conditional.lean') }}
+          restore-keys: b-project-v1-
       - name: Build the unchanged project imports
         run: |
           set -euo pipefail
@@ -175,6 +177,7 @@ jobs:
         with:
           path: .lake/build
           key: b-imports-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional.lean', '!Percolator/Conditional/Audit/**', '!Percolator/Conditional/Proofs/**') }}
+          restore-keys: b-imports-v1-
       - name: Compile the programs from this checkout
         run: |
           set -euo pipefail
