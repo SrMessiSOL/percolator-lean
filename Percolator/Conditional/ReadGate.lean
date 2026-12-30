@@ -43,7 +43,7 @@ theorem noCpiLookup {p : Program} {c : DataLenBoundsCert} {f : Func}
     simp [invokes] at impossible
   · simp [eq]
 
-/-- Every reachable statement must admit a transfer in the native checker.
+/-- The native checker must support every reachable statement.
     This includes the first statement of a called helper. -/
 theorem necessary {p : Program} {l : DataLenLayout} {cert : DataLenBoundsCert}
     {x : Input} {b : Block} {c : IRCursor} {s : Stmt} {rest : List Stmt}
