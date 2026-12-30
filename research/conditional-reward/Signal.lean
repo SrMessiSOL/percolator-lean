@@ -141,11 +141,8 @@ theorem reference_sound {grid : List Nat} {entries : List Entry} {p : Nat}
       ∀ r ∈ grid, 0 < r → r ≠ p → volume (peers entries) r < volume (peers entries) p := by
   unfold reference at seen
   have hit := List.find?_some seen
-  unfold leader at hit
-  obtain ⟨positive, maximum⟩ := Bool.and_eq_true.mp hit
-  obtain ⟨price, lots⟩ := of_decide_eq_true positive
-  exact ⟨List.mem_of_find?_eq_some seen, price, lots,
-    fun r mem => of_decide_eq_true (List.all_eq_true.mp maximum r mem)⟩
+  simp only [leader, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hit
+  exact ⟨List.mem_of_find?_eq_some seen, hit.1.1, hit.1.2, hit.2⟩
 
 theorem noCross {grid : List Nat} {entries : List Entry}
     (empty : ∀ r ∈ grid, 0 < r → volume (peers entries) r = 0) :

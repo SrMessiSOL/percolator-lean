@@ -173,22 +173,22 @@ def close (w : Window) (slot : Nat) (side : Outcome) : State → Option State
 theorem record_safe {w : Window} {slot : Nat} {next : Round} {before after : List Round}
     (success : record w slot next (.live before) = some (.live after)) :
     w.first ≤ slot ∧ slot < w.deadline ∧ after = before ++ [next] ∧ Backed w.funds after := by
-  unfold record at success
-  split at success
-  · rename_i h
+  by_cases h : w.first ≤ slot ∧ slot < w.deadline ∧ Backed w.funds (before ++ [next])
+  · rw [record, ite_eq_left h] at success
     cases success
     exact ⟨h.1, h.2.1, rfl, h.2.2⟩
-  · cases success
+  · rw [record, ite_eq_right h] at success
+    cases success
 
 theorem close_safe {w : Window} {slot : Nat} {side : Outcome} {rs : List Round} {r : Receipt}
     (success : close w slot side (.live rs) = some (.closed r)) :
     w.deadline ≤ slot ∧ Conserved w.funds (plan side rs) r := by
-  unfold close at success
-  split at success
-  · rename_i h
+  by_cases h : w.deadline ≤ slot ∧ Backed w.funds rs
+  · rw [close, ite_eq_left h] at success
     cases success
     exact ⟨h.1, conservation h.2 side⟩
-  · cases success
+  · rw [close, ite_eq_right h] at success
+    cases success
 
 theorem closed_once {w : Window} {slot : Nat} {side : Outcome} {s out : State}
     (success : close w slot side s = some out)
@@ -197,11 +197,12 @@ theorem closed_once {w : Window} {slot : Nat} {side : Outcome} {s out : State}
   cases s with
   | closed _ => cases success
   | live rs =>
-    unfold close at success
-    split at success
-    · cases success
+    by_cases h : w.deadline ≤ slot ∧ Backed w.funds rs
+    · rw [close, ite_eq_left h] at success
+      cases success
       exact ⟨rfl, rfl⟩
-    · cases success
+    · rw [close, ite_eq_right h] at success
+      cases success
 
 theorem release_available (w : Window) (rs : List Round) (slot : Nat)
     (ready : w.deadline ≤ slot) (ok : Backed w.funds rs) :
