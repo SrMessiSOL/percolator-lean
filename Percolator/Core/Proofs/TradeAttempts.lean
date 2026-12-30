@@ -6,6 +6,7 @@ import Percolator.Core.Proofs.LendTrade
 import Percolator.Core.Proofs.LentTrade
 import Percolator.Core.Proofs.MarketTrade
 import Percolator.Core.Proofs.OwnerOnlyStep
+import Percolator.Core.Proofs.SettlesStep
 import Percolator.Core.Proofs.TakeoverHeadline
 import Percolator.Core.Proofs.TakeoverLent
 import Percolator.Core.Proofs.TradeLock
@@ -56,6 +57,7 @@ structure Inside (d : Attempt run op 0) (dex : Pubkey) : Prop where
     Pays.Payee d.c d.pid dex k d.metas d.sg
   mine : ∀ p, PortfolioOf d.c d.pid dex p → OwnerOnly.Mine d.pid dex p d.c d.committed
   lock : ∀ p, PortfolioOf d.c d.pid dex p → Lock.Holds d.c d.committed p
+  settles : ∀ p, PortfolioOf d.c d.pid dex p → NoRug.Settles d.c d.committed p
   left : ∀ p, PortfolioOf d.c d.pid dex p → Untouch.Stranger op d.c p d.metas d.sg → Untouch.Left d.c d.committed p
 
 /-- In every other DEX nothing changes. -/
@@ -71,7 +73,8 @@ private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (ot
       decide
     · rw [h.2.1]
       decide
-  refine ⟨fun k _ is => ?_, fun k is => ?_, fun k is falls => ?_, fun p is => ?_, fun p is => ?_, fun p is _ => ?_⟩
+  refine ⟨fun k _ is => ?_, fun k is => ?_, fun k is falls => ?_, fun p is => ?_, fun p is => ?_, fun p is => ?_,
+    fun p is _ => ?_⟩
   · exact .data (congrArg (·.data) (same k (.inl is)))
   · exact .data (congrArg (·.data) (same k (.inl is)))
   · have eq := same k (.inl is)
@@ -79,6 +82,9 @@ private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (ot
     exact absurd falls (Nat.lt_irrefl _)
   · exact .account is (same p (.inr is))
   · refine Lock.of_positions sane is ?_
+    unfold positions
+    rw [same p (.inr is)]
+  · refine NoRug.settles_of_positions sane is ?_
     unfold positions
     rw [same p (.inr is)]
   · exact Untouch.same_data (congrArg (·.data) (same p (.inr is)))
@@ -98,7 +104,8 @@ theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok)
     ⟨not_trader stranger.1 stranger.2.1 silent signed.consent.1,
       not_trader stranger.1 stranger.2.1 silent signed.consent.2⟩
   refine ⟨fun k _ is => Buffer.trade done is, fun k is => Insurers.trade done is, fun k is falls => ?_,
-    fun p is => OwnerOnly.trade done is, fun p is => ?_, fun p is stranger => ?_⟩
+    fun p is => OwnerOnly.trade done is, fun p is => ?_, fun p is => NoRug.trade_settles done sane is,
+    fun p is stranger => ?_⟩
   · obtain ⟨p, one, isP, held⟩ := TradeDone.paysOnlyItsOwn done is falls
     obtain ⟨metas, sg, data, calls, entry, a, b⟩ := signed.named
     cases entry
@@ -132,6 +139,7 @@ theorem Takes.inside {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (dex :
     pays := fun k is falls => (pays k is falls).elim
     mine := fun p is => OwnerOnly.takeover done is
     lock := lock
+    settles := fun p is => NoRug.takeover_settles done sane is
     left := fun p is stranger => left p is stranger.1 stranger.2.2 }
 
 /-! ### Rows that know every DEX to be sane -/
@@ -220,6 +228,7 @@ structure LaterRows (run : Ptr → SolanaM Unit) (op : UInt8) : Prop where
   ownerOnly : OwnerOnly.OwnerOnlyOpStep op
   pays : Pays.PaysOpStep op
   untouched : Untouch.UntouchedOpStep op
+  settles : NoRug.SettlesOpStep op
 
 private theorem later (routed : Attempt.Routes Percolator.Core.program op run)
     (inside : ∀ d : Attempt run op 0, d.ok → ∀ dex, Sane d.c d.pid dex → Inside d dex)
@@ -243,6 +252,7 @@ private theorem later (routed : Attempt.Routes Percolator.Core.program op run)
     (whole d ok sane).still ▸ (whole d ok sane).market statuses k
   ownerOnly := OwnerOnly.of_handler routed fun d ok dex p sane is _ => (inside d ok dex sane).mine p is
   pays := Pays.of_handler routed fun d ok dex k sane is falls => (inside d ok dex sane).pays k is falls
+  settles := NoRug.settles_of_handler routed fun d ok dex p sane is => (inside d ok dex sane).settles p is
   untouched := Untouch.of_handler routed fun d ok dex p sane is stranger => (inside d ok dex sane).left p is stranger
 
 /-- **Op 11 and 23.** -/

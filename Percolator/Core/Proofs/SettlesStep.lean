@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.NoRug
+import Percolator.Core.Proofs.PaysStep
 import Percolator.Core.Proofs.TradeLock
 import Percolator.Core.Proofs.OtherDexes
 import Percolator.Core.Proofs.TakeoverSane
@@ -18,6 +19,21 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 open Percolator.Core.Audit.TradeText (Deal legsIn)
 open Percolator.Core.Audit.TakeoverText (Hit)
+
+/-- One for each `IxOp`. -/
+def SettlesOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg data calls,
+  dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → byteArrayRead data 0 = op →
+  EntryStep dep c (.ours metas sg data calls) c' → PortfolioOf c dep.progId dex p → Settles c c' p
+
+theorem settles_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p →
+      Settles d.c d.committed p) :
+    SettlesOpStep op := by
+  intro dep dex p c c' metas sg data calls entry sane byte step is
+  refine Pays.of_call routed (Q := fun b => Settles c b p) entry byte step (fun d ok pid same _ _ => ?_)
+  have := each d ok dex p (by rw [pid, same]; exact sane) (by rw [pid, same]; exact is)
+  rwa [same] at this
 
 /-- Each position that `p` holds afterwards on a side was there before, or is at the index its market had. -/
 theorem settles_of_now {a b : Chain} {pid dex p : Pubkey} (sane : Sane a pid dex) (is : PortfolioOf a pid dex p)

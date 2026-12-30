@@ -40,6 +40,10 @@ theorem sub_of_positions {c c' : Chain} {p : Pubkey} (same : positions c' p = po
   unfold sided at mem ⊢
   rwa [same] at mem
 
+theorem of_sub {op : UInt8} (sub : SubOpStep op) : LockOpStep op :=
+  fun dep dex p c c' metas sg data calls entry sane byte step is =>
+    of_subset sane is (sub dep dex p c c' metas sg data calls entry sane byte step is)
+
 /-- An account that the instruction leaves with its data. -/
 private theorem positions_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n}
     (ok : d.ok) {dex p : Pubkey} (is : PortfolioOf d.c d.pid dex p)

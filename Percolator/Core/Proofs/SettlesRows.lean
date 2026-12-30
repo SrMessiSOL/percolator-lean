@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.UntouchedStep
 /-!
 # Settles what it touches, row by row
 
-The trades and the takeover are in `SettlesStep.lean`.
+The trades and the takeover have theirs in `TradeAttempts.lean`.
 -/
 set_option autoImplicit false
 
@@ -14,11 +14,6 @@ namespace Percolator.Core.Proofs.NoRug
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 open Percolator.Core.Proofs.Lock
-
-/-- One for each `IxOp`. -/
-def SettlesOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg data calls,
-  dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → byteArrayRead data 0 = op →
-  EntryStep dep c (.ours metas sg data calls) c' → PortfolioOf c dep.progId dex p → Settles c c' p
 
 theorem settles_of_sub {op : UInt8} (sub : SubOpStep op) : SettlesOpStep op :=
   fun dep dex p c c' metas sg data calls entry sane byte step is =>
@@ -41,23 +36,13 @@ theorem portfolio_settles {op : UInt8} (r : PortfolioText.Call op) (which : r.is
   simp only [Proofs.PortfolioMoney.at_, Proofs.PortfolioLegs.positionOf, ite_eq_right open₀]
   rfl
 
-theorem of_portfolio {op : UInt8} {run : Ptr → SolanaM Unit}
-    (routed : Attempt.Routes Percolator.Core.program op run)
-    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p →
-      Settles d.c d.committed p) :
-    SettlesOpStep op := by
-  intro dep dex p c c' metas sg data calls entry sane byte step is
-  refine Pays.of_call routed (Q := fun b => Settles c b p) entry byte step (fun d ok pid same _ _ => ?_)
-  have := each d ok dex p (by rw [pid, same]; exact sane) (by rw [pid, same]; exact is)
-  rwa [same] at this
-
 theorem refresh_settles : SettlesOpStep IxOp.refreshLeg :=
-  of_portfolio Percolator.Core.itself fun d ok dex p sane is => by
+  settles_of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_settles r (.inl rfl) ok dex p sane is
 
 theorem liquidate_settles : SettlesOpStep IxOp.liquidate :=
-  of_portfolio Percolator.Core.itself fun d ok dex p sane is => by
+  settles_of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_settles r (.inr rfl) ok dex p sane is
 
