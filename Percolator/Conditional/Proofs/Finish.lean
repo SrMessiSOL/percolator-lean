@@ -107,11 +107,20 @@ private theorem amounts {v : Close.View} {r : Close.Result} {slot : UInt64}
     Query.Scalar.eval_ok_require, Query.exists_unit] at ok
   have ended : slot ≥ v.stop := by simpa using ok.1
   have ready : (cancelled v slot || v.combined == v.batches) = true := ok.2.1
+  have selected (yes no : UInt64) :
+      Depth.pick (gt v.prices.yes v.prices.no) yes no =
+        if total v.prices.no < total v.prices.yes then yes else no := by
+    unfold Depth.pick
+    by_cases win : total v.prices.no < total v.prices.yes
+    · have h : gt v.prices.yes v.prices.no = true := (gt_iff _ _).mpr win
+      rw [ite_eq_left h, ite_eq_left win]
+    · have h : gt v.prices.yes v.prices.no ≠ true := fun eq => win ((gt_iff _ _).mp eq)
+      rw [ite_eq_right h, ite_eq_right win]
   refine ⟨ended, fun active => ?_, ?_, ?_, ?_, ?_, a.within, a.balanced⟩
   · simpa [active] using ready
-  · simpa only [Depth.pick, gt_iff, total, value, ReserveProofs.voided, cancelled] using a.outcome
-  · simpa only [Depth.pick, gt_iff, total, value, ReserveProofs.voided, cancelled] using a.spend
-  · simpa only [Depth.pick, gt_iff, total, value, ReserveProofs.voided, cancelled] using a.burn
+  · rw [a.outcome, selected] <;> rfl
+  · rw [a.spend, selected] <;> rfl
+  · rw [a.burn, selected] <;> rfl
   · simpa [Depth.pick] using a.hold
 
 private theorem notWritten (d : Call) (v : Close.View) (r : Close.Result)
