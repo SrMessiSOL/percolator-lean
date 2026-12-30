@@ -181,4 +181,175 @@ structure Origins (p : Program) (l : DataLenLayout) (a : IRCursor) : Prop where
     c.stmts = .load sz d r off :: rest → vector c.func sz r off = true →
     Span l (loadBytes c.st.mem (c.st.vregs r + signExt16 off) sz) 88
 
+variable {p : Program} {a c : IRCursor} {s : Stmt} {rest : List Stmt}
+
+theorem first (ready : Ready p l c) (h : c.stmts = s :: rest) :
+    ∃ fuel e, Holds l e c.st ∧ allowed e s = true ∧
+      bodyOK p (visit p fuel) e s = true ∧
+      visit p fuel c.func c.bid rest (update c.func e s) = true := by
+  obtain ⟨n, e, ok, holds⟩ := ready
+  cases n with
+  | zero => cases ok
+  | succ n =>
+    simp only [visit, h, Bool.and_eq_true] at ok
+    exact ⟨n, e, holds, ok.1.1, ok.1.2, ok.2⟩
+
+theorem fits {sz : MemSize} {r : VReg} {off : Int16}
+    (holds : Holds l e st) (ok : within e sz r off = true) :
+    AccountDataAccessInBounds (l.liveRegions st.mem)
+      (st.vregs r + signExt16 off) (rodataStride sz) :=
+  holds r _ _ _ (by cases sz <;> decide) (of_decide_eq_true ok)
+
+theorem nextSafe (ready : Ready p l c) (h : c.stmts = s :: rest) :
+    StmtAccessInBounds (l.liveRegions c.st.mem) c.st s := by
+  obtain ⟨_, e, holds, ok, _⟩ := first ready h
+  cases s <;> simp only [allowed, Bool.and_eq_true, Bool.not_eq_true'] at ok <;>
+    try contradiction
+  all_goals try trivial
+  case load sz _ r off => exact fits (sz := sz) (r := r) (off := off) holds ok
+  case store sz r off _ => exact fits (sz := sz) (r := r) (off := off) holds ok
+  case storeImm sz r off _ => exact fits (sz := sz) (r := r) (off := off) holds ok
+  case syscall => simp only [StmtAccessInBounds, ok.1.1, ok.1.2, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+
+
+theorem plain {out : IRState} (origins : Origins p l a) (reach : IRReachWithCalls p a c)
+    (h : c.stmts = s :: rest) (holds : Holds l e c.st) (ok : allowed e s = true)
+    (run : evalIRStmt s c.st = some out) : Holds l (update c.func e s) out := by
+  cases s <;> try (exfalso; exact Bool.noConfusion (show false = true from ok))
+  case constImm => simp only [evalIRStmt, Option.some.injEq] at run; subst out; exact updated holds (empty _ _)
+  case cmp => simp only [evalIRStmt, Option.some.injEq] at run; subst out; exact updated holds (empty _ _)
+  case binOp =>
+    simp only [evalIRStmt] at run
+    split at run
+    · cases run
+    split at run
+    · cases run
+    cases run
+    exact updated holds (empty _ _)
+  case binImm op d r imm =>
+    simp only [evalIRStmt] at run
+    split at run
+    · cases run
+    split at run
+    · cases run
+    cases run
+    by_cases eq : op = .add64
+    · subst op
+      exact updated holds (shift (holds r) (signExt32 imm))
+    · simp only [update, if_neg (show ¬ (op == .add64) = true from fun t => eq (eq_of_beq t))]
+      exact updated holds (empty _ _)
+  case load sz dst r off =>
+    simp only [evalIRStmt, Option.some.injEq] at run
+    subst out
+    simp only [update]
+    apply updated holds
+    split
+    · exact origins.table c reach sz dst r off rest h (by assumption)
+    · exact empty _ _
+  case store =>
+    simp only [evalIRStmt, Option.some.injEq] at run
+    subst out
+    exact changed holds _
+  case storeImm =>
+    simp only [evalIRStmt, Option.some.injEq] at run
+    subst out
+    exact changed holds _
+  case alloc dst size =>
+    simp only [evalIRStmt, Option.some.injEq] at run
+    subst out
+    exact updated (changed holds _) (fresh (origins.room c reach dst size rest h)
+      (size := size) (of_decide_eq_true ok))
+  all_goals cases run
+
+
+theorem takenEdge {t : Term} {tgt : BlockId} {args : Array VReg} {f : Func} {go : Visit}
+    (ok : endOK f go e t = true) (run : evalIRTerm t st = .jump tgt args) :
+    dest f go e tgt args = true := by
+  cases t <;> simp only [evalIRTerm, endOK, Bool.and_eq_true] at run ok
+  case jmp => cases run; exact ok
+  all_goals try contradiction
+  all_goals split at run
+  all_goals cases run
+  all_goals first | exact ok.1 | exact ok.2
+
+theorem step {b : IRCursor} (origins : Origins p l a) (reach : IRReachWithCalls p a c)
+    (ready : Ready p l c) (one : IRStep p c b) : Ready p l b := by
+  cases one with
+  | plain hs _ run =>
+    obtain ⟨_, _, holds, ok, _, tail⟩ := first ready hs
+    exact ⟨_, _, tail, plain origins reach hs holds ok run⟩
+  | syscall hs _ =>
+    obtain ⟨_, _, holds, _, _, tail⟩ := first ready hs
+    exact ⟨_, _, tail, returned holds⟩
+  | call hs _ _ _ _ _ =>
+    obtain ⟨_, _, holds, _, _, tail⟩ := first ready hs
+    exact ⟨_, _, tail, returned holds⟩
+  | callTagWord hs _ _ _ _ _ =>
+    obtain ⟨_, _, holds, _, _, tail⟩ := first ready hs
+    exact ⟨_, _, tail, updated (updated (changed holds _) (empty _ _)) (empty _ _)⟩
+  | jump hs hb run ht _ =>
+    obtain ⟨fuel, e, ok, holds⟩ := ready
+    cases fuel with
+    | zero => cases ok
+    | succ fuel =>
+      simp only [visit, hs, hb] at ok
+      have target := takenEdge ok run
+      simp only [dest, ht] at target
+      exact ⟨_, _, target, passed holds holds _ _⟩
+
+theorem segment {b : IRCursor} (origins : Origins p l a) (reach : IRReachWithCalls p a c)
+    (ready : Ready p l c) (run : IRSegs p c b) : Ready p l b :=
+  match run with
+  | .refl _ => ready
+  | .step s ss => segment origins (.seg reach (.single s)) (step origins reach ready s) ss
+
+
+theorem entered {f : Func} {b : Block} {lbl : String} {args : Array VReg} {fuel : Nat}
+    (holds : Holds l e c.st)
+    (ok : callOK p (visit p fuel) e lbl args = true)
+    (lookup : findHelper? p.helpers.toList lbl = some f)
+    (block : findBlock? f.blocks.toList 0 = some b) :
+    Ready p l ⟨f, 0, b.stmts.toList, initFuncIRState f (args.toList.map c.st.vregs)
+      c.st.mem (c.st.stackPtr + 4096) c.st.rodataBase c.st.rodataBytes, c.env⟩ := by
+  simp only [callOK, lookup, block] at ok
+  refine ⟨_, _, ok, ?_⟩
+  unfold initFuncIRState
+  exact passed (e := zero) (fun _ => empty _ _) holds _ _
+
+theorem allReady (origins : Origins p l a) (start : Ready p l a)
+    (path : IRReachWithCalls p a c) : Ready p l c := by
+  induction path with
+  | refl => exact start
+  | seg prefixPath run ih => exact segment origins prefixPath ih run
+  | enterCall _ hs lookup _ block ih =>
+    obtain ⟨fuel, _, holds, _, ok, _⟩ := first ih hs
+    exact entered (fuel := fuel) holds ok lookup block
+  | enterCallTagWord _ hs lookup _ block ih =>
+    obtain ⟨fuel, _, holds, _, ok, _⟩ := first ih hs
+    exact entered (fuel := fuel) holds ok lookup block
+
+def check (p : Program) (f : Func) (b : Block) (i : Nat) (dst : Option VReg)
+    (args : Array VReg) (e : Env) : Bool :=
+  decide (findBlock? f.blocks.toList b.id = some b) &&
+  decide (b.stmts.toList.drop i = [.syscall dst "sol_invoke_signed_c" args]) &&
+  visit p 512 f b.id [] e
+
+theorem siteSound {p : Program} {l : DataLenLayout} {f : Func} {b : Block} {i : Nat}
+    {st : IRState} {host nextHost : SvmMeta} {c : IRCursor}
+    {dst : Option VReg} {args : Array VReg} {rv : UInt64} {mem : UInt64 → UInt8}
+    (ok : check p f b i dst args e = true)
+    (initial : Holds l e (hostResult st dst rv mem))
+    (origins : Origins p l ⟨f, b.id, [], hostResult st dst rv mem, nextHost⟩)
+    (call : solanaSyscallSem.call "sol_invoke_signed_c" (evalCallArgs st args)
+      st.mem host = some (rv, mem, nextHost))
+    (path : IRReachWithCalls p ⟨f, b.id, [], hostResult st dst rv mem, nextHost⟩ c) :
+    IRStep p ⟨f, b.id, b.stmts.toList.drop i, st, host⟩
+      ⟨f, b.id, [], hostResult st dst rv mem, nextHost⟩ ∧
+    ∀ s rest, c.stmts = s :: rest → StmtAccessInBounds (l.liveRegions c.st.mem) c.st s := by
+  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨⟨_, suffix⟩, checked⟩ := ok
+  refine ⟨.syscall (dst? := dst) (args := args) (sym := "sol_invoke_signed_c")
+    (rest := []) (rv := rv) (mem' := mem) (env' := nextHost) suffix call, ?_⟩
+  exact fun _ _ h => nextSafe (allReady origins ⟨512, e, checked, initial⟩ path) h
+
 end Percolator.Verify.CpiBounds.Spans

@@ -280,4 +280,62 @@ theorem projectClaimRedeem (bounds : AgaveTxBounds c ms sg ix) (live : Funded pi
     (fun sig => (Proofs.claimRedeemBounds sig c.slot).2)
     (fun sig => (Proofs.claimRedeemBounds sig c.slot).1) bounds live links ran
 
+open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord
+/-- Recover a single direct token call at any point in a sequence from
+    its actual intermediate state. This allows declared dirty slots and a
+    nonempty call history. No final balance or governance assumption enters. -/
+theorem claimRawStep {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α β}
+    (sized : Handler.WellSized spec) (fixed : spec.target = .const splTokenProgId)
+    {v : α} {new : β} {slot : UInt64} (bounds : AgaveTxBounds c ms sg ix) (count : n ≤ ms.length)
+    (unique : ((ms.take n).map TxAccMeta.key).Nodup) {dirty : List (Fin ms.length)}
+    (writable : ∀ i ∈ dirty, metaIsWritable ms ((canonical (ix := ix) (sg := sg) bounds pid).key i) = true)
+    {signer : Option (CallSigner (Fin n))} {s t : SvmState} {err : UInt64}
+    (memory : MemStackOr (canonical (ix := ix) (sg := sg) bounds pid).sPre s
+      (dirtyData (canonical (ix := ix) (sg := sg) bounds pid) dirty))
+    (room : STACK_MEM_LO.toNat + spec.ixReserve.toNat + (CallSigner.optReserve signer).toNat + spec.reserve.toNat ≤
+      s.stackSp.toNat ∧ s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (privileges : s.callerSlotPrivileges = (canonical (ix := ix) (sg := sg) bounds pid).sPre.callerSlotPrivileges)
+    (lens : s.callerSlots = (canonical (ix := ix) (sg := sg) bounds pid).sPre.callerSlots)
+    (clock : s.sysvars = c.sysvars)
+    (run : invokeBoundExt spec.target spec.reserve spec.ixReserve
+      ((trailingCursor (canonical (ix := ix) (sg := sg) bounds pid) (prefixIndex n count) n).slot spec.progSlot)
+      (spec.data v slot new) (spec.entries v slot new) signer
+      (trailingCursor (canonical (ix := ix) (sg := sg) bounds pid) (prefixIndex n count) n) err s = .ok () t) :
+    let x := trailingInputs c ms sg ix pid (prefixIndex n count) n
+    AfterCall s.cpiHandler splTokenProgId (spec.data v slot new).toBytes
+      ((spec.entries v slot new).list.map fun e => (x.key e.1, e.2))
+      (commitIx c ms sg s) (commitIx c ms sg t) := by
+  intro x
+  let b : TxSlotBundle c ms sg ix pid ms.length := canonical bounds pid
+  let idx := prefixIndex n count
+  have distinct : HandlerContract.StrictInput.Prefix n c ms sg ix pid := ⟨bounds, unique⟩
+  have full : ∀ j : Fin n, b.nonDup (idx j) = true := fun j => distinct.full _ j.isLt
+  obtain ⟨mem, inv, mem', shown, accepted, answered, _⟩ :=
+    Handler.answered_of_invoke sized (v := v) (new := new) (slot := slot) bounds count unique
+      writable memory room privileges lens clock run
+  have step := (congrFun (Handler.invoke_trailing spec.target spec.reserve spec.ixReserve
+    ((Query.slotCursor b idx).slot spec.progSlot) (spec.data v slot new)
+    (spec.entries v slot new) signer (Query.slotCursor b idx)
+    ⟨b.slotPtr n, UInt64.ofNat (ms.length - n)⟩ err) s).symm.trans run
+  have program : x.key spec.progSlot = splTokenProgId := by
+    obtain ⟨⟨⟩, _, check, _⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp step
+    have target := ((requireProgTarget_ok_iff ..).mp check).2
+    rw [fixed] at target
+    exact (b.slot_hdr_info_of_unchanged (full spec.progSlot)
+      (b.hdr_unchanged_of_inDirtyDataSlots memory (full spec.progSlot))).1.symm.trans target
+  rw [← program]
+  refine ⟨mem, inv, mem', shown, accepted, ?_, answered⟩
+  intro k free
+  have outside : ∀ e ∈ (spec.entries v slot new).list, e.2.1 = true → b.key (idx e.1) ≠ k := by
+    intro e member w same
+    apply free e.2.2
+    exact List.mem_map.mpr ⟨e, member, Prod.ext same (Prod.ext w rfl)⟩
+  have eq : (commitIx c ms sg t).accts k = (commitIx c ms sg s).accts k := by
+    refine commitIx_agree bounds (fun j hj key nd y lo hi => ?_) (fun j hj key nd => ?_)
+    · exact slot_kept full sized.ixAligned (sized.ixFits v slot new) sized.aligned
+        (sized.sized v slot new) room memory step outside hj key nd bounds y lo hi
+    · exact (len_after_writes b memory hj nd).trans (by rw [key])
+  unfold Chain.acctOrEmpty
+  rw [eq]
+
 end Percolator.Futarchy.GovernanceBridge

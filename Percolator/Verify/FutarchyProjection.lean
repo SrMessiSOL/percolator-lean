@@ -1,3 +1,5 @@
+import Percolator.Verify.FutarchyMarketFrames
+import Percolator.Verify.FutarchySeedFrames
 import Percolator.Verify.FutarchySweeps
 import Percolator.Verify.FutarchyBidFrames
 import Percolator.Verify.FutarchyEffects
@@ -165,6 +167,35 @@ theorem projectSweep (isQuote : Bool) (bounds : AgaveTxBounds c ms sg ix) (live 
     have := congrArg Fin.val same
     exact this)
   have frame := sweepFrame b idx (fun i => (at_ i).1) inj memory low policy caller privileges lens
+    (v := v) (new := new) after agree
+  refine largeWrites live ?_ saw sat wrote frame
+  exact fun _ => ⟨_, List.Mem.head _, rfl, rfl, by decide⟩
+
+theorem projectSwap (buy : Bool) (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (ran : RanCalling (if buy then Spot.buy else Spot.sell) c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  have row : (if buy then Spot.buy else Spot.sell) =
+      exactly Spot.Swap.count
+        (Handler.entryPda
+          ((Spot.authorityOf Spot.Swap.pool Spot.Swap.authority).storedBump Spot.Swap.pool Spot.Pool.bumpOff)
+          (Spot.Swap.handler buy) Err.invalidArgument) Err.invalidArgument := by
+    cases buy
+    · change Spot.sell = _
+      exact funext fun _ => DslEvent.verifiedBody_eq ..
+    · change Spot.buy = _
+      exact funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
+  obtain ⟨count, v, new, b, before, done, saw, _, sat, _, _, _, at_, memory, low, _, _, _, policy,
+    _, _, _, lens, _, wrote, after, agree, _⟩ :=
+    Handler.ran_pda (Spot.Swap.handler buy)
+      (fun s => (Proofs.spotSwapBounds buy s c.slot).2)
+      (fun s => (Proofs.spotSwapBounds buy s c.slot).1) bounds inner (by decide)
+  let idx := prefixIndex Spot.Swap.count count
+  have inj : ∀ i j, idx i = idx j → i = j := fun i j same => Fin.ext (by
+    have := congrArg Fin.val same
+    exact this)
+  have frame := swapFrame b idx (fun i => (at_ i).1) inj memory low policy lens
     (v := v) (new := new) after agree
   refine largeWrites live ?_ saw sat wrote frame
   exact fun _ => ⟨_, List.Mem.head _, rfl, rfl, by decide⟩
@@ -339,10 +370,10 @@ private theorem issueRow (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid 
   exact freshDecision live created rest
 
 /-- The remaining projection obligations are exactly these CPI rows. -/
-def pendingRows : List UInt8 := [3, 4, 5, 7, 8, 13, 14, 15, 24, 26, 28, 29]
+def pendingRows : List UInt8 := [3, 4, 5, 13, 14, 15, 24, 26, 28]
 
 /-- Keep the independently proved transfers in the signed replay as regression controls. -/
-def replayRows : List UInt8 := [9, 10, 25, 27] ++ pendingRows
+def replayRows : List UInt8 := [7, 8, 9, 10, 25, 27, 29] ++ pendingRows
 
 /-- Only reachable, committed transactions on the outstanding rows
     need a non-interference argument for the proposal ledger. -/
@@ -375,8 +406,8 @@ private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row
   · exact quiet (rest (by decide))
   · exact quiet (rest (by decide))
   · exact quiet (bindRow bounds live ran)
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
+  · exact quiet (projectSwap false bounds live ran)
+  · exact quiet (projectSwap true bounds live ran)
   · exact quiet (projectSweep false bounds live ran)
   · exact quiet (projectSweep true bounds live ran)
   · exact quiet (startRow bounds live ran)
@@ -397,7 +428,7 @@ private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row
   · exact quiet (rest (by decide))
   · exact quiet (projectPayout bounds live ran)
   · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
+  · exact quiet (projectAbandon bounds live ran)
 
 /-- Exhaustive on the production table. Adding an opcode requires
     revisiting the proof, including the list of pending CPI cases. -/
