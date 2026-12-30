@@ -47,6 +47,10 @@ def Ready : Prop :=
   IsRecord d.mkt.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
   m.dex = d.dex.key ∧ (potOf kind).key m = d.pool.key ∧ d.pool.key ≠ Pubkey.zero ∧
   d.vault.key = dex.vaultPda ∧ d.mint.key = dex.quoteMint ∧ d.dest.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧
+  ((m.status ≠ STATUS_RESOLVED →
+      min m.totalPosPnl.toNat (Core.Audit.Positions.funds m) ≤
+        Core.Audit.Positions.funds ((potOf kind).take m (UInt64.ofNat d.payout))) ∧
+    (potOf kind = Core.Audit.PotPayout.Pot.insurance → Core.Audit.PotPayout.Countable m)) ∧
   Percolator.Core.Audit.Payment.VaultReady d.core.key d.dex.key dex.vaultBump dex.decimals d.vault.old d.mint.old
     d.dest.old d.vault.key d.mint.key (UInt64.ofNat d.payout) ∧
   (∀ a ∈ [d.mkt.old, d.dest.old, d.vault.old], a.executable = false) ∧ d.pid ≠ splTokenProgId ∧
@@ -62,7 +66,7 @@ theorem ready_of (would : d.CoreWouldPay) : Ready d := by
   dsimp only at onChain isCore signed listed data
   subst onChain isCore signed listed data
   obtain ⟨_, _, _, _, _, _, dexRec, mktRec, sameDex, key, _, nonzero, atVault, atMint, _, destLives, vaultLives,
-    _⟩ := allowed
+    _, _, pays, countable⟩ := allowed
   have amount := (WithdrawArrives.askedIs (ix := ⟨d.request.toArray⟩)
     ((by simp : (⟨d.request.toArray⟩ : ByteArray).data.toList = d.request).trans (request_is d))).1
   cases kind
@@ -71,8 +75,11 @@ theorem ready_of (would : d.CoreWouldPay) : Ready d := by
     change Percolator.Core.Audit.Payment.VaultReady _ _ _ _ _ _ _ _ _
       (byteArrayReadU64 ⟨d.request.toArray⟩ 1) at ready
     rw [amount] at ready
+    change (_ → _ ≤ Core.Audit.Positions.funds (Core.Audit.PotPayout.Pot.take _ _
+      (byteArrayReadU64 ⟨d.request.toArray⟩ 1))) at pays
+    rw [amount] at pays
     exact ⟨dexRec, mktRec, sameDex, key, fun zero => nonzero (key.trans zero), atVault, atMint, destLives, vaultLives,
-      ready, plain, other, sizes⟩
+      ⟨pays, countable⟩, ready, plain, other, sizes⟩
 
 /-- Core's call for the payment, on a chain where the pool and the receipt have other data, obeys Core's rules. -/
 theorem still (may : d.Allowed) (would : Ready d) {c₁ : Chain}
@@ -84,8 +91,8 @@ theorem still (may : d.Allowed) (would : Ready d) {c₁ : Chain}
   have most := payout_le d may
   obtain ⟨⟨count, _, distinct, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, _, mktW, destW, vaultW⟩, token⟩, _, _, least,
     enough⟩ := may
-  obtain ⟨dexRec, mktRec, sameDex, named, nonzero, atVault, atMint, destLives, vaultLives, ready, _, _,
-    sizes⟩ := would
+  obtain ⟨dexRec, mktRec, sameDex, named, nonzero, atVault, atMint, destLives, vaultLives, ⟨pays, countable⟩,
+    ready, _, _, sizes⟩ := would
   have different (i j : Fin 10) (ne : i ≠ j) : d.key i ≠ d.key j := d.apart_of_distinct count distinct ne
   have kept (i : Fin 10) (ne : i ≠ 0 ∧ i ≠ 1) : c₁.acctOrEmpty (d.key i) = d.c.acctOrEmpty (d.key i) :=
     others _ (different _ _ ne.1) (different _ _ ne.2)
@@ -178,12 +185,16 @@ theorem still (may : d.Allowed) (would : Ready d) {c₁ : Chain}
       dexOld.symm ▸ dexRec, mktOld.symm ▸ mktRec, mktRead ▸ sameDex, mktRead ▸ key, List.mem_singleton_self _,
       mktRead ▸ key ▸ nonzero, vaultKey.trans (dexRead ▸ atVault), mintKey.trans (dexRead ▸ atMint), token,
       destOld.symm ▸ destLives,
-      vaultOld.symm ▸ vaultLives, ?_, ?_⟩
+      vaultOld.symm ▸ vaultLives, ?_, ?_, ?_, ?_⟩
     · exact .tail _ (.head _)
     · rw [paid, UInt64.lt_iff_toNat_lt, toNat]
       exact Nat.lt_of_lt_of_le least enough
     · rw [paid, mktRead, UInt64.le_iff_toNat_le, toNat, ← cash]
       exact most
+    · rw [paid, mktRead]
+      exact pays
+    · rw [mktRead]
+      exact countable
   have tokens : core.TokensReady := by
     unfold Percolator.Core.Audit.PotPayout.Call.TokensReady
     rw [dexRead, paid, vaultOld, mintOld, destOld, vaultKey, mintKey]
@@ -193,7 +204,7 @@ theorem still (may : d.Allowed) (would : Ready d) {c₁ : Chain}
 theorem would_of (may : d.Allowed) (ready : Ready d) : d.CoreWouldPay := by
   obtain ⟨core, onChain, isCore, listed, ix, _, signed, allowed, tokens, _⟩ :=
     still d may ready (fun _ _ _ => rfl) fun _ => rfl
-  exact ⟨⟨core, onChain, isCore, signed, listed, ix, allowed, tokens⟩, ready.2.2.2.2.2.2.2.2.2.2⟩
+  exact ⟨⟨core, onChain, isCore, signed, listed, ix, allowed, tokens⟩, ready.2.2.2.2.2.2.2.2.2.2.2⟩
 
 theorem coreAccepts (may : d.Allowed) (would : d.CoreWouldPay) (answers : d.CoreAnswers) : d.CoreAccepts := by
   have formed := may.1
@@ -494,7 +505,7 @@ end Witness
 
 theorem ready (kind : PoolKind) : Ready (WithdrawExamples.attempt kind false false) := by
   unfold Ready
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · cases kind
     all_goals
       unfold IsRecord
@@ -507,6 +518,9 @@ theorem ready (kind : PoolKind) : Ready (WithdrawExamples.attempt kind false fal
   all_goals
     first
       | decide +kernel
+      | (refine ⟨fun _ => by decide +kernel, fun _ => by
+           unfold Core.Audit.PotPayout.Countable
+           decide +kernel⟩)
       | (refine ⟨?_, show ed25519IsOffCurve abiVaultKey = true by decide +kernel, by decide +kernel⟩
          constructor
          all_goals decide +kernel)
