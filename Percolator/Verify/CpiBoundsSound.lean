@@ -32,7 +32,7 @@ set_option maxHeartbeats 1600000
 /-- Inductive execution invariant carried across `IRStep`, `IRSegs`, and `IRReachWithCalls`. -/
 def Invariant (cert : DataLenBoundsCert) (layout : DataLenLayout) (prog : Program)
     (h0 : SvmMeta) (fcert : FuncDataLenCert) (c : IRCursor) : Prop :=
-  verifyFunc cert.minSlots prog.helpers.toList cert.helpers c.func fcert = true ∧
+  flow prog cert c.func fcert = true ∧
   c.env.cpiHandler = h0.cpiHandler ∧
   ∃ (blk : Block) (env envEnd : DataLenEnv),
     findBlock? c.func.blocks.toList c.bid = some blk ∧
@@ -49,10 +49,20 @@ private theorem findBlock?_mem {blocks : List Block} {bid : BlockId} {blk : Bloc
     (h : findBlock? blocks bid = some blk) : blk ∈ blocks ∧ blk.id = bid :=
   ⟨List.mem_of_find?_eq_some h, eq_of_beq (by simpa using List.find?_some h)⟩
 
+theorem termSound {blocks : List Block} {fc : FuncDataLenCert} {e : DataLenEnv} {t : Term}
+    (ok : verifyTerm blocks fc e t = true) : TermEdgesOk blocks fc e t := by
+  cases t with
+  | jmp _ _ | ret _ => exact ok
+  | br _ _ _ _ _ | brCmp _ _ _ _ _ _ _ | brCmpImm _ _ _ _ _ _ _ =>
+    simp only [verifyTerm, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at ok
+    exact ⟨fun hf => ok.1.resolve_left fun hc => Bool.noConfusion (hc.symm.trans hf),
+      fun hf => ok.2.resolve_left fun hc => Bool.noConfusion (hc.symm.trans hf)⟩
+  | retTagWord _ _ | unreach => trivial
+
 private theorem cursorInv_of_block_entry {cert : DataLenBoundsCert} {layout : DataLenLayout}
     {prog : Program} {h0 : SvmMeta} {fcert : FuncDataLenCert}
     {c : IRCursor} {blk : Block} {env0 : DataLenEnv}
-    (hFuncOk : verifyFunc cert.minSlots prog.helpers.toList cert.helpers c.func fcert = true)
+    (hFuncOk : flow prog cert c.func fcert = true)
     (hHnd : c.env.cpiHandler = h0.cpiHandler)
     (hBlk : findBlock? c.func.blocks.toList c.bid = some blk)
     (hStmtsEq : c.stmts = blk.stmts.toList)
@@ -64,8 +74,7 @@ private theorem cursorInv_of_block_entry {cert : DataLenBoundsCert} {layout : Da
     Invariant cert layout prog h0 fcert c := by
   have ⟨hMem, hId⟩ := findBlock?_mem hBlk
   have hFuncOrig := hFuncOk
-  simp only [verifyFunc, Bool.and_eq_true, List.all_eq_true] at hFuncOk
-  have hBlkOk := hFuncOk.2 blk hMem
+  have hBlkOk := List.all_eq_true.mp hFuncOk blk hMem
   unfold verifyBlock at hBlkOk
   rw [hId, hLookup] at hBlkOk
   simp only [Bool.and_eq_true] at hBlkOk
@@ -78,17 +87,7 @@ private theorem cursorInv_of_block_entry {cert : DataLenBoundsCert} {layout : Da
     rw [hStep] at hBlkOk
     refine ⟨hFuncOrig, hHnd, blk, env0, envEnd, hBlk,
       fun st hst => hStmtsEq ▸ hst, hStmtsEq ▸ hStep, ?_, hEnv, hRo, hStkLo, hStkHi⟩
-    cases ht : blk.term with
-    | jmp _ _ | ret _ =>
-      rw [ht] at hBlkOk
-      exact hBlkOk.2
-    | br _ _ _ _ _ | brCmp _ _ _ _ _ _ _ | brCmpImm _ _ _ _ _ _ _ =>
-      rw [ht] at hBlkOk
-      have h := hBlkOk.2
-      simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-      exact ⟨fun hf => h.1.resolve_left fun hc => Bool.noConfusion (hc.symm.trans hf),
-        fun hf => h.2.resolve_left fun hc => Bool.noConfusion (hc.symm.trans hf)⟩
-    | retTagWord _ _ | unreach => trivial
+    exact termSound hBlkOk.2
 
 private theorem transfer_plain (slots rank : Nat) (helpers : List Func) (contracts : HelperCerts)
     (env : DataLenEnv) (s : Stmt) (plain : isPlainStmt s = true) :
@@ -97,6 +96,7 @@ private theorem transfer_plain (slots rank : Nat) (helpers : List Func) (contrac
   unfold transfer
   have same : afterStep env s = id := by cases s <;> first | rfl | cases plain
   rw [same, Option.map_id]
+  rfl
 
 private theorem transfer_syscall (slots rank : Nat) (helpers : List Func) (contracts : HelperCerts)
     (env : DataLenEnv) (d : Option VReg) (sym : String) (args : Array VReg) :
@@ -109,7 +109,7 @@ private theorem transfer_syscall (slots rank : Nat) (helpers : List Func) (contr
 private theorem callee_entry_of_contract {cert : DataLenBoundsCert} {layout : DataLenLayout}
     {prog : Program} {h0 : SvmMeta} {curRank : Nat} {c : IRCursor} {env : DataLenEnv}
     {lbl : String} {args : Array VReg} {hf : Func} {blk0 : Block} {q : String × FuncDataLenCert}
-    (hProg : check cert prog = true)
+    (hProg : checkHelpers cert prog = true)
     (hHelper : findHelper? prog.helpers.toList lbl = some hf)
     (hBlk0 : findBlock? hf.blocks.toList 0 = some blk0)
     (hHc : cert.helpers.find? (fun p => p.1 == lbl && callAccepts curRank env hf args p.2) = some q)
@@ -129,15 +129,13 @@ private theorem callee_entry_of_contract {cert : DataLenBoundsCert} {layout : Da
   have hPred := List.find?_some hHc
   simp only [callAccepts, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hPred
   obtain ⟨hLbl, ⟨⟨⟨⟨hRankLt, hPreOk⟩, hArgsSz⟩, hPkSz⟩, hArgsOk⟩, hMinOk⟩ := hPred
-  have hProg' := hProg
-  simp only [check, Bool.and_eq_true] at hProg'
-  have hfAll := List.all_eq_true.mp hProg'.2 q hMem
+  have hfAll := List.all_eq_true.mp hProg q hMem
   rw [hLbl, hFindEq] at hfAll
   obtain ⟨lbl', hc⟩ := q
   dsimp only at hRankLt hPreOk hArgsSz hPkSz hArgsOk hMinOk hfAll
   have hcFuncOk' := hfAll
   simp only [verifyFunc, Bool.and_eq_true] at hcFuncOk'
-  rcases hcFuncOk' with ⟨⟨⟨_, hNoDupP⟩, hBlk0Chk⟩, _⟩
+  rcases hcFuncOk' with ⟨⟨⟨_, hNoDupP⟩, hBlk0Chk⟩, checkedFlow⟩
   rw [show findBlockById? hf.blocks.toList 0 = some blk0 from hBlk0] at hBlk0Chk
   cases hEnv0 : assocGet hc.blocks 0 with
   | none => simp [hEnv0] at hBlk0Chk
@@ -169,7 +167,7 @@ private theorem callee_entry_of_contract {cert : DataLenBoundsCert} {layout : Da
     have hSpPlus : (c.st.stackPtr + 4096).toNat = c.st.stackPtr.toNat + 4096 := by
       rw [UInt64.toNat_add, show (4096 : UInt64).toNat = 4096 from rfl,
         Nat.mod_eq_of_lt (by omega)]
-    exact cursorInv_of_block_entry hfAll hHnd
+    exact cursorInv_of_block_entry checkedFlow hHnd
       hBlk0 rfl hEnv0 (dataLenEnv_le_sound hBlk0Chk.2 hInitEnv)
       (by simp [initFuncIRState, hRo])
       (by simp only [initFuncIRState, bindParallelVals_stackPtr, hSpPlus]
@@ -213,7 +211,7 @@ private theorem callee_entry_cursorInv {cert : DataLenBoundsCert} {layout : Data
     {prog : Program} {h0 : SvmMeta} {fcert : FuncDataLenCert} {c : IRCursor}
     {dst? : Option VReg} {lbl : String} {args : Array VReg} {rest : List Stmt}
     {hf : Func} {blk0 : Block}
-    (hProg : check cert prog = true)
+    (hProg : checkHelpers cert prog = true)
     (hInv : Invariant cert layout prog h0 fcert c)
     (hStmtsEq : c.stmts = .call dst? lbl args :: rest)
     (hHelper : findHelper? prog.helpers.toList lbl = some hf)
@@ -237,7 +235,7 @@ private theorem callee_entry_cursorInv {cert : DataLenBoundsCert} {layout : Data
 private theorem callee_entry_cursorInv_tagWord {cert : DataLenBoundsCert} {layout : DataLenLayout}
     {prog : Program} {h0 : SvmMeta} {fcert : FuncDataLenCert} {c : IRCursor}
     {t w : VReg} {lbl : String} {args : Array VReg} {rest : List Stmt} {hf : Func} {blk0 : Block}
-    (hProg : check cert prog = true)
+    (hProg : checkHelpers cert prog = true)
     (hInv : Invariant cert layout prog h0 fcert c)
     (hStmtsEq : c.stmts = .callTagWord t w lbl args :: rest)
     (hHelper : findHelper? prog.helpers.toList lbl = some hf)
@@ -271,7 +269,7 @@ private theorem hostResult_envHolds {layout : DataLenLayout} {env : DataLenEnv} 
     We must recover live bounds from that execution before restoring the caller. -/
 theorem segment {cert : DataLenBoundsCert} {layout : DataLenLayout}
     {prog : Program} {h0 : SvmMeta}
-    (hProg : check cert prog = true) (hMin : cert.minSlots ≤ layout.slots.length)
+    (hProg : checkHelpers cert prog = true) (hMin : cert.minSlots ≤ layout.slots.length)
     (host : CpiHostBounded layout h0)
     {a b : IRCursor} (path : IRSegs prog a b) :
     ∀ {fcert : FuncDataLenCert}, Invariant cert layout prog h0 fcert a →
@@ -385,9 +383,12 @@ theorem segment {cert : DataLenBoundsCert} {layout : DataLenLayout}
       have hBase := scrubDataLen_holds hEnv live
       have hSub' : ∀ st ∈ rest, st ∈ blk.stmts.toList :=
         fun st hst => hSub st (hStmtsEq ▸ List.mem_cons_of_mem _ hst)
+      have sp : (hostResult c.st dst? rv mem').stackPtr = c.st.stackPtr := by
+        cases dst? <;> rfl
+      have ro : (hostResult c.st dst? rv mem').rodataBase = c.st.rodataBase := by
+        cases dst? <;> rfl
       exact ⟨hFuncOk, hEnvE ▸ hCeHnd, blk, _, envEnd, hBlk, hSub', hStmts, hTerm,
-        hostResult_envHolds hBase,
-        hRo, hStkLo, hStkHi⟩
+        hostResult_envHolds hBase, ro ▸ hRo, sp ▸ hStkLo, sp ▸ hStkHi⟩
   · intro c t w lbl args rest hf blk0 ce a' b' mem' env' hStmtsEq hHelper _ hBlk0 _ hRet ihSegs fcert hInv
     rcases hInv with ⟨hFuncOk, hHnd, blk, env, envEnd, hBlk, hSub, hStmts, hTerm,
       hEnv, hRo, hStkLo, hStkHi⟩
@@ -439,20 +440,20 @@ theorem segment {cert : DataLenBoundsCert} {layout : DataLenLayout}
 /-- Segment induction also covers cursors suspended inside either call ABI. -/
 theorem nested {cert : DataLenBoundsCert} {layout : DataLenLayout}
     {prog : Program} {h0 : SvmMeta} {a b : IRCursor}
-    (checked : check cert prog = true) (minSlots : cert.minSlots ≤ layout.slots.length)
+    (checked : checkHelpers cert prog = true) (minSlots : cert.minSlots ≤ layout.slots.length)
     (host : CpiHostBounded layout h0) (path : IRReachWithCalls prog a b)
     {fc : FuncDataLenCert} (initial : Invariant cert layout prog h0 fc a) :
     ∃ f, Invariant cert layout prog h0 f b := by
   induction path with
   | refl => exact ⟨_, initial⟩
   | seg _ run ih =>
-    obtain ⟨f, inv⟩ := ih initial
+    obtain ⟨f, inv⟩ := ih
     exact ⟨f, segment checked minSlots host run inv⟩
   | enterCall _ stmts lookup _ block ih =>
-    obtain ⟨_, inv⟩ := ih initial
+    obtain ⟨_, inv⟩ := ih
     exact callee_entry_cursorInv checked inv stmts lookup block
   | enterCallTagWord _ stmts lookup _ block ih =>
-    obtain ⟨_, inv⟩ := ih initial
+    obtain ⟨_, inv⟩ := ih
     exact callee_entry_cursorInv_tagWord checked inv stmts lookup block
 
 /-- Any cursor satisfying `Invariant` whose next statement is `s` obeys `StmtAccessInBounds`
@@ -576,14 +577,14 @@ theorem fromArgs {cert : DataLenBoundsCert} {layout : DataLenLayout}
   rcases hProg' with ⟨⟨_, hEntryOk⟩, _⟩
   have hEntryOk' := hEntryOk
   simp only [verifyFunc, Bool.and_eq_true] at hEntryOk'
-  rcases hEntryOk' with ⟨⟨⟨_, _⟩, hB0Chk⟩, _⟩
+  rcases hEntryOk' with ⟨⟨⟨_, _⟩, hB0Chk⟩, checkedFlow⟩
   rw [show findBlockById? prog.entry.blocks.toList 0 = some b0 from hBlk0] at hB0Chk
   cases hEnv0 : assocGet cert.entry.blocks 0 with
   | none => simp [hEnv0] at hB0Chk
   | some env0 =>
     rw [hEnv0] at hB0Chk
     simp only [Bool.and_eq_true] at hB0Chk
-    exact cursorInv_of_block_entry hEntryOk rfl hBlk0 rfl hEnv0
+    exact cursorInv_of_block_entry checkedFlow rfl hBlk0 rfl hEnv0
       (dataLenEnv_le_sound hB0Chk.2 hInit)
       (by simp [initFuncIRState, hValid.hRodata])
       (by simp [initFuncIRState, hValid.hStackLo])
@@ -611,9 +612,34 @@ theorem sound {cert : DataLenBoundsCert} {layout : DataLenLayout}
     (∃ env, DataLenEnvHolds layout env c.st) ∧
     (∀ s rest, c.stmts = s :: rest → StmtAccessInBounds (layout.liveRegions c.st.mem) c.st s) := by
   have initial := entry_cursorInv hProg hValid hBlk0
-  obtain ⟨_, inv⟩ := nested hProg hValid.hMinSlots hCpi hReach initial
+  obtain ⟨_, inv⟩ := nested (Bool.and_eq_true_iff.mp hProg).2 hValid.hMinSlots hCpi hReach initial
   refine ⟨?_, fun _ _ eq => nextInBounds inv eq⟩
   obtain ⟨_, _, _, env, _, _, _, _, _, holds, _⟩ := inv
   exact ⟨env, holds⟩
+
+
+/-- A certified continuation needs live sizes, but inherits no size, marker,
+    or register facts from the execution before the CPI. -/
+theorem tailSound {p : Program} {l : DataLenLayout} {f : Func} {b : Block}
+    {fc : FuncDataLenCert} {st : IRState} {host : SvmMeta} {c : IRCursor}
+    (ok : checkTail p f b fc = true)
+    (block : findBlock? f.blocks.toList b.id = some b)
+    (live : l.LiveBoundsIntact st.mem) (ro : st.rodataBase = l.rodataBase)
+    (lo : 65536 ≤ st.stackPtr.toNat) (hi : st.stackPtr.toNat + 66560 ≤ ACC_MEM_LO.toNat)
+    (bounded : CpiHostBounded l host)
+    (path : IRReachWithCalls p ⟨f, b.id, [], st, host⟩ c) :
+    ∀ s rest, c.stmts = s :: rest → StmtAccessInBounds (l.liveRegions c.st.mem) c.st s := by
+  simp only [checkTail, Bool.and_eq_true, beq_iff_eq] at ok
+  obtain ⟨⟨rank, term⟩, body⟩ := ok
+  have start : Invariant (localCert fc) l p host fc ⟨f, b.id, [], st, host⟩ := by
+    refine ⟨body, rfl, b, cold, cold, block, fun _ h => nomatch h, rfl, termSound term,
+      ?_, ro, lo, ?_⟩
+    · exact ⟨live, nofun, fun _ => trivial, fun _ _ _ => Nat.zero_le _, nofun, Nat.zero_le _,
+        fun _ h => nomatch h, fun _ h => nomatch h⟩
+    · change st.stackPtr.toNat + 4096 * fc.rank + 66560 ≤ _
+      rw [rank, Nat.mul_zero, Nat.add_zero]
+      exact hi
+  obtain ⟨_, inv⟩ := nested (cert := localCert fc) (by rfl) (Nat.zero_le _) bounded path start
+  exact fun _ _ h => nextInBounds inv h
 
 end Percolator.Verify.CpiBounds

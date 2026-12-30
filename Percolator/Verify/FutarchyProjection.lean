@@ -147,7 +147,11 @@ theorem projectSweep (isQuote : Bool) (bounds : AgaveTxBounds c ms sg ix) (live 
         (Handler.entryPda
           ((Spot.authorityOf Spot.Sweep.pool Spot.Sweep.authority).storedBump Spot.Sweep.pool Spot.Pool.bumpOff)
           (Spot.Sweep.handler isQuote) Err.invalidArgument) Err.invalidArgument := by
-    cases isQuote <;> exact funext fun _ => DslEvent.verifiedBody_eq ..
+    cases isQuote
+    · change Spot.collectBase = _
+      exact funext fun _ => DslEvent.verifiedBody_eq ..
+    · change Spot.collectQuote = _
+      exact funext fun _ => DslEvent.verifiedBody_eq ..
   rw [row] at ran
   obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
   obtain ⟨count, v, new, b, before, done, saw, _, sat, _, _, _, at_, memory, low, _, _, _, policy,

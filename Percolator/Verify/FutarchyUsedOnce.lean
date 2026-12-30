@@ -47,7 +47,7 @@ private theorem realmVisible {pid k : Pubkey} {c : Chain} (is : IsRealm c pid k)
 private theorem propVisible {pid k : Pubkey} {c : Chain} (is : IsGovProposal c pid k) :
     Visible pid (c.acctOrEmpty k) := ⟨is.2.1, .inr is.2.2⟩
 
-private theorem preserve {pid : Pubkey} {c d : Chain}
+theorem preserveProjection {pid : Pubkey} {c d : Chain}
     (frame : ∀ k, Visible pid (c.acctOrEmpty k) ∨ Visible pid (d.acctOrEmpty k) →
       (c.acctOrEmpty k).lamports ≠ 0 ∧ (d.acctOrEmpty k).lamports ≠ 0 ∧
       (d.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (d.acctOrEmpty k).data = (c.acctOrEmpty k).data) :
@@ -78,7 +78,7 @@ theorem stranger {gov : Deployment} {c d : Chain} {p : Pubkey} (ne : gov.progId 
     Funded gov.progId d ∧ project gov.progId c = project gov.progId d := by
   cases step with
   | other notOurs rules _ =>
-    apply preserve
+    apply preserveProjection
     intro k seen
     by_cases mine : (c.acctOrEmpty k).owner = gov.progId
     · cases had : c.accts k with
@@ -128,7 +128,7 @@ theorem stranger {gov : Deployment} {c d : Chain} {p : Pubkey} (ne : gov.progId 
 
 private theorem reaped {pid : Pubkey} {c : Chain} (live : Funded pid c) :
     Funded pid (reapZeroLamportAccounts c) ∧ project pid c = project pid (reapZeroLamportAccounts c) := by
-  apply preserve
+  apply preserveProjection
   intro k seen
   have old : Visible pid (c.acctOrEmpty k) := by
     rcases seen with h | h
@@ -200,7 +200,7 @@ theorem projectHistoryOn {gov : Deployment} {c d : Chain} {es : List TxEntry}
       intro k
       simp only [Chain.acctOrEmpty, accts]
     have frame : Funded gov.progId b ∧ project gov.progId a = project gov.progId b := by
-      apply preserve
+      apply preserveProjection
       intro k seen
       rw [after] at seen ⊢
       have paid := live k (seen.elim id id)

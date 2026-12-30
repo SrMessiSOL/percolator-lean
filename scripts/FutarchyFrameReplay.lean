@@ -53,7 +53,7 @@ private def replay (line : String) : Except String (UInt8 × Nat) := do
   let j ← Lean.Json.parse line
   let pid ← pubkey (← j.getObjVal? "pid")
   let op ← byte (← j.getObjVal? "op")
-  unless pendingRows.contains op do throw s!"opcode {op} is not a pending CPI row"
+  unless replayRows.contains op do throw s!"opcode {op} is outside the replay set"
   let pairs ← (← j.getObjVal? "pairs").getArr?
   if pairs.isEmpty then throw "no writable accounts"
   let mut metas : List TxAccMeta := []
@@ -101,7 +101,7 @@ def run (path : System.FilePath) : IO UInt32 := do
     if count == 0 then
       IO.eprintln "Empty CPI replay"
       return 1
-    let missing := pendingRows.filter (fun op => !ops.contains op)
+    let missing := replayRows.filter (fun op => !ops.contains op)
     unless missing.isEmpty do
       IO.eprintln s!"No committed frames for opcodes {repr missing}"
       return 1

@@ -22,8 +22,8 @@ open LeanSVM LeanSVM.SBPF LeanSVM.Compiler LeanSVM.Compiler.DataLenBounds
 
 def result (env : DataLenEnv) (dst : Option VReg) : DataLenEnv :=
   match dst with
-  | none => env
   | some d => env.setReg d .unknown
+  | none => env
 
 def afterStep (env : DataLenEnv) (s : Stmt) (post : DataLenEnv) : DataLenEnv :=
   match s with
@@ -43,6 +43,25 @@ def transferList (numSlots curRank : Nat) (helpers : List Func)
     match transfer numSlots curRank helpers helperCerts env s with
     | some env' => transferList numSlots curRank helpers helperCerts rest env'
     | none => none
+
+/-- Common edge checks for both a full block and the continuation after a call. -/
+def verifyTerm (blocks : List Block) (fcert : FuncDataLenCert)
+    (env1 : DataLenEnv) (term : Term) : Bool :=
+  match term with
+  | .jmp tgt args =>
+    checkEdge blocks fcert.blocks env1 tgt args
+  | .br _ tBlk tArgs eBlk eArgs
+  | .brCmp _ _ _ tBlk tArgs eBlk eArgs
+  | .brCmpImm _ _ _ tBlk tArgs eBlk eArgs =>
+    let (tEnv, eEnv) := refineTerm term env1
+    let (tOk, eOk) := termFeasible term env1
+    (!tOk || checkEdge blocks fcert.blocks tEnv tBlk tArgs) &&
+    (!eOk || checkEdge blocks fcert.blocks eEnv eBlk eArgs)
+  | .ret v =>
+    PtrKind.le (env1.getReg v) fcert.retKind
+  | .unreach => true
+  | .retTagWord _ _ => true
+
 def verifyBlock (numSlots : Nat) (helpers : List Func)
     (helperCerts : List (String × FuncDataLenCert))
     (blocks : List Block) (fcert : FuncDataLenCert) (blk : Block) : Bool :=
@@ -53,20 +72,7 @@ def verifyBlock (numSlots : Nat) (helpers : List Func)
     match transferList numSlots fcert.rank helpers helperCerts blk.stmts.toList env0 with
     | none => false
     | some env1 =>
-      match blk.term with
-      | .jmp tgt args =>
-        checkEdge blocks fcert.blocks env1 tgt args
-      | .br _ tBlk tArgs eBlk eArgs
-      | .brCmp _ _ _ tBlk tArgs eBlk eArgs
-      | .brCmpImm _ _ _ tBlk tArgs eBlk eArgs =>
-        let (tEnv, eEnv) := refineTerm blk.term env1
-        let (tOk, eOk) := termFeasible blk.term env1
-        (!tOk || checkEdge blocks fcert.blocks tEnv tBlk tArgs) &&
-        (!eOk || checkEdge blocks fcert.blocks eEnv eBlk eArgs)
-      | .ret v =>
-        PtrKind.le (env1.getReg v) fcert.retKind
-      | .unreach => true
-      | .retTagWord _ _ => true
+      verifyTerm blocks fcert env1 blk.term
 
 /-- Check that every block in `f` satisfies its certificate entry, and block 0 subsumes the
     function's parameter contract. -/
@@ -83,17 +89,23 @@ def verifyFunc (numSlots : Nat) (helpers : List Func)
    | _, _ => false) &&
   blocks.all (verifyBlock numSlots helpers helperCerts blocks fcert)
 
-
 /-- Fail on missing helpers. Each contract must verify the actual helper
     selected by the IR. This includes callee loads, stores and CPI sites. -/
-def check (cert : DataLenBoundsCert) (prog : Program) : Bool :=
+def checkHelpers (cert : DataLenBoundsCert) (prog : Program) : Bool :=
   let helpers := prog.helpers.toList
-  checkEntryAbi prog.entry cert.entry &&
-  verifyFunc cert.minSlots helpers cert.helpers prog.entry cert.entry &&
   cert.helpers.all fun p =>
     match helpers.find? (fun h => h.labelPrefix == p.1) with
     | none => false
     | some hf => verifyFunc cert.minSlots helpers cert.helpers hf p.2
+
+def check (cert : DataLenBoundsCert) (prog : Program) : Bool :=
+  checkEntryAbi prog.entry cert.entry &&
+  verifyFunc cert.minSlots prog.helpers.toList cert.helpers prog.entry cert.entry &&
+  checkHelpers cert prog
+
+def flow (p : Program) (cert : DataLenBoundsCert) (f : Func) (fc : FuncDataLenCert) : Bool :=
+  let blocks := f.blocks.toList
+  blocks.all (verifyBlock cert.minSlots p.helpers.toList cert.helpers blocks fc)
 
 /-- Step through a block, resolving each call before it is checked. -/
 private def inferStmts (numSlots rank : Nat) (helpers : List Func) (resolve : CallResolver) :
@@ -197,5 +209,31 @@ private def inferAtMaxSlots (prog : Program) (maxSlots : Nat) : Option DataLenBo
     typed as a further account. -/
 def inferCert (prog : Program) (maxSlots : Nat := 16) : Option DataLenBoundsCert :=
   (List.range maxSlots).findSome? (fun i => inferAtMaxSlots prog (i + 1))
+
+/-! ### Checking the continuation after a length-changing CPI
+
+Start just before the block terminator. There is no knowledge of argument
+registers or previous data lengths, and no assumed minimum account count.
+Check both outgoing edges and all their reachable successors. A back edge
+to the current block requires checking its full body as well.
+-/
+
+def cold : DataLenEnv := { preCpi := false }
+
+def localCert (fc : FuncDataLenCert) : DataLenBoundsCert :=
+  { entry := fc, minSlots := 0 }
+
+def checkTail (p : Program) (f : Func) (b : Block) (fc : FuncDataLenCert) : Bool :=
+  fc.rank == 0 && verifyTerm f.blocks.toList fc cold b.term &&
+    flow p (localCert fc) f fc
+
+def inferTail (p : Program) (f : Func) (b : Block) : Option FuncDataLenCert := do
+  let blocks := f.blocks.toList
+  let (start, todo) ← propagateTerm blocks b cold [] []
+  let (facts, _) ← inferWorklist 0 0 p.helpers.toList (fun acc _ _ => acc) blocks
+    ((blocks.length + 1) * 32) start todo []
+  let fc : FuncDataLenCert := { paramKinds := #[], paramPreCpi := false, blocks := facts }
+  guard (checkTail p f b fc)
+  return fc
 
 end Percolator.Verify.CpiBounds
