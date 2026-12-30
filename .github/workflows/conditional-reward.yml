@@ -55,6 +55,20 @@ jobs:
         with:
           path: .lake/packages/lean-svm/.lake/build
           key: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Restore compiled imports for the proof build
+        id: imports
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: b-imports-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional.lean', '!Percolator/Conditional/Audit/**', '!Percolator/Conditional/Proofs/**') }}
+      - name: Prepare the deployed programs and guarded read lemmas
+        run: lake build --wfail Percolator.Conditional.ReadProofs Percolator.Conditional.Conservation
+      - name: Cache imports before checking new proofs
+        if: steps.imports.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: ${{ steps.imports.outputs.cache-primary-key }}
       - name: Build all B statements and proofs
         run: |
           set -euo pipefail
@@ -62,6 +76,56 @@ jobs:
           lake env lean -DwarningAsError=true Percolator/Verify/ImplCheck/Conditional.lean
       - name: Replay the B closure in a fresh Lean kernel
         run: bash scripts/check-kernel.sh Percolator.Conditional
+  audit:
+    if: github.event_name == 'pull_request' || contains(github.event.head_commit.message, '[full-audit]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 280
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean
+          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Resolve the locked dependency
+        run: |
+          lake env lean --version
+          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
+      - name: Restore the pinned proof dependencies
+        id: proofs
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Restore the last full project build
+        id: project
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: b-project-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional/**', '!Percolator/Conditional.lean') }}
+      - name: Build the unchanged project imports
+        run: |
+          set -euo pipefail
+          mapfile -t modules < <(awk '$1 == "import" && $2 !~ /^Percolator\.Conditional(\.|$)/ {print $2}' Percolator.lean)
+          test "${#modules[@]}" -gt 0
+          lake build --wfail "${modules[@]}"
+      - name: Cache the project imports
+        if: steps.project.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: ${{ steps.project.outputs.cache-primary-key }}
+      - name: Build the complete project and check every public statement
+        run: |
+          set -euo pipefail
+          lake build --wfail Percolator
+          lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
   svm:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
