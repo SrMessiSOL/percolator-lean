@@ -347,7 +347,7 @@ private theorem claimWidthsOfRun {l : UInt64} (op : UInt8) (q : Query (Fin Move.
       rw [observed]
       exact not_or.mpr apart
   refine ⟨count, ?_⟩
-  intro i mem
+  intro _ i mem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact good (sat _ (List.Mem.head _)) 176 rfl (by decide) (by decide)

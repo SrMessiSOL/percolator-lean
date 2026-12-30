@@ -108,7 +108,7 @@ private theorem clearSlot {i j : Fin ms.length} (full : b.nonDup i = true)
 private theorem headerByte
     (every : ∀ j : Fin ms.length, ((txAccSpecs c ms sg)[j.val]'((txAccSpecs_length c ms sg).symm ▸ j.isLt)).isDup =
       false → b.nonDup j = true)
-    {call : CpiCallArgs} {u w : SvmState} {program : AccountView} {data : ByteSlice}
+    {call : CpiCallArgs} {u w : SvmState} {program : AccountView} {data : LeanSVM.ByteSlice}
     {entries : List MetaEntry} {views : List AccountView}
     (wire : CpiInvokeSpec w u call program data entries views)
     (named : ∀ a ∈ views, ∃ j : Fin ms.length, b.nonDup j = true ∧ a = b.slotPtr j.val)
@@ -139,5 +139,157 @@ private theorem headerByte
       have inside : j < ms.length := (txAccSpecs_length c ms sg) ▸ hj
       exact clearSlot full (every ⟨j, inside⟩ full_) rfl hit
   · rfl
+
+/-- Slot frame shared by the two raw outcomes and the payment. -/
+structure PairFrame (b : TxSlotBundle c ms sg ix pid ms.length)
+    (src dst : Fin ms.length) (s t : SvmState) : Prop where
+  length : ∀ i, b.nonDup i = true →
+    t.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = s.readU64 (b.slotPtr i.val + ABI.accDataLenOffset)
+  outside : ∀ i, b.nonDup i = true → src ≠ i → dst ≠ i →
+    ∀ x : Ptr, (b.slotPtr i.val).toNat ≤ x.toNat →
+      x.toNat < (b.slotPtr i.val).toNat + 88 + (b.acct i).data.size → t.mem x = s.mem x
+
+structure Effect (b : TxSlotBundle c ms sg ix pid ms.length)
+    (src dst : Fin ms.length) (s t : SvmState) : Prop where
+  frame : PairFrame b src dst s t
+  headers : ∀ i, b.nonDup i = true → AccMemUnchanged s t (b.slotPtr i.val) 88
+  lens : t.callerSlots = s.callerSlots
+  handler : t.cpiHandler = s.cpiHandler
+  stack : StackStep s t 432
+
+theorem Effect.keep {src dst i : Fin ms.length} (step : Effect b src dst s t)
+    (full : b.nonDup i = true) (pre : AccMemUnchanged b.sPre s (b.slotPtr i.val) 88) :
+    AccMemUnchanged b.sPre t (b.slotPtr i.val) 88 :=
+  fun x hx => (pre x hx).trans (step.headers i full x hx)
+
+private theorem headerLength {i : Fin ms.length} (full : b.nonDup i = true)
+    (hdr : AccMemUnchanged s t (b.slotPtr i.val) 88) :
+    t.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = s.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) := by
+  have info := (b.slot_info full).2.1
+  have k : ABI.accDataLenOffset.toNat = 80 := rfl
+  have len : (88 : UInt64).toNat = 88 := rfl
+  have start := u64_add_toNat_noWrap (a := b.slotPtr i.val) (b := ABI.accDataLenOffset) (by omega)
+  refine readU64_eq_of_mem_agree (by omega) fun x hit => (hdr x ?_).symm
+  unfold inSpanNat at hit
+  unfold inSpan
+  omega
+
+abbrev AllSlots (b : TxSlotBundle c ms sg ix pid ms.length) : Prop :=
+  ∀ j : Fin ms.length, ((txAccSpecs c ms sg)[j.val]'((txAccSpecs_length c ms sg).symm ▸ j.isLt)).isDup =
+    false → b.nonDup j = true
+
+theorem raw (idx : Fin Move.count → Fin ms.length) (full : ∀ i, b.nonDup (idx i) = true)
+    (every : AllSlots b) (a z auth : Fin Move.count) (op : UInt8) (amount : UInt64)
+    (tag : op = 7 ∨ op = 8) (signer : Option (CallSigner (Fin Move.count)))
+    (cost : (CallSigner.optReserve signer).toNat ≤ 160)
+    (hdr : ∀ i ∈ [a, z, auth], AccMemUnchanged b.sPre s (b.slotPtr (idx i).val) 88)
+    (policy : CpiPolicyNested pid s.cpiHandler) (lens : s.callerSlots = b.sPre.callerSlots)
+    (low : STACK_MEM_LO.toNat + 432 ≤ s.stackSp.toNat) (high : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (run : invokeBoundExt (.const splTokenProgId) 256 16
+      ((Query.trailingCursor b idx Move.count).slot Move.tokenProgram)
+      (IxBytes.u8 op (IxBytes.u64 amount IxBytes.nil))
+      (BoundEntries.cons a true false (BoundEntries.cons z true false
+        (BoundEntries.cons auth false true BoundEntries.nil)))
+      signer (Query.trailingCursor b idx Move.count) Err.incorrectProgramId s = .ok () t) :
+    Effect b (idx a) (idx z) s t := by
+  let p := Query.trailingCursor b idx Move.count
+  let entries := BoundEntries.cons a true false (BoundEntries.cons z true false
+    (BoundEntries.cons auth false true BoundEntries.nil))
+  let packet := IxBytes.u8 op (IxBytes.u64 amount IxBytes.nil)
+  let program := p.slot Move.tokenProgram
+  change invokeBoundExt (.const splTokenProgId) 256 16 program packet entries signer p
+    Err.incorrectProgramId s = .ok () t at run
+  have al : (((16 : UInt64) + 7) &&& 0xfffffffffffffff8) = 16 := by decide
+  have al' : (((256 : UInt64) + 7) &&& 0xfffffffffffffff8) = 256 := by decide
+  have fits : packet.byteLen ≤ (16 : UInt64).toNat := by change 9 ≤ 16; decide
+  have tableFits : 40 + 72 * entries.list.length ≤ (256 : UInt64).toNat := by
+    change 40 + 72 * 3 ≤ 256
+    decide
+  have room : STACK_MEM_LO.toNat + (16 : UInt64).toNat + (CallSigner.optReserve signer).toNat +
+      (256 : UInt64).toNat ≤ s.stackSp.toNat ∧ s.stackSp.toNat ≤ STACK_MEM_HI.toNat := by
+    change STACK_MEM_LO.toNat + 16 + _ + 256 ≤ _ ∧ _
+    omega
+  have above (i : Fin Move.count) :
+      ACC_MEM_LO.toNat ≤ (p.slot i).toNat ∧ (p.slot i).toNat + 88 < 2 ^ 64 := by
+    have info := b.slot_info (full i)
+    refine ⟨info.1, ?_⟩
+    have := info.2.1
+    change (b.slotPtr (idx i).val).toNat + 88 < 2 ^ 64
+    omega
+  have high' : s.stackSp.toNat ≤ ACC_MEM_LO.toNat := Nat.le_trans high (by decide)
+  have target : ACC_MEM_LO.toNat ≤ program.toNat ∧ program.toNat + 88 < 2 ^ 64 := above _
+  have start : (AccountView.keyPtr program).toNat = program.toNat + 8 := keyPtr_toNat_of_lt (by omega)
+  have far : s.stackSp.toNat ≤ (AccountView.keyPtr program).toNat := by omega
+  have end_ : (AccountView.keyPtr program).toNat + 32 ≤ 2 ^ 64 := by omega
+  obtain ⟨groups, n, w, u, trace, sent, _, _, _, _, handler, _, kept, _, _, _, slots, _⟩ :=
+    invokeBoundExt_spec_signer al fits al' tableFits room
+      (fun e _ => ⟨(above e.1).1, Nat.le_of_lt (above e.1).2⟩) far end_ run
+  have headers (i : Fin ms.length) (nd : b.nonDup i = true) :
+      AccMemUnchanged s t (b.slotPtr i.val) 88 := by
+    intro x hit
+    have live := Nat.le_trans high' (Nat.le_trans (b.slot_info nd).1 hit.1)
+    refine (kept x live).symm.trans (Eq.symm (headerByte every trace.wire ?_ (slots.trans lens)
+      (by rw [handler]; exact policy) trace.targetEq ?_ trace.signed nd hit))
+    · intro view mem
+      obtain ⟨e, _, rfl⟩ := List.mem_map.mp mem
+      exact ⟨idx e.1, full e.1, rfl⟩
+    · have first := congrArg List.head? sent
+      rcases tag with rfl | rfl
+      · exact .inl (Option.some.inj first)
+      · exact .inr (Option.some.inj first)
+  have stack : StackStep s t 432 := by
+    obtain ⟨g, cnt, pre, step, sp, _⟩ := before_tables al fits room run
+    have stackEnough : (256 : UInt64).toNat ≤ pre.stackSp.toNat ∧
+        pre.stackSp.toNat ≤ STACK_MEM_HI.toNat := by omega
+    obtain ⟨_, _, _, _, effect⟩ := invokeSigned_spec al' (by
+      change 40 + 16 * 3 + 56 * 3 ≤ 256
+      decide) stackEnough (by
+        intro v h
+        obtain ⟨e, _, rfl⟩ := List.mem_map.mp h
+        exact ⟨(above e.1).1, Nat.le_of_lt (above e.1).2⟩) step
+    have spent := effect.stack
+    unfold StackStep at spent ⊢
+    have c16 : (16 : UInt64).toNat = 16 := rfl
+    have c256 : (256 : UInt64).toNat = 256 := rfl
+    omega
+  obtain ⟨_, _, _, _, _, _, _, _, cpi⟩ := trace.signed.run.preserves_caller_meta
+  refine ⟨⟨fun i nd => headerLength nd (headers i nd), ?_⟩, headers,
+    (CallLinked.lens_of_step trace.signed.run).trans slots, cpi.trans handler, stack⟩
+  intro j nd left right x lo hi
+  have described {e} (member : e ∈ entries.list) :
+      accKey s (p.slot e.1) = b.key (idx e.1) ∧
+      (s.readU64 (p.slot e.1 + ABI.accDataLenOffset)).toNat = (b.acct (idx e.1)).data.size := by
+    have seen : e.1 ∈ [a, z, auth] := List.mem_map_of_mem (f := Prod.fst) member
+    have facts := b.slot_hdr_info_of_unchanged (full e.1) (hdr _ seen)
+    refine ⟨facts.1, ?_⟩
+    change (s.readU64 (b.slotPtr (idx e.1).val + ABI.accDataLenOffset)).toNat = _
+    rw [facts.2.2.1, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (slot_size_lt b _)]
+  have pad : MAX_PERMITTED_DATA_INCREASE.toNat = ABI.maxPermittedDataIncrease.toNat := rfl
+  refine call_keeps_readonly al fits al' tableFits room ?_ ⟨far, end_⟩ run
+    (Nat.le_trans high' (Nat.le_trans (b.slot_info nd).1 lo)) ?_
+  · intro e member
+    rw [(described member).2, pad]
+    exact ⟨(above e.1).1, (b.slot_info (full e.1)).2.1⟩
+  · intro e member allowed
+    obtain ⟨e', other, writable, same⟩ := allowed
+    rw [(described member).1, (described other).1] at same
+    have ne : idx e.1 ≠ j := by
+      have eq : idx e'.1 = idx e.1 := by
+        apply Fin.ext
+        exact Classical.byContradiction fun diff => absurd same (txAccSpecs_nonDup_key_ne c ms sg
+          (idx e'.1).isLt (idx e.1).isLt diff (b.hNonDup _ (full _)) (b.hNonDup _ (full _)))
+      rw [← eq]
+      change e' ∈ [(a, true, false), (z, true, false), (auth, false, true)] at other
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at other
+      rcases other with rfl | rfl | rfl
+      · exact left
+      · exact right
+      · cases writable
+    have disj := slotDisjoint ne (full e.1) nd
+    unfold SlotDisjoint at disj
+    rw [(described member).2, pad]
+    change x.toNat < (b.slotPtr (idx e.1).val).toNat + 40 ∨ (b.slotPtr (idx e.1).val).toNat + 88 +
+      (b.acct (idx e.1)).data.size + ABI.maxPermittedDataIncrease.toNat ≤ x.toNat
+    omega
 
 end Percolator.Futarchy.GovernanceBridge.ClaimToken
