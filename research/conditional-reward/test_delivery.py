@@ -1,0 +1,227 @@
+"""Signed proposal, Incentives scheduling, conditional veto and release traces."""
+from struct import pack, unpack_from
+import unittest
+
+from test_svm import Market, PASS, FAIL, VOID, SYSTEM, address, meta, replace
+from bank import ADD_TARGET, SET_WEIGHT, SET_RATE, CORE
+from solders.instruction import Instruction
+
+
+class Delivery(Market):
+    """Each trace starts with a real approval and two independently reserved caps."""
+
+    def approve(self, kind=SET_RATE, prices=(6, 5)):
+        self.kind = kind
+        self.watch = self.target
+        if kind == ADD_TARGET:
+            self.send(Instruction(self.ins, pack("<B2Q", 7, 0, 0), [
+                meta(self.buffer, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
+                meta(self.quote), meta(CORE), meta(SYSTEM)]))
+            self.added = self.watch = address(self.inc, b"inct", self.distributor, self.buffer)
+            self.proposal = self.propose(kind, 2_000, self.buffer)
+            base = self.open_decision_ix(self.proposal)
+            self.send(base, reject=True)
+            opening = self.ix(24, [*base.accounts, meta(self.distributor), meta(self.buffer),
+                                   meta(self.added), meta(self.inc)])
+            self.send(replace(opening, 6, meta(self.target)), reject=True)
+            self.send(opening)
+            self.original = opening.accounts[0].pubkey
+            self.assertEqual(self.data(self.original)[104:136], bytes(self.added))
+        else:
+            self.proposal = self.propose(kind, 9_000 if kind == SET_WEIGHT else 7_500)
+            self.original = self.open_decision(self.proposal)
+        self.apply_ix = self.change(self.proposal).apply_instruction(self.alice)
+        self.paired(self.original, *prices)
+        self.send(self.apply_ix, reject=True)
+        self.send(self.finalize_ix(self.original, self.proposal))
+        self.assertEqual((self.word(self.original, 200), self.data(self.proposal)[4]), (PASS, 1))
+        self.assertEqual((self.word(self.original, 176), self.word(self.cfg, 304)), (100, 9_900))
+        self.deadline = self.word(self.original, 160)
+        self.before = self.data(self.distributor), self.data(self.target)
+
+    def schedule(self):
+        epoch = (self.vm.get_clock().slot - self.origin) // self.length + self.delay
+        self.send(self.apply_ix)
+        self.send(self.apply_ix, reject=True)
+        number = self.word(self.proposal, 40)
+        if self.kind == SET_RATE:
+            self.assertEqual(unpack_from("<5Q", self.data(self.distributor), 160),
+                             (10_000, 7_500, epoch, 1, number))
+        else:
+            weights = (0, 2_000) if self.kind == ADD_TARGET else (8_000, 9_000)
+            self.assertEqual(unpack_from("<4Q", self.data(self.watch), 104),
+                             (*weights, epoch, number))
+        self.deadline = self.origin + epoch * self.length
+        self.scheduled = self.data(self.distributor), self.data(self.watch)
+        self.send(self.revoke_ix(self.proposal), reject=True)
+
+    def open_veto_ix(self, veto):
+        return self.ix(21, [
+            meta(self.create(304), "sw"), meta(self.terms), meta(self.original, "w"),
+            meta(self.proposal), meta(veto, "w"), meta(self.distributor), meta(self.watch)])
+
+    def challenge(self):
+        self.counter = self.veto(self.proposal)
+        opening = self.open_veto_ix(self.counter)
+        self.session = opening.accounts[0].pubkey
+        self.send(opening)
+        self.assertEqual(self.data(self.session)[72:136], bytes(self.counter) + bytes(self.original))
+        self.assertEqual(self.word(self.session, 168), 100)
+        self.assertEqual((self.word(self.original, 176), self.word(self.cfg, 304)), (0, 9_900))
+        self.send(self.open_veto_ix(self.veto(self.proposal)), reject=True)
+        self.send(self.release_ix(self.original), reject=True)
+        prefix = self.finalize_ix(self.session, self.counter)
+        self.deliver = self.ix(22, [
+            *prefix.accounts, meta(self.original), meta(self.proposal, "w"),
+            meta(self.distributor, "w"), meta(self.watch, "w"), meta(self.inc), meta(self.alice, "w")])
+        self.send(self.deliver, reject=True)
+
+    def release_ix(self, decision):
+        accounts = [meta(decision, "w"), meta(self.terms), meta(self.cfg, "w")]
+        veto = decision != self.original
+        if veto:
+            accounts.append(meta(self.original))
+        return self.ix(25 if veto else 23, [
+            *accounts, meta(self.proposal), meta(self.distributor), meta(self.watch)])
+
+    def release(self, decision, held=100):
+        release = self.release_ix(decision)
+        self.assertEqual((self.word(decision, 176), self.word(self.cfg, 304)), (held, 9_900))
+        self.vm.warp_to_slot(self.deadline - 1)
+        self.send(release, reject=True)
+        self.vm.warp_to_slot(self.deadline)
+        self.send(release)
+        self.assertEqual((self.word(decision, 176), self.word(self.cfg, 304)), (0, 9_900 + held))
+        self.send(release, reject=True)
+
+    def resolve(self, outcome):
+        self.send(self.finalize_ix(self.session, self.counter), reject=True)
+        self.send(self.deliver)
+        self.assertEqual(self.word(self.session, 200), outcome)
+        self.assertEqual(self.data(self.counter)[4], int(outcome == PASS))
+        self.assertEqual(self.data(self.proposal)[4], 2 if outcome == PASS else 1)
+        self.send(self.deliver, reject=True)
+        if outcome == PASS:
+            self.assertEqual((self.data(self.distributor), self.data(self.target)), self.before)
+            self.send(self.apply_ix, reject=True)
+        else:
+            self.assertEqual((self.data(self.distributor), self.data(self.watch)), self.scheduled)
+
+    def matched_veto(self, prices):
+        """Revoke has two unmatched lots and keep has one, making the settlement leg visible."""
+        yes, no = self.open_books(self.session)
+        buyer, seller = self.user(0, 10), self.user(3, 2)
+        self.deposit(self.session, buyer, quote=10)
+        self.deposit(self.session, seller, coin=3, quote=2)
+        for book, price, lots in ((yes, prices[0], 3), (no, prices[1], 2)):
+            self.order(self.session, book, buyer, True, price, 1)
+            self.order(self.session, book, seller, False, price, lots)
+        self.seal(self.session, yes, no)
+        return buyer, seller
+
+    def ceiling(self, outcome):
+        self.approve(prices=(8, 1))
+        self.schedule()
+        self.challenge()
+        self.paired(self.session, 8, 1)
+        self.resolve(outcome)
+        self.release(self.session)
+
+
+class SignedDelivery(Delivery):
+    def test_rate_stronger_veto_burns_revoke_residual(self):
+        self.approve()
+        self.schedule()
+        self.challenge()
+        self.matched_veto((7, 5))
+        self.resolve(PASS)
+        self.assertEqual(self.supply(), 9_998)
+        self.release(self.session, held=86)
+
+    def test_equal_advantage_keeps_rate_and_burns_keep_residual(self):
+        self.approve()
+        self.schedule()
+        self.challenge()
+        self.matched_veto((6, 5))
+        self.resolve(FAIL)
+        self.assertEqual(self.supply(), 9_999)
+        self.release(self.session, held=95)
+
+    def test_weight_revoke_at_last_slot(self):
+        self.approve(SET_WEIGHT)
+        self.schedule()
+        self.challenge()
+        self.paired(self.session, 7, 5)
+        self.vm.warp_to_slot(self.deadline - 1)
+        self.resolve(PASS)
+        self.release(self.session)
+
+    def test_added_target_revoke_refunds_only_recorded_rent_payer(self):
+        self.approve(ADD_TARGET)
+        self.schedule()
+        self.challenge()
+        self.paired(self.session, 7, 5)
+        refund = self.vm.get_balance(self.alice) + self.vm.get_balance(self.added)
+        self.send(replace(self.deliver, 13, meta(self.bob, "w")), reject=True)
+        self.resolve(PASS)
+        self.assertEqual(self.vm.get_balance(self.added) or 0, 0)
+        self.assertEqual(self.vm.get_balance(self.alice), refund)
+        self.release(self.session)
+
+    def test_veto_before_scheduling_prevents_application(self):
+        self.approve()
+        self.challenge()
+        self.paired(self.session, 7, 5)
+        self.resolve(PASS)
+        self.release(self.session)
+
+    def test_no_veto_no_schedule_releases_once_at_apply_deadline(self):
+        self.approve()
+        self.release(self.original)
+        self.send(self.apply_ix, reject=True)
+        self.send(self.open_veto_ix(self.veto(self.proposal)), reject=True)
+
+    def test_late_schedule_extends_hold_beyond_original_deadline(self):
+        self.approve(SET_WEIGHT)
+        original_limit = self.deadline
+        self.vm.warp_to_slot(original_limit - 1)
+        self.schedule()
+        self.assertGreater(self.deadline, original_limit)
+        self.vm.warp_to_slot(original_limit)
+        self.send(self.release_ix(self.original), reject=True)
+        self.release(self.original)
+
+    def test_missing_veto_books_leave_schedule_intact(self):
+        self.approve()
+        self.schedule()
+        self.challenge()
+        self.vm.warp_to_slot(self.word(self.session, 152))
+        self.resolve(VOID)
+        self.release(self.session)
+
+    def test_expired_delivery_refunds_orders_and_releases_once(self):
+        self.approve()
+        self.schedule()
+        self.challenge()
+        buyer, seller = self.matched_veto((7, 5))
+        self.vm.warp_to_slot(self.deadline)
+        self.resolve(VOID)
+        self.assertEqual((self.word(self.session, 176), self.word(self.cfg, 304)), (0, 10_000))
+        self.send(self.release_ix(self.session), reject=True)
+        self.withdraw(self.session, buyer, coin=0, quote=10)
+        self.withdraw(self.session, seller, coin=3, quote=2)
+        self.assertEqual(self.supply(), 10_000)
+
+    def test_ceiling_strict(self):
+        self.ceiling(FAIL)
+
+
+class SignedCeilingException(Delivery):
+    exception = 1
+
+    def test_ceiling_match_only_in_exception_experiment(self):
+        self.ceiling(PASS)
+
+
+if __name__ == "__main__":
+    unittest.main()
