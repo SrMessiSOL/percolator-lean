@@ -10,6 +10,7 @@ Amounts are token atoms. Market parameters and thresholds are test inputs.
 
 import argparse
 import json
+import os
 import unittest
 from hashlib import sha256
 from pathlib import Path
@@ -51,6 +52,43 @@ class AuctionBank(unittest.TestCase):
         self.keys[k.pubkey()] = k
         return k.pubkey()
 
+    def send_recorded(self, tx):
+        """Optionally replay writable CPI frames in Lean for signed, single-action tests."""
+        path = os.environ.get("FUTARCHY_FRAMES")
+        if not path:
+            return self.vm.send_transaction(tx)
+        msg = tx.message
+        keys, header = msg.account_keys, msg.header
+        actions = [ix for ix in msg.instructions if keys[ix.program_id_index] == PROGRAM
+                   and ix.data and ix.data[0] in (3, 4, 5, 7, 8, 9, 10, 13, 14, 15, 24, 25, 26, 27, 28, 29)]
+        if not actions:
+            return self.vm.send_transaction(tx)
+        # A compute-budget instruction can precede the one observed instruction.
+        # Never use transaction boundaries as if they were intermediate snapshots.
+        from solders.compute_budget import ID as COMPUTE_BUDGET
+        self.assertEqual([ix for ix in msg.instructions if keys[ix.program_id_index] != COMPUTE_BUDGET],
+                         actions)
+        self.assertEqual(len(actions), 1)
+        ix = actions[0]
+        signed = header.num_required_signatures
+        writable = {keys[i] for i in ix.accounts if i < signed - header.num_readonly_signed_accounts
+                    or signed <= i < len(keys) - header.num_readonly_unsigned_accounts}
+
+        def snapshot(key):
+            a = self.vm.get_account(key)
+            if a is None:
+                return dict(owner=[0] * 32, data=[], lamports=0)
+            return dict(owner=list(bytes(a.owner)), data=list(a.data), lamports=a.lamports)
+
+        before = {k: snapshot(k) for k in writable}
+        result = self.vm.send_transaction(tx)
+        if isinstance(result, TransactionMetadata):
+            pairs = [dict(key=list(bytes(k)), before=old, after=snapshot(k)) for k, old in before.items()]
+            with open(path, "a", encoding="utf-8") as out:
+                print(json.dumps(dict(pid=list(bytes(PROGRAM)), op=ix.data[0], pairs=pairs),
+                                 separators=(",", ":")), file=out)
+        return result
+
     def send(self, ix, *, reject=False):
         signers = {a.pubkey for a in ix.accounts if a.is_signer} | {self.payer}
         if reject:
@@ -60,7 +98,7 @@ class AuctionBank(unittest.TestCase):
         tx = Transaction.new_signed_with_payer([ix], self.payer, [self.keys[k] for k in signers],
                                                self.vm.latest_blockhash())
         self.assertLessEqual(len(bytes(tx)), 1232)
-        result = self.vm.send_transaction(tx)
+        result = self.send_recorded(tx)
         if reject:
             self.assertIsInstance(result, FailedTransactionMetadata)
             self.assertIsInstance(result.err(), TransactionErrorInstructionError)
@@ -318,6 +356,26 @@ class FeeAuctions(AuctionBank):
         out = 996 * 6500 // (17000 + 996)
         self.assertEqual(self.balance(self.dest), before + out)
         self.assertEqual(unpack_from("<4Q", self.data(self.pool), 16), (17996, 6500 - out, 4, 0))
+
+        source, dest = self.balances(self.source, self.dest)
+        self.send(Instruction(PROGRAM, pack("<BQQ", 8, 1000, 1), [
+            meta(self.pool, "w"), meta(self.alice, "s"), meta(self.dest, "w"), meta(self.quote),
+            meta(self.quote_lp, "w"), meta(self.base_lp, "w"), meta(self.coin), meta(self.source, "w"),
+            meta(self.lp), meta(TOKEN)]))
+        bought = 996 * 17996 // (6500 - out + 996)
+        self.assertEqual(self.balances(self.source, self.dest), (source + bought, dest - 1000))
+        reserves = (17996 - bought, 6500 - out + 996)
+        self.assertEqual(unpack_from("<4Q", self.data(self.pool), 16), (*reserves, 4, 4))
+        for op, vault, mint, fees in ((9, self.base_lp, self.coin, self.base_fees),
+                                      (10, self.quote_lp, self.quote, self.quote_fees)):
+            sweep = Instruction(PROGRAM, bytes([op]), [
+                meta(self.pool, "w"), meta(vault, "w"), meta(mint), meta(fees, "w"),
+                meta(self.lp), meta(TOKEN)])
+            self.send(sweep)
+            self.assertEqual(self.balance(fees), 4)
+            self.send(sweep, reject=True)
+        self.assertEqual(self.balances(self.base_lp, self.quote_lp), reserves)
+        self.assertEqual(unpack_from("<4Q", self.data(self.pool), 16), (*reserves, 0, 0))
 
     def test_empty_round_exact_threshold_and_donation(self):
         self.accrue()

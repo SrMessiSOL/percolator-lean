@@ -75,7 +75,7 @@ class Execution(auction.AuctionBank):
         self.vm.expire_blockhash()
         tx = Transaction([self.keys[k] for k in signers], message, self.vm.latest_blockhash())
         self.assertLessEqual(len(bytes(tx)), 1232)
-        result = self.vm.send_transaction(tx)
+        result = self.send_recorded(tx)
         if reject_second:
             self.assertIsInstance(result, FailedTransactionMetadata)
             self.assertIsInstance(result.err(), TransactionErrorInstructionError)
@@ -121,7 +121,12 @@ class Execution(auction.AuctionBank):
         custody = [meta(k) for k in (self.base_lp, self.quote_lp, *lp_wallets)]
         self.send(Instruction(PROGRAM, bytes([11]), [
             meta(self.pool, "w"), meta(decision), meta(proposal), *map(meta, records), *custody]))
+        funds = self.balance(self.dest)
         self.send(Instruction(PROGRAM, pack("<BQ", 3, 500), claims[1]))
+        self.send(Instruction(PROGRAM, pack("<BQ", 4, 125), claims[1]))
+        self.assertEqual(self.balances(*trader[1]), (funds - 375, 375, 375))
+        self.send(Instruction(PROGRAM, pack("<BQ", 3, 125), claims[1]))
+        self.assertEqual(self.balances(*trader[1]), (funds - 500, 500, 500))
         trade = Instruction(PROGRAM, pack("<BBBQQ", 15, side, 1, 250, 1), [
             meta(self.pool, "w"), meta(decision), meta(self.alice, "s"),
             meta(trader[1][side], "w"), meta(trader[0][side], "w"),

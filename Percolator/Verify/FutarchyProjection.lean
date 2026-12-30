@@ -426,8 +426,9 @@ theorem checkSnapshot_sound (live : Funded gov.progId c)
     obtain ⟨m, mem, key, write⟩ := w
     unfold checkSnapshot at ok
     have checked := List.all_eq_true.mp ok m mem
-    simp only [write, ↓reduceIte, key, hiddenPair] at checked
-    exact of_decide_eq_true checked
+    subst k
+    simp only [write, ↓reduceIte, hiddenPair, decide_eq_true_eq] at checked
+    exact checked
 
 /-- All 30 opcodes of the deployed table, conditional only on the finite
     check for the outstanding CPI rows in this particular trace. -/
