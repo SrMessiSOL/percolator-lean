@@ -60,6 +60,18 @@ def ActivationCovered : Prop := ∀ (sig : PdaSigner (Fin Activate.count)) (slot
     0 < a.goal ∧ a.goal ≤ a.matched ∧ 0 < a.coins ∧ a.coins ≤ a.baseBalance ∧
     a.matched.toNat + a.pending.toNat + a.active.toNat + a.rollover.toNat ≤ a.quoteBalance.toNat
 
+/-- The opening charges the pot once. In funding mode a successful
+    opening respects the terminal ceiling. In burn mode Reward sees the
+    entire available amount and the original minimum for its dust rules. -/
+def ShortfallOpening : Prop := ∀ (a : StartRead) (slot goal matched : UInt64)
+    (mode : UInt8) (done : Bool) (b : StartPlan),
+  (roundPlan ⟨a, done, effectiveGoal goal mode, matched⟩ slot).eval = .ok b →
+    b.pot.toNat + b.rest.toNat = a.rollover.toNat + a.claim.toNat ∧
+    (mode = 0 → done = true → goal.toNat ≤ matched.toNat + (a.rollover.toNat + a.claim.toNat) / 2) ∧
+    (mode ≠ 0 → ∃ r,
+      (startPlan { a with rollover := 0, claim := a.rollover + a.claim } slot).eval = .ok r ∧
+      b = { r with rest := b.rest })
+
 /-- A retired pool leaves the original Reward settlement and its burn
     invocation unchanged, with both LP counters staying at zero. -/
 def ShortfallSettlement : Prop := ∀ (sig : PdaSigner (Fin 6)) (slot goal : UInt64)

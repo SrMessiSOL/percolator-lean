@@ -42,7 +42,7 @@ theorem reachGuard {p : Program} {l : DataLenLayout} {x : Input}
     exact absurd eq (miss r mem)
   refine ⟨r, mem, op, sourceCounts r mem, f, pat, c, out, lookup, path, inside, ?_, guarded⟩
   have jump := IRReachWithCalls.enterCallTagWord (irReachWithCalls_of_irSegs path.run)
-    stmts lookup (by rw [params]; rfl) (blk0 := Arity.minBlock pat (Arity.count r.opcode)) block
+    stmts lookup (by rw [params]) (blk0 := Arity.minBlock pat (Arity.count r.opcode)) block
   exact .seg jump inside.run
 
 end Percolator.Futarchy.Optimized

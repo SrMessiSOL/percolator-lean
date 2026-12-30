@@ -51,6 +51,9 @@ jobs:
           print(json.dumps(dict(pid=[1]*32,op=3,pairs=[dict(key=[9]*32,before=a,after=a)])))
           PY
           lake env lean -DwarningAsError=true --run scripts/FutarchyFrameReplay.lean frame.jsonl
+      - name: Check optimized replay code
+        if: ${{ !cancelled() }}
+        run: lake env lean -DwarningAsError=true scripts/FutarchyReadBounds.lean
       - name: Save this fork's Lean objects
         if: ${{ !cancelled() }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809

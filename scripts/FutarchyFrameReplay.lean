@@ -44,9 +44,9 @@ private def put (c : Chain) (a : ChainAcct) : Chain where
     intro k b found
     change (if a.key = k then some a else c.accts k) = some b at found
     by_cases same : a.key = k
-    · rw [if_pos same] at found
+    · rw [ite_eq_left same] at found
       exact (Option.some.inj found) ▸ same
-    · rw [if_neg same] at found
+    · rw [ite_eq_right same] at found
       exact c.keysConsistent k b found
 
 private def replay (line : String) : Except String (UInt8 × Nat) := do
@@ -74,10 +74,8 @@ private def replay (line : String) : Except String (UInt8 × Nat) := do
 private def controls : Bool :=
   let pid : Pubkey := ⟨1, 2, 3, 4⟩
   let key : Pubkey := ⟨5, 6, 7, 8⟩
-  let realm : ChainAcct := { key, owner := pid, lamports := 1,
-    data := ByteArray.mk (#[71, 86, 82, 76] ++ Array.replicate 84 0) }
-  let proposal : ChainAcct := { key, owner := pid, lamports := 1,
-    data := ByteArray.mk (#[71, 86, 82, 80] ++ Array.replicate 140 0) }
+  let realm : ChainAcct := { key, owner := pid, lamports := 1, data := ByteArray.mk (#[71, 86, 82, 76] ++ Array.replicate 84 0) }
+  let proposal : ChainAcct := { key, owner := pid, lamports := 1, data := ByteArray.mk (#[71, 86, 82, 80] ++ Array.replicate 140 0) }
   let accepts := fun a b => checkSnapshot pid ⟨a, [⟨key, true⟩], ByteArray.mk #[3], b⟩
   accepts blank blank && !(accepts (put blank realm) blank) && !(accepts blank (put blank proposal))
 

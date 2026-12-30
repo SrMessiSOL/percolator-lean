@@ -42,6 +42,7 @@ private theorem ceiling (done : Bool) (goal matched available : UInt64) :
     exact and_congr_right fun _ => by omega
   · next ge =>
     have bound := mt UInt64.lt_iff_toNat_lt.mpr ge
+    rw [show (0 : UInt64).toNat = 0 from rfl]
     exact and_congr_right fun _ => by omega
 
 theorem shortfallCompute : ShortfallCompute := by
@@ -69,13 +70,17 @@ theorem shortfallRefinement : ShortfallRefinement := by
   rw [shortfallCompute sig slot a released]
   unfold abandon
   dsimp only [beforeRetirement]
-  split
-  · next h =>
+  by_cases h : a.terminal = true ∧ true = true ∧ a.matched.toNat < a.goal.toNat ∧
+      (a.carry.toNat + a.finalFees.toNat) / 2 < a.goal.toNat - a.matched.toNat
+  · rw [ite_eq_left h]
     obtain ⟨done, _, lt, gap⟩ := h
-    simp only [Option.some.injEq, Prod.mk.injEq, Book.mk.injEq, and_true, true_and]
-    exact ⟨fun p => ⟨p.2.1, p.2.2.2.2, p.2.2.2.1.symm⟩,
-      fun p => ⟨done, p.1, by omega, p.2.2.symm, p.2.1⟩⟩
-  · next h =>
+    constructor
+    · rintro ⟨_, fits, _, eq, rest⟩
+      exact ⟨fits, rest, by rw [eq]⟩
+    · rintro ⟨fits, rest, model⟩
+      have eq := congrArg (fun y : Nat × Book => y.2.rollover) (Option.some.inj model)
+      exact ⟨done, fits, by omega, eq.symm, rest⟩
+  · rw [ite_eq_right h]
     constructor
     · rintro ⟨done, _, short, _, _⟩
       exact (h ⟨done, rfl, by omega, by omega⟩).elim
@@ -113,6 +118,25 @@ theorem activationCovered : ActivationCovered := by
     · rw [toNat_sub_eq last, toNat_sub_eq next, toNat_sub_eq le]
       omega
 
+theorem shortfallOpening : ShortfallOpening := by
+  intro a slot goal matched mode done b h
+  simp only [roundPlan, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure,
+    credit, debit] at h
+  obtain ⟨available, sum, _, allowed, _, _, opened, used, rest, diff, rfl⟩ := h
+  refine ⟨?_, ?_, ?_⟩
+  · exact (Nat.add_comm opened.pot.toNat rest.toNat).trans (diff.trans sum)
+  · rintro rfl rfl
+    by_contra insufficient
+    have impossible := (ceiling true goal matched available).mpr ⟨rfl, by omega⟩
+    simp [effectiveGoal, impossible] at allowed
+  · intro retired
+    have ok : a.rollover.toNat + a.claim.toNat < 2^64 := sum ▸ available.toNat_lt
+    have eq := UInt64.toNat_inj.mp (sum.trans (toNat_add_eq ok).symm)
+    have off : effectiveGoal goal mode = 0 := by simp [effectiveGoal, retired]
+    have enough : ¬ matched < 0 := by omega
+    simp only [off, phaseAmount, enough, ↓reduceIte, eq] at used
+    exact ⟨opened, used, rfl⟩
+
 theorem shortfallSettlement : ShortfallSettlement := by
   intro sig slot goal mode a b p
   dsimp only
@@ -121,7 +145,8 @@ theorem shortfallSettlement : ShortfallSettlement := by
   rw [off]
   constructor
   · change (awardPlan ⟨a, 0, 0, 0⟩ slot).eval = .ok ⟨b, 0, 0⟩ ↔ _
-    simp only [awardPlan, phaseAmount, lt_self_iff_false, ↓reduceIte, Scalar.eval_ok_bind,
+    have zero : ¬(0 : UInt64) < 0 := by decide
+    simp only [awardPlan, phaseAmount, zero, ↓reduceIte, Scalar.eval_ok_bind,
       Scalar.eval_ok_pure, credit, debit, UInt64.reduceToNat, Nat.add_zero]
     constructor
     · rintro ⟨result, h, rest, hr, quote, _, coins, _, same⟩
