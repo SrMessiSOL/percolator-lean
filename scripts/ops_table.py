@@ -24,11 +24,11 @@ PROGRAMS = {
     'Core': 'Core.Program', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
     'Incentives': 'IncentivesModule', 'Reward': 'RewardModule',
     'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
-    'LimitBook': 'LimitBook'}
+    'LimitBook': 'LimitBook', 'Conditional': 'Conditional.Program'}
 FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
     'Reward': ['Reward'], 'Oracles': ['OracleAdapter', 'EwmaOracle'],
-    'Matchers': ['PropAmm', 'LimitBook']}
+    'Matchers': ['PropAmm', 'LimitBook'], 'Conditional': ['Conditional']}
 ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|createAccountEntry|signedEntry)\b')
 BY_HAND = re.compile(r'nextCursor|parseStrict|[uU]npack|Cursor\.fixed|requireNonDup|\bstoreU\d+|\.set_')
 OLD = re.compile(r':\s*(?:\w+\.)*(?:VerifiedHandler(?:Ev|NEv|2)?|Verified(?:Cpi|Close|Create|Tail|Realloc|PostStage)\w*'

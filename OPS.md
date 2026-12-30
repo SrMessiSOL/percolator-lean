@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**76 of 76 operations are done.**
+**76 of 102 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -24,6 +24,7 @@ holds old and new code side by side, so it gets no number.
 | Reward | 5 of 5 | 1,116 | 1,235 |
 | OracleAdapter, EwmaOracle | 5 of 5 | 2,048 | 1,284 |
 | PropAmm, LimitBook | 10 of 10 | 2,039 | 1,228 |
+| Conditional | 0 of 26 | in transition | in transition |
 | **All finished** | | **10,812** | **10,827** |
 
 For comparison, their proofs, which nobody has to read: 186,692 lines.
@@ -120,6 +121,32 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Reward 2 | SubmitBid | yes | - | 058f2d7b | all |
 | Reward 3 | SettleEpoch | yes | - | 058f2d7b | all |
 | Reward 4 | ClaimQuote | yes | - | 058f2d7b | all |
+| Conditional 0 | InitReward | yes | - | not yet | same result as Reward |
+| Conditional 1 | StartEpoch | yes | - | not yet | same result as Reward |
+| Conditional 2 | SubmitBid | yes | - | not yet | same result as Reward |
+| Conditional 3 | SettleEpoch | yes | - | not yet | same result as Reward |
+| Conditional 4 | ClaimQuote | yes | - | not yet | same result as Reward |
+| Conditional 5 | Collect | yes | - | not yet | in review |
+| Conditional 6 | OpenRealm | yes | - | not yet | shared constructor |
+| Conditional 7 | Propose | yes | - | not yet | shared constructor |
+| Conditional 8 | Configure | yes | - | not yet | in review |
+| Conditional 9 | OpenDecision | yes | - | not yet | in review |
+| Conditional 10 | OpenPosition | yes | - | not yet | in review |
+| Conditional 11 | DepositQuote | yes | - | not yet | in review |
+| Conditional 12 | DepositCoin | yes | - | not yet | in review |
+| Conditional 13 | WithdrawQuote | yes | - | not yet | in review |
+| Conditional 14 | WithdrawCoin | yes | - | not yet | in review |
+| Conditional 15 | OpenBooks | yes | - | not yet | in review |
+| Conditional 16 | PlaceOrder | yes | - | not yet | all |
+| Conditional 17 | SealBook | yes | - | not yet | in review |
+| Conditional 18 | CombineBooks | yes | - | not yet | in review |
+| Conditional 19 | FinishDecision | yes | - | not yet | in review |
+| Conditional 20 | PostOrder | yes | - | not yet | all |
+| Conditional 21 | OpenVeto | yes | - | not yet | all |
+| Conditional 22 | FinishVeto | yes | - | not yet | in review |
+| Conditional 23 | ReleaseVeto | yes | - | not yet | all |
+| Conditional 24 | OpenAddition | yes | - | not yet | in review |
+| Conditional 25 | ReleaseRemainder | yes | - | not yet | all |
 | OracleAdapter 0 | InitAdapter | yes | - | 058f2d7b | all |
 | OracleAdapter 1 | Crank | yes | - | 058f2d7b | all; Works if Core accepts the call |
 | OracleAdapter 2 | Record | yes | - | 058f2d7b | all |

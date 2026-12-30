@@ -50,8 +50,9 @@ theorem sent {entry : Ptr → SolanaM Unit} {op : UInt8} {k n : Nat} {len : UInt
   have full : ∀ i, b.nonDup (idx i) = true := fun i => (at_ i).1
   have keys : ∀ i, b.key (idx i) = (trailingInputs d.c d.metas d.sg d.ix d.pid idx n).key i :=
     fun i => (at_ i).2
-  have inj : ∀ i j, idx i = idx j → i = j :=
-    fun _ _ same => Fin.ext (congrArg Fin.val same)
+  have inj : ∀ i j, idx i = idx j → i = j := fun _ _ same => Fin.ext (by
+    have := congrArg Fin.val same
+    exact this)
   have separate : d.Distinct := d.distinct_of_apart size fun i j ne same =>
     ne (inj i j (Fin.ext (txAccSpecs_nonDup_unique d.c d.metas d.sg (idx i).isLt (idx j).isLt
       (b.hNonDup _ (full i)) (b.hNonDup _ (full j)) same)))
