@@ -70,6 +70,8 @@ theorem selfCall {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α β}
       (b.hdr_unchanged_of_inDirtyDataSlots memory (full spec.progSlot))).1.symm.trans target).trans ?_
     change readPubkey s b.progIdPtr = pid
     have hPid := b.disj_progId (full spec.progSlot)
+    have low := (b.slot_info (full spec.progSlot)).1
+    have high : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
     have h32 : (32 : UInt64).toNat = 32 := rfl
     refine (readPubkey_eq_of_memEqRange (s2 := b.sPre) (by omega) fun y hy => ?_).trans b.lift_progId
     unfold inSpan at hy
@@ -179,7 +181,7 @@ private theorem redeemRow {entry : Ptr → SolanaM Unit} (member : (5, entry) �
   rcases member with h | h | h | h | h | h | h | h | h | h |
       h | h | h | h | h | h | h | h | h | h |
       h | h | h | h | h | h | h | h | h | h
-  all_goals first | exact h.2 | exact absurd h.1 (by decide)
+  all_goals first | exact absurd h.1 (by decide) | exact h.2
 
 private theorem projectRedeemCall (x : Query.Inputs (Fin Redeem.count))
     (dep : Deployed pid Timed.dispatch host linked) (live : Funded pid c)
