@@ -184,13 +184,14 @@ def Leaves (w : Withdraw kind) (f : Forfeit) : Prop :=
 end Withdraw
 
 /-- 1. Only the owner can withdraw, and only when it is allowed. So shares are never given up for nothing. When it is
-    allowed and Core accepts, it succeeds. So a request leads out: whoever requested shares can withdraw them, all or a
-    part, when the waiting time is over (`leadsOut` in `Proofs/WithdrawAfterRequest.lean`). -/
+    allowed and Core accepts, it succeeds. So a request leads out, if Core accepts: whoever requested shares can
+    withdraw them, all or a part, when the waiting time is over (`leadsOut` in `Proofs/WithdrawAfterRequest.lean`). -/
 def Withdraw.OnlyAndAlwaysIfAllowed : Prop := Withdraw.ExactlyThisManyAccounts ∧
   ∀ {kind} (d : Withdraw kind), (d.ok → d.Allowed) ∧ (d.Allowed → d.CoreAccepts → d.ok)
 
 /-- 1b. If Core is the real one, its own visible conditions are enough: it is a live market that names this pool,
-    there is enough in it, the token accounts are in order. Then an allowed withdrawal succeeds. Nothing is assumed
+    there is enough in it, no gain needs that money (insurance only),
+    the token accounts are in order. Then an allowed withdrawal succeeds. Nothing is assumed
     about what Core answers, only that Solana runs a call that would succeed. -/
 def Withdraw.SucceedsWithTheRealCore : Prop := ∀ {kind} (d : Withdraw kind),
   d.Allowed → d.CoreWouldPay → d.CoreAnswers → d.ok

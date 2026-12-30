@@ -295,7 +295,8 @@ structure InOrder (c : Chain) (core pool : Pubkey) (all : Leavers) : Prop where
       to.executable = false ∧ tokens c b.2 + tokens c (Never.vaultOf c (poolAt c pool).dex) < 2 ^ 64
 
 /-- 10. Everybody can leave a pool one after the other, and the last one is still paid. `TokenInOrder` asks that the
-    vault is not frozen now: while it is frozen nobody is paid, and the shares stay. -/
+    vault is not frozen now: while it is frozen nobody is paid, and the shares stay. An insurance pool: its market is
+    resolved or owes no gains. Core keeps the insurance that gains need. -/
 def EverybodyLeavesThePool : Prop := ∀ (kind : InsuranceModule.PoolKind) (ins core : Deployment) (c : Chain)
     (pool : Pubkey) (all : Leavers),
   Pooled ins core c pool → Paired core c pool → (poolAt c pool).poolKind = kind.byte →
@@ -304,6 +305,7 @@ def EverybodyLeavesThePool : Prop := ∀ (kind : InsuranceModule.PoolKind) (ins 
   (c.acctOrEmpty (poolAt c pool).market).executable = false → ins.progId ≠ splTokenProgId →
   OnlyItSigns core (Never.vaultOf c dex) → Exit.TokenInOrder c dex → InOrder c core.progId pool all →
   (∀ b ∈ all, MayLeave kind c ins.progId pool b.1) →
+  (kind = .insurance → (marketOf c pool).status = STATUS_RESOLVED ∨ (marketOf c pool).totalPosPnl = 0) →
   ∃ c', Leave kind ins.progId core.progId pool c all c' ∧ c'.slot = c.slot ∧
     (∀ b ∈ all, held c' b.1 = 0 ∧ tokens c b.2 + dueTo kind c pool all b.2 ≤ tokens c' b.2) ∧
     tokens c' (Never.vaultOf c dex) + (cashIn kind (marketOf c pool) - cashIn kind (marketOf c' pool)) =

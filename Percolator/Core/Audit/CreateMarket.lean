@@ -123,7 +123,8 @@ These are choices of the creator, and the program does not judge them:
 - The price key decides the price. Nobody checks that it can work, and nothing limits its
   first price. `EwmaOracle` serves only a market with `maxMoveBps` of at least 2, funding, and a trading fee that is
   high enough for it.
-- The insurance key and the buffer key can take that money out completely at any time, also while positions are open. A
+- The buffer key can take that money out completely at any time, also while positions are open. The insurance key can
+  take what the market does not need for the gains it owes (`PotPayout`), so all of it while no gain is owed. A
   pool with a waiting time does not protect against a run: who asked early can leave just before a loss.
   Without a buffer, the next bankrupt position that is closed puts the market into wind-down.
 - `maxStaleness`: for this long the last price counts, for trades, takeovers and withdrawals, and nobody can wind the
