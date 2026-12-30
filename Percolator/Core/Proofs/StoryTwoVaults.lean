@@ -107,8 +107,13 @@ theorem pot_ok (pot : PotPayout.Pot) : (potCall pot).ok := by
   refine PotPayout.works pot (potCall pot) ?_ ?_ (pot_setup pot)
   · cases pot
     all_goals
-      refine ⟨rfl, ?_, by decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_, ?_, ?_, ?_⟩
-      all_goals decided
+      refine ⟨rfl, ?_, by decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      all_goals
+        first
+          | decided
+          | (intro _
+             unfold PotPayout.Countable
+             decide +kernel)
   · cases pot
     all_goals
       refine vault_ready ?_ (by decide +kernel)
