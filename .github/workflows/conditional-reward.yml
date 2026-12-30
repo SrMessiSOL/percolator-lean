@@ -1,0 +1,34 @@
+name: Study conditional Reward on the fork
+on:
+  push:
+    branches: [research/conditional-reward]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean
+          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Check the independent Lean models
+        working-directory: research/conditional-reward
+        run: |
+          set -euo pipefail
+          lean --version
+          if grep -nE '\b(sorry|admit|axiom|native_decide)\b' *.lean; then exit 1; fi
+          rc=0
+          for proof in *.lean; do
+            lean -DwarningAsError=true "$proof" || rc=1
+          done
+          exit "$rc"
