@@ -488,7 +488,7 @@ theorem projectsCallsOfLinks {gov : Deployment} (frame : LinkedFrames gov) : Pro
   obtain ⟨_, handler, mem, executed⟩ := RanCalling.row bounds ran (by decide)
   exact projectRow (byteArrayRead data 0, handler) mem bounds live executed (frame reached live step)
 
-theorem projectsCallsOfCpiFrames {gov : Deployment} (frame : CpiFrames gov) : ProjectsCalls gov :=
+theorem projectsCallsOfCpiFrames {gov : Deployment} (frame : CpiFrames gov) : ProjectsCalls gov := by
   apply projectsCallsOfLinks
   intro _ _ _ _ _ _ reached live step row
   exact .inl (frame reached live step row)
@@ -565,7 +565,7 @@ theorem projectsOnTrace (ok : checkTrace gov.progId log = true) :
   obtain ⟨_, handler, mem, executed⟩ := RanCalling.row bounds ran (by decide)
   refine projectRow (byteArrayRead data 0, handler) mem bounds live executed fun pending => ?_
   unfold checkTrace at ok
-  exact checkSnapshot_sound live run (List.all_eq_true.mp ok _ (listed pending))
+  exact .inl (checkSnapshot_sound live run (List.all_eq_true.mp ok _ (listed pending)))
 
 /-- The trace must also cover the prefix from deployment. This prevents
     supplying an arbitrary starting ledger with reused proposal numbers. -/
