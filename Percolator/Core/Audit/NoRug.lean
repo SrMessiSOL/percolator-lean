@@ -24,7 +24,8 @@ a gain goes nowhere else says each operation's page: `PortfolioText.GainsPaidOrK
 
 NOT PROMISED: that you never fall below the initial margin later, by a price move or by your own losses. NOT PROMISED:
 that the share of your gain that counts as margin stays. When the market comes to owe others more, your share of the
-same money is smaller. A market that is resolved pays no insurance to winners. -/
+same money is smaller. A market that is resolved pays no insurance to winners.
+At the largest number (18 trillion dollars) a gain that no longer fits is dropped; `paid` can then count it. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.NoRugText
