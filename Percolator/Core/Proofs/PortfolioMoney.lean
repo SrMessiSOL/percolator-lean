@@ -440,8 +440,15 @@ theorem othersInTheMarket : OthersInTheMarket := by
     unfold CutTooFar TooFar
     rw [one, least]
     omega
+  have dated : (marketAt r.after l.market).windDownSlot =
+      if (r.m l).status = STATUS_ACTIVE ∧ ¬ q'.terms.active = true then r.c.slot else (r.m l).windDownSlot := by
+    have kept : (marketAt r.after l.market).windDownSlot = Proofs.PortfolioMarkets.since r.c.slot (r.m l) q' := by
+      rw [after]
+    rw [kept]
+    unfold Proofs.PortfolioMarkets.since
+    cases q'.terms.active <;> simp
   simp only [stays, ends, was, cut]
-  refine ⟨?_, legsLeft, by rw [← ends]; exact either, ?_⟩
+  refine ⟨?_, legsLeft, by rw [← ends]; exact either, dated, ?_⟩
   · rw [after]
     cases l.side == SIDE_LONG <;> rfl
   by_cases long : l.side = SIDE_LONG
