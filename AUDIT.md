@@ -33,7 +33,7 @@ A matcher is a program that a portfolio's owner may name. `TestMatcher` and `noo
 
 ## 2. What Core promises
 
-**No rug.** While a position is open, nobody can withdraw the money it needs: not its owner, not another trader, and not
+**Open positions keep their money.** While a position is open, nobody can withdraw the money it needs: not its owner, not another trader, and not
 whoever funded the insurance. That money can only go through price moves, trades and fees, or when a market ends. Not
 covered: the buffer, whose key can still take all of it at any time, and the part above the maintenance margin, which
 price moves in another market can take ([NoRug](Percolator/Core/Audit/NoRug.lean)).
