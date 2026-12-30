@@ -39,7 +39,7 @@ jobs:
           restore-keys: timed-local-objects-v1-
       - name: Verify the proposal writes and account traversal
         run: |
-          lake build --wfail Percolator.Verify.FutarchyEffects Percolator.Verify.FutarchyFrontIR
+          lake build --wfail Percolator.Verify.FutarchyEffects Percolator.Verify.FutarchyFrontBridge
           printf '%s\n' 'import Percolator.Verify.FutarchyFrontIR' 'import Percolator.Verify.FutarchyEffects' '#print axioms Percolator.Futarchy.Optimized.frontSound' '#print axioms Percolator.Futarchy.GovernanceBridge.projectCancel' '#print axioms Percolator.Futarchy.GovernanceBridge.projectSettle' > Verify.lean
           lake env lean -DwarningAsError=true Verify.lean
       - name: Match traversal against the exact ELF

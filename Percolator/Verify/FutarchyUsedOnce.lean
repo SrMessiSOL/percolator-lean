@@ -29,14 +29,17 @@ def Visible (pid : Pubkey) (a : ChainAcct) : Prop :=
 def Funded (pid : Pubkey) (c : Chain) : Prop :=
   ∀ k, Visible pid (c.acctOrEmpty k) → (c.acctOrEmpty k).lamports ≠ 0
 
-/-- The remaining, single-call refinement obligation. An implementation
-    proof must inspect the actual state after the entire successful call. -/
-def ProjectsCalls (gov : Deployment) : Prop :=
+/-- The relation may include evidence from the execution under review.
+    Even then, a call's effect concerns its entire committed state. -/
+def ProjectsOn (gov : Deployment) (R : Chain → TxEntry → Chain → Prop) : Prop :=
   ∀ {c d : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {calls : List CpiCall},
     Reached Timed.dispatch gov c → Funded gov.progId c →
-    EntryStep gov c (.ours ms sg ix calls) d →
+    R c (.ours ms sg ix calls) d →
     Funded gov.progId d ∧
       (project gov.progId c = project gov.progId d ∨ ProposalHistory.Step (project gov.progId c) (project gov.progId d))
+
+/-- Unrestricted, including calls for which no trace has been checked. -/
+def ProjectsCalls (gov : Deployment) : Prop := ProjectsOn gov (EntryStep gov)
 
 private theorem realmVisible {pid k : Pubkey} {c : Chain} (is : IsRealm c pid k) :
     Visible pid (c.acctOrEmpty k) := ⟨is.2.1, .inl is.2.2⟩
@@ -165,14 +168,16 @@ private theorem reachedLater {gov : Deployment} {c d : Chain} {es : List TxEntry
 
 /-- Lift the local call effect over full entry histories, including time
     steps, removal of empty accounts and arbitrary calls to other programs. -/
-theorem projectHistory {gov : Deployment} {c d : Chain} {es : List TxEntry}
-    (calls : ProjectsCalls gov) (reached : Reached Timed.dispatch gov c)
-    (live : Funded gov.progId c) (path : HistoryPath (EntryStep gov) c es d) :
+theorem projectHistoryOn {gov : Deployment} {c d : Chain} {es : List TxEntry}
+    {R : Chain → TxEntry → Chain → Prop}
+    (real : ∀ {a b : Chain} {e : TxEntry}, R a e b → EntryStep gov a e b)
+    (calls : ProjectsOn gov R) (reached : Reached Timed.dispatch gov c)
+    (live : Funded gov.progId c) (path : HistoryPath R c es d) :
     Funded gov.progId d ∧ Path (project gov.progId c) (project gov.progId d) := by
   induction path with
   | nil => exact ⟨live, .nil⟩
   | @entry a b _ e _ step _ ih =>
-    have later := reachedLater reached (.entry step (.nil _))
+    have later := reachedLater reached (.entry (real step) (.nil _))
     cases e with
     | ours ms sg ix log =>
       obtain ⟨active, change⟩ := calls reached live step
@@ -183,7 +188,7 @@ theorem projectHistory {gov : Deployment} {c d : Chain} {es : List TxEntry}
         exact rest
       · exact appendPath (.more .nil moved) rest
     | other p =>
-      obtain ⟨active, same⟩ := stranger reached.2.1 live step
+      obtain ⟨active, same⟩ := stranger reached.2.1 live (real step)
       rw [same]
       exact ih later active
   | reap _ ih =>
@@ -202,6 +207,12 @@ theorem projectHistory {gov : Deployment} {c d : Chain} {es : List TxEntry}
       exact ⟨paid, paid, rfl, rfl⟩
     rw [frame.2]
     exact ih (reachedLater reached (.time slot accts (.nil _))) frame.1
+
+theorem projectHistory {gov : Deployment} {c d : Chain} {es : List TxEntry}
+    (calls : ProjectsCalls gov) (reached : Reached Timed.dispatch gov c)
+    (live : Funded gov.progId c) (path : HistoryPath (EntryStep gov) c es d) :
+    Funded gov.progId d ∧ Path (project gov.progId c) (project gov.progId d) :=
+  projectHistoryOn (R := EntryStep gov) (fun h => h) calls reached live path
 
 /-- A reachable Futarchy deployment satisfies the original Incentives
     contract across any path whenever its own call effects are proved. -/
@@ -236,19 +247,47 @@ private theorem governedHistory {inc gov : Deployment} {c d : Chain} {es : List 
     number still names exactly the same key, kind and voting deadline. -/
 private theorem sameAction {inc gov : Deployment} {cfg : Pubkey} {number : UInt64} {kind₁ kind₂ : UInt8}
     {c d : Chain} {p q : Pubkey} {es : List TxEntry}
-    (calls : ProjectsCalls gov) (reached : Reached entry inc c)
-    (onChain : Reached Timed.dispatch gov c) (path : HistoryPath (JoinedStep inc gov) c es d)
+    (reached : Reached entry inc c) (kept : GovernanceKeeps gov.progId c d)
+    (path : HistoryPath (JoinedStep inc gov) c es d)
     (first : Used inc gov cfg number kind₁ c p) (second : Used inc gov cfg number kind₂ d q) :
     q = p ∧ kind₂ = kind₁ ∧ (govProposalAt d q).votingEndSlot = (govProposalAt c p).votingEndSlot := by
-  obtain ⟨⟨_, incPath⟩, ⟨_, govPath⟩⟩ := joinedSees path
+  obtain ⟨_, incPath⟩ := (joinedSees path).1
   have fixed := (scheduleFixed inc c d _ cfg reached incPath first.record).2
   have realm : (configAt d cfg).govRealm = (configAt c cfg).govRealm := by rw [fixed]
-  obtain ⟨one, same⟩ := (keepsHistory calls onChain govPath).oneProposalPerNumber p q first.is second.is
+  obtain ⟨one, same⟩ := kept.oneProposalPerNumber p q first.is second.is
     (first.realm.trans (realm.symm.trans second.realm.symm)) (first.number.trans second.number.symm)
   have fields := same.same
   refine ⟨one.symm, ?_, ?_⟩
   · rw [← first.kind, ← second.kind, fields]
   · rw [fields]
+
+/-- The use-once proof needs preservation at the first instruction, over
+    the entire interval, and at the individual intervening entries. -/
+theorem proposalUsedOnceOfKeeps (inc gov : Deployment) (cfg : Pubkey) (number : UInt64)
+    (c₁ c₁' c₂ c₂' : Chain) (between : List TxEntry) (reached : Reached entry inc c₁)
+    (use₁ : Uses inc gov cfg number c₁ c₁') (use₂ : Uses inc gov cfg number c₂ c₂')
+    (path : HistoryPath (JoinedStep inc gov) c₁' between c₂)
+    (govFirst : GovernanceKeeps gov.progId c₁ c₁') (govWhole : GovernanceKeeps gov.progId c₁ c₂)
+    (governedPath : HistoryPath (GovernedStep inc gov.progId) c₁' between c₂) : False := by
+  obtain ⟨_, _, _, _, step₁⟩ := use₁.step
+  have one : ∃ e, EntryStep inc c₁ e c₁' := by
+    cases step₁ with
+    | incentives run _ => exact ⟨_, run⟩
+  obtain ⟨_, one⟩ := one
+  have whole := HistoryPath.entry step₁ path
+  obtain ⟨_, incBetween⟩ := (joinedSees path).1
+  rcases use₁.used reached.1 reached.2.1 with
+    ⟨p₁, _, u₁, rfl, applies₁⟩ | ⟨p₁, _, u₁, rfl, applies₁⟩ |
+    ⟨d₁, rfl, rfl, ok₁, stepped₁, of₁, names₁, is₁, u₁⟩ <;>
+  rcases use₂.used reached.1 reached.2.1 with
+    ⟨p₂, _, u₂, rfl, applies₂⟩ | ⟨p₂, _, u₂, rfl, applies₂⟩ |
+    ⟨d₂, rfl, rfl, ok₂, stepped₂, of₂, names₂, is₂, u₂⟩
+  all_goals obtain ⟨prop, kind, ends⟩ := sameAction reached govWhole whole u₁ u₂
+  all_goals first
+    | exact absurd kind (by decide)
+    | (subst prop; exact not_twice reached one incBetween applies₁ applies₂ ends)
+    | exact oneTarget_of_keeps inc d₁ d₂ _ reached stepped₁ stepped₂ (names₁ ▸ govFirst)
+        (names₁ ▸ governedPath) (of₁.trans of₂.symm) (is₁.trans is₂.symm)
 
 /-- The original Incentives use-once statement specialized to Futarchy.
     The two uses may be different actions. Any number of transactions,
@@ -260,27 +299,10 @@ theorem proposalUsedOnce (inc gov : Deployment) (cfg : Pubkey) (number : UInt64)
     (use₁ : Uses inc gov cfg number c₁ c₁') (use₂ : Uses inc gov cfg number c₂ c₂')
     (path : HistoryPath (JoinedStep inc gov) c₁' between c₂) : False := by
   obtain ⟨_, _, _, _, step₁⟩ := use₁.step
-  have one : ∃ e, EntryStep inc c₁ e c₁' := by
-    cases step₁ with
-    | incentives run _ => exact ⟨_, run⟩
-  obtain ⟨_, one⟩ := one
-  have whole := HistoryPath.entry step₁ path
-  have first : HistoryPath (JoinedStep inc gov) c₁ [_] c₁' := .entry step₁ (.nil _)
-  obtain ⟨_, incBetween⟩ := (joinedSees path).1
-  rcases use₁.used reached.1 reached.2.1 with
-    ⟨p₁, _, u₁, rfl, applies₁⟩ | ⟨p₁, _, u₁, rfl, applies₁⟩ |
-    ⟨d₁, rfl, rfl, ok₁, stepped₁, of₁, names₁, is₁, u₁⟩ <;>
-  rcases use₂.used reached.1 reached.2.1 with
-    ⟨p₂, _, u₂, rfl, applies₂⟩ | ⟨p₂, _, u₂, rfl, applies₂⟩ |
-    ⟨d₂, rfl, rfl, ok₂, stepped₂, of₂, names₂, is₂, u₂⟩
-  all_goals obtain ⟨prop, kind, ends⟩ := sameAction calls reached onChain whole u₁ u₂
-  all_goals first
-    | exact absurd kind (by decide)
-    | (subst prop; exact not_twice reached one incBetween applies₁ applies₂ ends)
-    | (have seen := (joinedSees first).2.choose_spec
-       have govFirst := keepsHistory calls onChain seen
-       have onNext := reachedLater onChain seen
-       exact oneTarget_of_keeps inc d₁ d₂ _ reached stepped₁ stepped₂ (names₁ ▸ govFirst)
-         (names₁ ▸ governedHistory calls onNext path) (of₁.trans of₂.symm) (is₁.trans is₂.symm))
+  obtain ⟨_, first⟩ := step₁.governanceSees
+  obtain ⟨_, later⟩ := (joinedSees path).2
+  exact proposalUsedOnceOfKeeps inc gov cfg number c₁ c₁' c₂ c₂' between reached use₁ use₂ path
+    (keepsHistory calls onChain first) (keepsHistory calls onChain (path_append first later))
+    (governedHistory calls (reachedLater onChain first) path)
 
 end Percolator.Futarchy.GovernanceBridge

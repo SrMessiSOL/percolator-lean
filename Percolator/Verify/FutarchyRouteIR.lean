@@ -70,7 +70,7 @@ def Route.invoke (r : Route) : Block :=
 
 private def missTarget : List Route → BlockId
   | [] => 212
-  | q :: _ => q.bid - 1
+  | q :: _ => q.bid - 3
 
 private def missArgs : List Route → Array VReg
   | [] => #[8]
@@ -80,7 +80,7 @@ private def branch (r : Route) (rs : List Route) : Term :=
   .brCmpImm .ne 10 r.opcode.toUInt32.toInt32 (missTarget rs) (missArgs rs) r.bid #[]
 
 private def laterTest (r : Route) (rs : List Route) : Block :=
-  ⟨r.bid - 1, #[], #[], branch r rs⟩
+  ⟨r.bid - 3, #[], #[], branch r rs⟩
 
 private def checkHandler (p : Program) (r : Route) : Bool :=
   match findHelper? p.helpers.toList r.label with
