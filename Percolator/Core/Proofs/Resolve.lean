@@ -229,7 +229,7 @@ theorem resolve_bounded (now : UInt64) : (resolve now).toUpdateN.Bounded := by
 def seen (d : ResolveCall) : Impl.Resolve.Seen :=
   ⟨d.mkt.before.reserved, (byteArrayReadU64 d.mkt.old.data 0 >>> 48).toUInt16, d.mkt.before.totalPosPnl,
     d.mkt.before.realizedPool, d.mkt.before.insurance, d.mkt.before.buffer, d.mkt.before.rewardAccrued,
-    decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero),
+    d.mkt.before.windDownSlot, decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero),
     decide (d.mkt.before.rewardRecipient = Pubkey.zero)⟩
 
 private theorem resolve_reads (d : ResolveCall) (v : Impl.Resolve.Seen)
@@ -237,18 +237,34 @@ private theorem resolve_reads (d : ResolveCall) (v : Impl.Resolve.Seen)
   simp only [resolve] at read
   reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
     Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
-    Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
+    Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued, Rec.Market.q.windDownSlot,
     Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
     DslPubkeyQuery.keyIsZero, word] at read
   obtain ⟨_, _, _, value⟩ := read.2.2.2
   exact value.symm
+
+/-- Op 16 computes what goes home, in a later slot than the wind-down. -/
+private theorem computes (v : Impl.Resolve.Seen) (slot : UInt64) (h : Home) :
+    ((resolve slot).compute v slot).eval = .ok h ↔ v.since < slot ∧
+      (Percolator.Core.Impl.handOn v.gains v.pool v.insurance v.buffer v.rewards (!v.noInsuranceKey)
+        v.noBufferKey (!v.noRecipient)).eval = .ok h := by
+  change (do
+    Scalar.require (v.since < slot) PErr.invalidStatus
+    Percolator.Core.Impl.handOn v.gains v.pool v.insurance v.buffer v.rewards (!v.noInsuranceKey)
+      v.noBufferKey (!v.noRecipient)).eval = .ok h ↔ _
+  have test {b : Bool} {e : UInt64} : (Scalar.require b e).eval = .ok () ↔ b = true :=
+    succeeds_test.trans (and_iff_left rfl)
+  have bind {α β : Type} {a : Scalar α} {f : α → Scalar β} {r : β} :
+      (a >>= f).eval = .ok r ↔ ∃ u, a.eval = .ok u ∧ (f u).eval = .ok r := succeeds_bind
+  simp only [bind, test, decide_eq_true_eq]
+  exact ⟨fun ⟨_, a, b⟩ => ⟨a, b⟩, fun ⟨a, b⟩ => ⟨(), a, b⟩⟩
 
 private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot) ↔
     d.metas.length = 1 ∧ d.Distinct ∧ (d.mkt.writable ∧ MarketAt d.mkt.old d.pid) ∧
     UInt64.ofNat d.ix.size = 1 ∧ d.mkt.before.status = STATUS_WINDDOWN ∧
     (d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.rawBasisLong = 0 ∧
       d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0) ∧
-    (d.mkt.before.totalPosPnl = 0 → Room d.resolved) := by
+    d.mkt.before.windDownSlot < d.c.slot ∧ (d.mkt.before.totalPosPnl = 0 → Room d.resolved) := by
   have specs : (∀ p ∈ (resolve d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
       d.mkt.writable ∧ MarketAt d.mkt.old d.pid := by
     spec_facts [resolve, Rec.Market.account, Rec.Market.accountOf]
@@ -256,7 +272,7 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
   have reads : (∃ v, (resolve d.c.slot).read.eval d.inputs = .ok v ∧ v =
         ⟨d.mkt.before.reserved, (byteArrayReadU64 d.mkt.old.data 0 >>> 48).toUInt16, d.mkt.before.totalPosPnl,
           d.mkt.before.realizedPool, d.mkt.before.insurance, d.mkt.before.buffer, d.mkt.before.rewardAccrued,
-          decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero),
+          d.mkt.before.windDownSlot, decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero),
           decide (d.mkt.before.rewardRecipient = Pubkey.zero)⟩) ↔
       UInt64.ofNat d.ix.size = 1 ∧ d.mkt.before.status = STATUS_WINDDOWN ∧
       (d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.rawBasisLong = 0 ∧
@@ -266,7 +282,7 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
       simp only [resolve] at read
       reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
         Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
-        Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
+        Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued, Rec.Market.q.windDownSlot,
         Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
     DslPubkeyQuery.keyIsZero, word] at read
       obtain ⟨len, status, ⟨⟨⟨⟨a, b⟩, c⟩, e⟩, f⟩, -⟩ := read
@@ -275,7 +291,7 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
       simp only [resolve]
       reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
         Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
-        Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
+        Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued, Rec.Market.q.windDownSlot,
         Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
         DslPubkeyQuery.keyIsZero, word]
       exact ⟨_, ⟨len, status, ⟨⟨⟨⟨a, b⟩, c⟩, e⟩, f⟩, default, default, default, rfl⟩, rfl⟩
@@ -283,14 +299,15 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
   · rintro ⟨count, distinct, sat, v, w, read, done⟩
     obtain ⟨len, status, empty⟩ := reads.mp ⟨v, read, resolve_reads d v read⟩
     rw [resolve_reads d v read] at done
-    exact ⟨count, distinct, specs.mp sat, len, status, empty, ((handOn_ok d.resolved w).mp done).1⟩
-  · rintro ⟨count, distinct, sat, len, status, empty, room⟩
+    obtain ⟨later, done⟩ := (computes _ _ _).mp done
+    exact ⟨count, distinct, specs.mp sat, len, status, empty, later, ((handOn_ok d.resolved w).mp done).1⟩
+  · rintro ⟨count, distinct, sat, len, status, empty, later, room⟩
     obtain ⟨v, read, value⟩ := reads.mpr ⟨len, status, empty⟩
     have done : ((resolve d.c.slot).compute v d.c.slot).eval = .ok
         ⟨(settled d.resolved).realizedPool, (settled d.resolved).insurance, (settled d.resolved).buffer,
           (settled d.resolved).rewardAccrued⟩ := by
       rw [value]
-      exact (handOn_ok d.resolved _).mpr ⟨room, rfl⟩
+      exact (computes _ _ _).mpr ⟨later, (handOn_ok d.resolved _).mpr ⟨room, rfl⟩⟩
     exact ⟨count, distinct, specs.mpr sat, v, _, read, done⟩
 
 theorem resolve_met (d : ResolveCall) (ok : d.ok) : d.Meets (resolve d.c.slot) :=
@@ -298,19 +315,19 @@ theorem resolve_met (d : ResolveCall) (ok : d.ok) : d.Meets (resolve d.c.slot) :
 
 theorem resolve_onlyIf : ResolveCall.OnlyIf := by
   intro d ok
-  obtain ⟨count, _, ⟨writable, record⟩, len, status, ⟨a, b, c, e, f⟩, room⟩ :=
+  obtain ⟨count, _, ⟨writable, record⟩, len, status, ⟨a, b, c, e, f⟩, later, room⟩ :=
     (resolve_meets_iff d).mp (resolve_met d ok)
-  exact ⟨count, (d.ix_size_iff 1 (by decide)).mp len, writable, record, status, a, b, c, e, f, room⟩
+  exact ⟨count, (d.ix_size_iff 1 (by decide)).mp len, writable, record, status, a, b, c, e, f, later, room⟩
 
 theorem resolve_works : ResolveCall.Works := by
-  intro d ⟨count, one, writable, record, status, a, b, c, e, f, room⟩
+  intro d ⟨count, one, writable, record, status, a, b, c, e, f, later, room⟩
   have distinct : d.Distinct := by
     refine d.distinct_of_apart count (fun i j ne => ?_)
     exact absurd (Subsingleton.elim (α := Fin 1) i j) ne
   refine d.meets_routed resolve routes_resolve (resolve_safe _) (resolve_bounded _) (fun _ _ _ => rfl)
     (fun p listed => (List.not_mem_nil listed).elim) (show UInt64.toNat 1 ≤ d.ix.size by rw [one]; decide) ?_
   exact (resolve_meets_iff d).mpr ⟨count, distinct, ⟨writable, record⟩, (d.ix_size_iff 1 (by decide)).mpr one,
-    status, ⟨a, b, c, e, f⟩, room⟩
+    status, ⟨a, b, c, e, f⟩, later, room⟩
 
 theorem min_eq_pick (a b : UInt64) : (if a < b then a else b) = Min.min a b := by
   by_cases less : a < b
@@ -394,7 +411,7 @@ theorem resolve_after (d : ResolveCall) (ok : d.ok) :
     d.mkt.after = settled d.resolved ∧ d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧
       d.OnlyChanges [d.mkt.key] := by
   have met := resolve_met d ok
-  obtain ⟨_, _, ⟨_, record⟩, _, _, _, _⟩ := (resolve_meets_iff d).mp met
+  obtain ⟨_, _, ⟨_, record⟩, _, _, _, _, _⟩ := (resolve_meets_iff d).mp met
   have ran := d.ran_routed routes_resolve ok
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 1 < 2 ^ 64 by decide)
   obtain ⟨count, v, w, saw, _, read, computed, _, _, wrote⟩ := Handler.ran_quiet resolve (resolve_safe _)
@@ -405,7 +422,7 @@ theorem resolve_after (d : ResolveCall) (ok : d.ok) :
   have value : v = seen d := by
     exact resolve_reads d v read
   subst value
-  have home := (handOn_ok d.resolved w).mp computed
+  have home := (handOn_ok d.resolved w).mp ((computes _ _ _).mp computed).2
   obtain ⟨live, owned, size, marker⟩ := record
   have size' : d.mkt.old.data.size = Rec.Market.size.toNat := size
   have big : Rec.Market.size.toNat ≤ d.mkt.old.data.size := by omega
@@ -535,7 +552,7 @@ theorem resolve_money :
     ∀ dex vault, MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after := by
   intro d ok dex vault
   obtain ⟨after, data, record, only⟩ := resolve_after d ok
-  obtain ⟨_, _, ⟨_, old⟩, _, _, _, room⟩ := (resolve_meets_iff d).mp (resolve_met d ok)
+  obtain ⟨_, _, ⟨_, old⟩, _, _, _, _, room⟩ := (resolve_meets_iff d).mp (resolve_met d ok)
   have now : d.after.acctOrEmpty d.mkt.key = d.mkt.new := rfl
   have changed : Rec.Market.readBytes (d.after.acctOrEmpty d.mkt.key).data = settled d.resolved := by
     rw [now]
