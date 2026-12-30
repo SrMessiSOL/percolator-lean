@@ -189,7 +189,8 @@ theorem lockStays (ops : OpsStep) (h4c : LockStaysWithUnits) (each : SettlesEach
 /-- What one successful call must show. -/
 def GainsCall : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (ps : List Pubkey) (c c' : Chain) metas sg,
   Headline.Call dep dex c metas sg c' → (∀ x, Sane c dep.progId x) → MarketOf c dep.progId dex k →
-  (marketAt c k).status ≠ STATUS_RESOLVED → ps.Nodup → (∀ p ∈ ps, PortfolioOf c dep.progId dex p) → StillLive dep.progId dex k ps c c' →
+  (marketAt c k).status ≠ STATUS_RESOLVED → ps.Nodup → (∀ p ∈ ps, PortfolioOf c dep.progId dex p) →
+  StillLive dep.progId dex k ps c c' →
   Sane c' dep.progId dex →
   backed c k ps ≤ backed c' k ps + (ps.map fun p => paid c c' k p + lost c c' k p).sum
 

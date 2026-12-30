@@ -1,6 +1,7 @@
 import Percolator.Core.Proofs.ApartTrade
 import Percolator.Core.Proofs.BufferStep
 import Percolator.Core.Proofs.CoveredTrade
+import Percolator.Core.Proofs.GainsTrade
 import Percolator.Core.Proofs.InsurersStep
 import Percolator.Core.Proofs.LendTrade
 import Percolator.Core.Proofs.LentTrade
@@ -26,6 +27,7 @@ namespace Percolator.Core.Proofs.TradeAttempts
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Headline (LossesFit)
+open Percolator.Core.Audit.NoRugText (backed paid lost)
 open Percolator.Core.Proofs.Never (GrowthAllowed GrowthOpStep Statuses)
 open Percolator.Core.Proofs.OtherDexes (OthersStay)
 
@@ -58,6 +60,9 @@ structure Inside (d : Attempt run op 0) (dex : Pubkey) : Prop where
   mine : ∀ p, PortfolioOf d.c d.pid dex p → OwnerOnly.Mine d.pid dex p d.c d.committed
   lock : ∀ p, PortfolioOf d.c d.pid dex p → Lock.Holds d.c d.committed p
   settles : ∀ p, PortfolioOf d.c d.pid dex p → NoRug.Settles d.c d.committed p
+  gains : ∀ k ps, MarketOf d.c d.pid dex k → ps.Nodup → (∀ p ∈ ps, PortfolioOf d.c d.pid dex p) →
+    Audit.NoRugText.backed d.c k ps ≤ Audit.NoRugText.backed d.committed k ps +
+      (ps.map fun p => Audit.NoRugText.paid d.c d.committed k p + Audit.NoRugText.lost d.c d.committed k p).sum
   left : ∀ p, PortfolioOf d.c d.pid dex p → Untouch.Stranger op d.c p d.metas d.sg → Untouch.Left d.c d.committed p
 
 /-- In every other DEX nothing changes. -/
@@ -74,7 +79,7 @@ private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (ot
     · rw [h.2.1]
       decide
   refine ⟨fun k _ is => ?_, fun k is => ?_, fun k is falls => ?_, fun p is => ?_, fun p is => ?_, fun p is => ?_,
-    fun p is _ => ?_⟩
+    fun k ps market once are => ?_, fun p is _ => ?_⟩
   · exact .data (congrArg (·.data) (same k (.inl is)))
   · exact .data (congrArg (·.data) (same k (.inl is)))
   · have eq := same k (.inl is)
@@ -87,6 +92,10 @@ private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (ot
   · refine NoRug.settles_of_positions sane is ?_
     unfold positions
     rw [same p (.inr is)]
+  · refine NoRug.backed_of_funds sane market once are ?_
+    unfold marketAt
+    rw [same k (.inl market)]
+    exact Nat.min_le_right _ _
   · exact Untouch.same_data (congrArg (·.data) (same p (.inr is)))
 
 theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok)
@@ -105,7 +114,7 @@ theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok)
       not_trader stranger.1 stranger.2.1 silent signed.consent.2⟩
   refine ⟨fun k _ is => Buffer.trade done is, fun k is => Insurers.trade done is, fun k is falls => ?_,
     fun p is => OwnerOnly.trade done is, fun p is => ?_, fun p is => NoRug.trade_settles done sane is,
-    fun p is stranger => ?_⟩
+    fun k ps market once are => NoRug.trade_gains done sane market once are, fun p is stranger => ?_⟩
   · obtain ⟨p, one, isP, held⟩ := TradeDone.paysOnlyItsOwn done is falls
     obtain ⟨metas, sg, data, calls, entry, a, b⟩ := signed.named
     cases entry
@@ -140,6 +149,7 @@ theorem Takes.inside {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (dex :
     mine := fun p is => OwnerOnly.takeover done is
     lock := lock
     settles := fun p is => NoRug.takeover_settles done sane is
+    gains := fun k ps market once are => NoRug.takeover_gains done sane market once are
     left := fun p is stranger => left p is stranger.1 stranger.2.2 }
 
 /-! ### Rows that know every DEX to be sane -/
@@ -229,6 +239,7 @@ structure LaterRows (run : Ptr → SolanaM Unit) (op : UInt8) : Prop where
   pays : Pays.PaysOpStep op
   untouched : Untouch.UntouchedOpStep op
   settles : NoRug.SettlesOpStep op
+  gains : NoRug.GainsOpStep op
 
 private theorem later (routed : Attempt.Routes Percolator.Core.program op run)
     (inside : ∀ d : Attempt run op 0, d.ok → ∀ dex, Sane d.c d.pid dex → Inside d dex)
@@ -253,6 +264,12 @@ private theorem later (routed : Attempt.Routes Percolator.Core.program op run)
   ownerOnly := OwnerOnly.of_handler routed fun d ok dex p sane is _ => (inside d ok dex sane).mine p is
   pays := Pays.of_handler routed fun d ok dex k sane is falls => (inside d ok dex sane).pays k is falls
   settles := NoRug.settles_of_handler routed fun d ok dex p sane is => (inside d ok dex sane).settles p is
+  gains := fun dep dex k ps c c' metas sg data calls entry sane byte step market open_ once are live _ => by
+    refine Pays.of_call routed (Q := fun b => backed c k ps ≤ backed b k ps +
+      (ps.map fun p => paid c b k p + lost c b k p).sum) entry byte step (fun d ok pid same _ _ => ?_)
+    subst same
+    rw [← pid] at market are sane
+    exact (inside d ok dex (sane dex)).gains k ps market once are
   untouched := Untouch.of_handler routed fun d ok dex p sane is stranger => (inside d ok dex sane).left p is stranger
 
 /-- **Op 11 and 23.** -/

@@ -410,6 +410,7 @@ import Percolator.Core.Proofs.TradeSignedRow
 import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.TradeKeys
 import Percolator.Core.Proofs.LendRows
+import Percolator.Core.Proofs.GainsTable
 import Percolator.Core.Proofs.LendTrade
 import Percolator.Core.Proofs.MarketTrade
 import Percolator.Core.Proofs.InTime
