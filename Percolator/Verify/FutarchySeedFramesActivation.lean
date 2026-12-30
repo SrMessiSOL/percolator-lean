@@ -148,6 +148,7 @@ theorem projectActivation (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid
     intro i member
     obtain ⟨j, rfl⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp member
     exact writes j
+  simp only [activateHandler] at stepped
   obtain ⟨⟨⟩, mid, first, second⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp stepped
   have sent : AfterCall before.cpiHandler splTokenProgId (SplTransfer.data v.coins)
       (SplTransfer.accounts (x.key Activate.escrow) (x.key Activate.baseDest) (x.key Activate.authority))

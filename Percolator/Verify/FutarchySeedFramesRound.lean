@@ -48,7 +48,7 @@ theorem projectForeign (live : Funded pid c) (kept : OursKept pid c d) (given : 
       have inside := Nat.lt_of_lt_of_le hi long
       have byte := zeros i inside (by omega)
       unfold byteArrayRead
-      rw [dif_pos inside]
+      rw [dite_eq_left inside]
       simp only [ByteArray.get!] at byte
       rw [getElem!_pos _ _ (by simpa using inside)] at byte
       exact byte

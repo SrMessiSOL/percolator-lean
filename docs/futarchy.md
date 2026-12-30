@@ -191,7 +191,7 @@ lake build --wfail Percolator.FutarchyModule Percolator.Verify.ImplCheck.Futarch
   Percolator.Futarchy.Proofs.DispatchBounds Percolator.Futarchy.Proofs.Shortfall \
   Percolator.Verify.FutarchyProjection Percolator.Verify.FutarchyFrontBridge \
   Percolator.Verify.FutarchyReturnIR Percolator.Verify.CpiBoundsResize \
-  Percolator.Verify.CpiBoundsAlloc
+  Percolator.Verify.CpiBoundsLayout
 lake build lean-svm:lean-svm
 compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
 lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch \
@@ -218,14 +218,25 @@ transaction commitment require separate evidence.
 
 The proof reads actual writes for realm creation (20), proposal creation
 (21), resolution (0) and veto (1). The [projection](../Percolator/Verify/FutarchyProjection.lean)
-exhausts the 30 production rows. Eighteen are proved directly, including
-[fee sweeps](../Percolator/Verify/FutarchySweeps.lean) (9, 10),
-[auction bids](../Percolator/Verify/FutarchyBidFrames.lean) (25) and
-[receipt payouts](../Percolator/Verify/FutarchyRewardFrames.lean) (27).
-For these four, the argument covers the token transfer and local writes.
-Ops 3, 4, 5, 7, 8, 13, 14, 15, 24, 26, 28 and 29 still require preservation
-of the realm and proposal ledger across the entire CPI instruction,
-including nested invocations.
+exhausts the 30 production rows. Twenty-two are proved without a separate
+CPI frame premise. These include [spot swaps](../Percolator/Verify/FutarchyMarketFrames.lean)
+(7, 8), [fee sweeps](../Percolator/Verify/FutarchySweeps.lean) (9, 10),
+[auction bids](../Percolator/Verify/FutarchyBidFrames.lean) (25),
+[settlement](../Percolator/Verify/FutarchySeedFramesAward.lean) (26),
+[receipt payouts](../Percolator/Verify/FutarchyRewardFrames.lean) (27) and
+[retirement](../Percolator/Verify/FutarchySeedFrames.lean) (29). The
+retirement proof covers both a burn and a zero balance.
+
+The other eight still need evidence. `projectsCallsOfLinks` accepts
+preservation across the full instruction, or the more specific evidence
+below where available.
+
+| Instructions | Remaining evidence |
+| --- | --- |
+| 3, 4, 5 | [Claims](../Percolator/Verify/FutarchyClaimFrames.lean) needs the intermediate states of the SPL calls to satisfy `ClaimLinks`. |
+| 13, 14, 15 | Preservation across nested LP redemptions and exchange. |
+| 24 | [Opening an auction](../Percolator/Verify/FutarchySeedFramesRound.lean) needs a separate frame only if a nonzero claim can target this same program. |
+| 28 | [Activation](../Percolator/Verify/FutarchySeedFramesActivation.lean) needs the second payment linked to the state after the first. |
 
 * `proposalUsedOnce` rules out using a proposal number twice under the
   same Incentives configuration, even across different supported actions,
@@ -240,8 +251,9 @@ including nested invocations.
   from signed LiteSVM tests. The exporter uses compiled transaction
   permissions and accepts one observed instruction per transaction, plus
   compute budget instructions. It records only successful calls. The Lean
-  reader requires at least one committed frame for each of the twelve
-  remaining opcodes and retains 9, 10, 25 and 27 as regression controls.
+  reader requires at least one committed frame for each of the eight
+  remaining opcodes and retains 7, 8, 9, 10, 25, 26, 27 and 29 as regression
+  controls.
   It also checks that removing a realm or introducing a proposal fails.
   A replay checks the captured pairs. It cannot establish the completeness
   of an arbitrary exported history or discharge `CpiFrames` universally.
@@ -308,9 +320,29 @@ For each direct CPI that ends a block, the command separately tries to
 check its continuation from the terminator, with no inherited register
 or length facts. `siteSound` checks the exact block and terminal syscall, then
 uses `afterCpi` to prove the bound after the host returns, given live bounds,
-stack and rodata conditions and a bounded host. Both outgoing edges must be checked. The count is by
-static call site and excludes the call itself and its caller's return path.
+stack and rodata conditions and a bounded host. Both outgoing edges must be
+checked. The count is by static call site and excludes the call itself and
+the return path in the caller.
 The control adds an unbounded load after the burn in op 29 and must fail.
+
+Twelve sites pass this check. For the other eight the
+[span checker](../Percolator/Verify/CpiBoundsSpans.lean) tracks how many
+bytes remain accessible from each register regardless of account lengths.
+It follows both branches, block parameters, nested calls and scratch
+allocations. Unknown loads yield no pointer facts. The only exception is
+the four pointers read from the transfer argument vector, which require
+separate evidence. Search fuel bounds the checker. Exhaustion rejects.
+
+The [entry contracts](../Percolator/Verify/CpiBoundsLayout.lean) refer to
+specific serialized slot bases, their public keys and the program id. They
+apply to `activate` (block 192), `exchange` (658 and 676), `redeem` (192 and
+207), `merge` (198 and 213) and `split` (198). Each result marked
+`CONDITIONAL` requires the real register addresses at that site, room for
+allocations and the indicated vector entries. `originsOfLayout` relates the
+last two conditions to allocation reachability, counter preservation and
+slot membership. The replay rejects an eight-byte load at header offset
+81 after `split` and checks that erasing the input facts fails. These tests
+do not establish the missing correspondence to the preceding execution.
 
 [The allocation proof](../Percolator/Verify/CpiBoundsAlloc.lean) connects
 the pinned frame and allocation checks to the actual address returned by

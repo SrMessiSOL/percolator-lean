@@ -235,9 +235,17 @@ def BurnInput (b : TxSlotBundle c ms sg ix pid ms.length) (s : SvmState) : Prop 
 
 private theorem callSized (m w : Fin Move.count) (amount : Plan → UInt64) :
     Handler.WellSized (Move.claimCall false m w amount) := by
-  refine ⟨rfl, fun _ _ _ => ?_, rfl, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
-  all_goals
-    exact Nat.le_of_ble_eq_true rfl
+  refine ⟨?_, fun _ _ _ => ?_, ?_, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
+  · change (((16 : UInt64) + 7) &&& 0xfffffffffffffff8) = 16
+    decide
+  · change 9 ≤ (16 : Nat)
+    decide
+  · change (((256 : UInt64) + 7) &&& 0xfffffffffffffff8) = 256
+    decide
+  · change 40 + 72 * 3 ≤ (256 : Nat)
+    decide
+  · change STACK_MEM_LO.toNat + 16 + 0 + 256 ≤ (STACK_MEM_HI - 40).toNat
+    decide
 
 /-- A successful raw Burn execution at either position entails the
     ledger-level token response. No isolated-call assumption is used. -/
@@ -267,6 +275,9 @@ def ClaimLinks (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteAr
     (pid : Pubkey) : Prop :=
   ∀ (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length),
     (∀ i, b.nonDup (idx i) = true) → (∀ i j, idx i = idx j → i = j) →
+    (∃ count : Move.count ≤ ms.length, idx = prefixIndex Move.count count) →
+    ((ms.take Move.count).map TxAccMeta.key).Nodup →
+    metaIsWritable ms (b.key (idx Move.record)) = true →
     ∀ (s : SvmState) (v : Balances) (new : Plan),
     MemStackOr b.sPre s (dirtyData b (slotsListN 1 fun _ => idx Move.record)) →
     s.stackSp = STACK_MEM_HI - 184 → CpiPolicyNested pid s.cpiHandler →
@@ -313,7 +324,8 @@ private theorem linkedEffects (links : ClaimLinks c ms sg ix pid)
     (run : (Move.handler (l := l) op q sig c.slot).after v c.slot new
       (Query.trailingCursor b idx Move.count) s = .ok () t) :
     RewardFrame c (commitIx c ms sg t) := by
-  obtain ⟨mints, burns⟩ := links b idx full inj s v new memory low policy unlinked caller privileges lens sys
+  obtain ⟨mints, burns⟩ := links b idx full inj ⟨count, indices⟩ unique record s v new memory low policy unlinked
+    caller privileges lens sys
   have apart (i j : Fin Move.count) (diff : i ≠ j) : idx i ≠ idx j := fun h => diff (inj i j h)
   have distinct (i j : Fin Move.count) (diff : i ≠ j) : b.key (idx i) ≠ b.key (idx j) :=
     txAccSpecs_nonDup_key_ne c ms sg (idx i).isLt (idx j).isLt (fun h => apart i j diff (Fin.ext h))

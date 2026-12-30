@@ -38,7 +38,7 @@ jobs:
           key: timed-local-objects-v1-${{ github.sha }}
           restore-keys: timed-local-objects-v1-
       - name: Verify selected modules
-        run: lake build --wfail Percolator.Verify.FutarchyProjection Percolator.Verify.CpiBoundsLayout Percolator.Verify.FutarchySeedFramesAward Percolator.Verify.FutarchySeedFramesRound Percolator.Verify.FutarchyClaimFrames Percolator.Verify.FutarchyReturnIR Percolator.Verify.FutarchyPinnedIR Percolator.Verify.FutarchySeedFramesActivation
+        run: lake build --wfail Percolator.Verify.FutarchyProjection Percolator.Verify.CpiBoundsLayout Percolator.Verify.FutarchySeedFramesAward Percolator.Verify.FutarchySeedFramesRound Percolator.Verify.FutarchyClaimFrames Percolator.Verify.FutarchyReturnIR Percolator.Verify.FutarchyPinnedIR Percolator.Verify.FutarchySeedFramesActivation Percolator.Verify.FutarchyMarketFramesRedeem
       - name: Typecheck the optimized replay
         if: ${{ !cancelled() }}
         run: lake env lean -DwarningAsError=true scripts/FutarchyReadBounds.lean

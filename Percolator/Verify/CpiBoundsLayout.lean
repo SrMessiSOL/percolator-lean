@@ -112,7 +112,7 @@ theorem originsOfLayout {p : Program} {ec : FuncCert} {hs : List FuncCert} {x : 
       ∃ fc d saved, Reach p ec hs x c.func fc d saved (.stmts c.stmts) c.st c.env)
     (headers : ∀ c, IRReachWithCalls p a c → ∀ sz dst r off rest,
       c.stmts = .load sz dst r off :: rest → vector c.func sz r off = true →
-      ∃ i s, l.slots[i]? = some s ∧
+      ∃ (i : Nat) (s : SlotLayout), l.slots[i]? = some s ∧
         loadBytes c.st.mem (c.st.vregs r + signExt16 off) sz = s.basePtr) :
     Origins p l a := by
   constructor
