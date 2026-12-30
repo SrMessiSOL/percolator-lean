@@ -337,9 +337,9 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
       exact signs
     rw [now]
     cases pot
-    · exact .inl ⟨mayTake, Nat.le_of_eq (taken enough).symm⟩
-    · exact .inr (.inl ⟨mayTake, Nat.le_of_eq (taken enough).symm⟩)
-    · exact .inr (.inr ⟨mayTake, Nat.le_of_eq (taken enough).symm⟩)
+    · exact .inl ⟨mayTake, Nat.le_of_eq (taken enough.1).symm⟩
+    · exact .inr (.inl ⟨mayTake, Nat.le_of_eq (taken enough.1).symm⟩)
+    · exact .inr (.inr ⟨mayTake, Nat.le_of_eq (taken enough.1).symm⟩)
 
 theorem withdraw : ApartOpStep IxOp.withdrawCollateral :=
   of_attempts Percolator.Core.itself fun dep d g => by

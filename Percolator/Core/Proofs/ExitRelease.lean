@@ -34,8 +34,9 @@ structure Move (c c' : Chain) (pid dex p : Pubkey) : Prop where
   portfolio : ∀ k, PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k
   others : ∀ q, q ≠ p → PortfolioOf c pid dex q → c'.acctOrEmpty q = c.acctOrEmpty q
   dexSame : c'.acctOrEmpty dex = c.acctOrEmpty dex
-  dated : ∀ k, MarketOf c pid dex k → (marketAt c k).status = STATUS_WINDDOWN →
-    (marketAt c' k).windDownSlot = (marketAt c k).windDownSlot
+  /-- A market that is not active keeps its status and the slot of its wind-down. -/
+  settled : ∀ k, MarketOf c pid dex k → (marketAt c k).status ≠ STATUS_ACTIVE →
+    (marketAt c' k).status = (marketAt c k).status ∧ (marketAt c' k).windDownSlot = (marketAt c k).windDownSlot
 
 theorem Calm.refl (m : Rec.Market) : Calm m m := ⟨rfl, rfl, rfl, rfl, .inl rfl, fun _ => rfl⟩
 
@@ -50,18 +51,18 @@ theorem Calm.trans {a b c : Rec.Market} (x : Calm a b) (y : Calm b c) : Calm a c
   · exact .inr down
 
 theorem Move.refl (c : Chain) (pid dex p : Pubkey) : Move c c pid dex p :=
-  ⟨rfl, fun _ is => ⟨is, Calm.refl _⟩, fun _ is => is, fun _ => Iff.rfl, fun _ _ _ => rfl, rfl, fun _ _ _ => rfl⟩
+  ⟨rfl, fun _ is => ⟨is, Calm.refl _⟩, fun _ is => is, fun _ => Iff.rfl, fun _ _ _ => rfl, rfl,
+    fun _ _ _ => ⟨rfl, rfl⟩⟩
 
 theorem Move.trans {a b c : Chain} {pid dex p : Pubkey} (x : Move a b pid dex p) (y : Move b c pid dex p) :
     Move a c pid dex p := by
   refine ⟨y.slot.trans x.slot, fun k is => ?_, fun k is => x.back k (y.back k is),
     fun k => (y.portfolio k).trans (x.portfolio k), fun q ne is => ?_,
-    y.dexSame.trans x.dexSame, fun k is winding => ?_⟩
+    y.dexSame.trans x.dexSame, fun k is over => ?_⟩
   rotate_left 2
-  · obtain ⟨is1, calm1⟩ := x.market k is
-    have still : (marketAt b k).status = STATUS_WINDDOWN :=
-      calm1.2.2.2.2.1.elim (fun kept => kept.trans winding) id
-    exact (y.dated k is1 still).trans (x.dated k is winding)
+  · have first := x.settled k is over
+    have then_ := y.settled k (x.market k is).1 (first.1 ▸ over)
+    exact ⟨then_.1.trans first.1, then_.2.trans first.2⟩
   · obtain ⟨is1, calm1⟩ := x.market k is
     obtain ⟨is2, calm2⟩ := y.market k is1
     exact ⟨is2, calm1.trans calm2⟩
@@ -297,21 +298,24 @@ theorem moved {op : UInt8} (keeps : KeepsCounts) {c : Chain} {pid dex vault p : 
     · exact ((portfolio k).mpr is).2.1.trans is.2.1.symm
   have move : Move r.c r.after r.pid r.dex.key r.portfolio.key := by
     refine ⟨slot_after r ok, fun k is => ⟨(market k).mpr is, ?_⟩, fun k => (market k).mp,
-      portfolio, fun q ne is => ?_, ?_, fun k is winding => ?_⟩
+      portfolio, fun q ne is => ?_, ?_, fun k is over => ?_⟩
     rotate_left 3
     · by_cases mine : k ∈ r.markets.map (·.key)
       · obtain ⟨l, inside, rfl⟩ := h.mem_keys (atKeys ▸ mine)
         by_cases broke : r.Broke l
         · have close : r.isClose := which.resolve_left fun refresh =>
             Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke
-          obtain ⟨-, -, -, date, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside broke
-          refine date.trans (ite_eq_right fun ⟨active, _⟩ => ?_)
-          exact absurd (winding.symm.trans active : STATUS_WINDDOWN = STATUS_ACTIVE) (by decide)
+          obtain ⟨-, -, status, date, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside broke
+          have young := Proofs.PortfolioMoney.closedAtAYoungPrice r close happ l inside broke
+          have winding : (r.m l).status = STATUS_WINDDOWN := young.resolve_right fun a => over a.1
+          exact ⟨status.elim id fun down => down.trans winding.symm,
+            date.trans (ite_eq_right fun ⟨active, _⟩ => over active)⟩
         · have money := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside broke).1
-          exact congrArg (·.windDownSlot) money
+          exact ⟨congrArg (·.status) money, congrArg (·.windDownSlot) money⟩
       · have notP : k ≠ r.portfolio.key := fun e => absurd (is.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)
         unfold marketAt
         rw [out k notP mine]
+        exact ⟨rfl, rfl⟩
     · have notP : k ≠ r.portfolio.key := fun e =>
         absurd (is.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)
       by_cases mine : k ∈ r.markets.map (·.key)
@@ -633,9 +637,10 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
           rw [first]
           rfl
         rw [eq, ← before]
-        exact (congrArg (·.windDownSlot) shape :)
+        exact ⟨(congrArg (·.status) shape :), (congrArg (·.windDownSlot) shape :)⟩
       · unfold marketAt
         rw [gone k first fun e => absurd (x.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)]
+        exact ⟨rfl, rfl⟩
     · by_cases first : k = mkt
       · have eq : marketAt r.after k = r.m' := by
           rw [first]
@@ -853,7 +858,7 @@ theorem release (keeps : KeepsCounts) {pid dex vault mkt : Pubkey} : ∀ (todo :
       obtain ⟨isQ, canQ⟩ := each q (List.mem_cons_of_mem _ member)
       have hq : Holder c pid dex vault q := ⟨ready, isQ, there, lives, numbers⟩
       exact ⟨(move1.portfolio q).mpr isQ, (move1.keeps hq fun e => apart.1 (e ▸ member)).2 canQ⟩
-    have date1 := move1.dated mkt is winding
+    have date1 := (move1.settled mkt is (winding ▸ by decide)).2
     obtain ⟨n', c', small', path', ready', is', winding', portfolios, date', done, untouched, money', gains', pool',
       owed'⟩ := ih apart.2 ready1 h1.there h1.lives h1.numbered is1 winding1 others
     have headMoney : Headline.money c' p = Headline.money c1 p := by

@@ -203,7 +203,8 @@ theorem clear_market (r : Audit.ClearPosition.Call) (happ : r.Happened) {vault :
     (marketAt r.after r.mkt.key).status = (marketAt r.c r.mkt.key).status ∧
     (∀ side, index (marketAt r.after r.mkt.key) side = index (marketAt r.c r.mkt.key) side) ∧
     (marketAt r.after r.mkt.key).totalPosPnl = (marketAt r.c r.mkt.key).totalPosPnl ∧
-    (marketAt r.after r.mkt.key).realizedPool = (marketAt r.c r.mkt.key).realizedPool := by
+    (marketAt r.after r.mkt.key).realizedPool = (marketAt r.c r.mkt.key).realizedPool ∧
+    (marketAt r.after r.mkt.key).windDownSlot = (marketAt r.c r.mkt.key).windDownSlot := by
   obtain ⟨⟨l', only, money, others⟩, market', portfolio', -, -, rest, sane⟩ :=
     Proofs.ClearPosition.closesOnePosition r happ
   have booked := Proofs.ClearPosition.moneyIsThere r happ
@@ -211,7 +212,7 @@ theorem clear_market (r : Audit.ClearPosition.Call) (happ : r.Happened) {vault :
   change r.m' = _ at shape
   have m' : marketAt r.after r.mkt.key = r.m' := rfl
   have m : marketAt r.c r.mkt.key = r.m := rfl
-  refine ⟨?_, ?_, fun side => ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, fun side => ?_, ?_, ?_, ?_⟩
   rotate_left
   · rw [m', m]; exact (congrArg (·.status) shape :)
   · unfold index
@@ -219,6 +220,7 @@ theorem clear_market (r : Audit.ClearPosition.Call) (happ : r.Happened) {vault :
       show r.m'.kShort = r.m.kShort from (congrArg (·.kShort) shape :)]
   · rw [m', m]; exact (congrArg (·.totalPosPnl) shape :)
   · rw [m', m]; exact (congrArg (·.realizedPool) shape :)
+  · rw [m', m]; exact (congrArg (·.windDownSlot) shape :)
   have ok := happ.1
   have outside : ∀ k ∉ [r.mkt.key, r.pfl.key], r.after.acctOrEmpty k = r.c.acctOrEmpty k := fun k no =>
     r.after_of_onlyChanges ok rest no

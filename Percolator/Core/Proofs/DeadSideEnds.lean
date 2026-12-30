@@ -199,7 +199,22 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
     outside k (by simp [a, b])
   have move : Move c r.after pid dex p := by
     refine ⟨slot_after r ok, fun k x => ⟨(marketIff k).mpr x, ?_⟩, fun k => (marketIff k).mp, portfolioIff,
-      fun q ne x => ?_, ?_⟩
+      fun q ne x => ?_, ?_, fun k x _ => ?_⟩
+    rotate_left 3
+    · by_cases first : k = mkt
+      · have eq : marketAt r.after k = r.m' := by
+          rw [first]
+          rfl
+        have shape := others.1
+        change r.m' = _ at shape
+        have before : r.m = marketAt c k := by
+          rw [first]
+          rfl
+        rw [eq, ← before]
+        exact ⟨(congrArg (·.status) shape :), (congrArg (·.windDownSlot) shape :)⟩
+      · unfold marketAt
+        rw [gone k first fun e => absurd (x.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)]
+        exact ⟨rfl, rfl⟩
     · by_cases first : k = mkt
       · have eq : marketAt r.after k = r.m' := by
           rw [first]
