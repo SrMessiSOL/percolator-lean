@@ -77,6 +77,21 @@ jobs:
         run: |
           lake build --wfail Percolator.Conditional.Proofs.Place Percolator.Conditional.Proofs.History \
             Percolator.Conditional.Proofs.Veto Percolator.Conditional.Proofs.Release
+      - name: Locate expensive signed settlement obligations
+        run: |
+          set -euo pipefail
+          lake build --wfail Percolator.Conditional.Audit.Finish Percolator.Conditional.MathProofs
+          src=Percolator/Conditional/Proofs/Finish.lean
+          for stop in asSigned different safe amounts destroyed effect; do
+            echo "Checking declarations before $stop"
+            awk -v stop="$stop" '$1 == "private" && $3 == stop || $1 == "theorem" && $2 == stop {exit} {print}' "$src" > "$RUNNER_TEMP/Check.lean"
+            if [ "$stop" = asSigned ]; then
+              sed -i '/^\/-- The signer only affects/,$d' "$RUNNER_TEMP/Check.lean"
+            fi
+            echo 'end Percolator.Conditional.Proofs.Finish' >> "$RUNNER_TEMP/Check.lean"
+            /usr/bin/time -f 'RSS %M KiB, %e s' timeout 55s lake env lean -j1 -DwarningAsError=true "$RUNNER_TEMP/Check.lean"
+          done
+          /usr/bin/time -f 'RSS %M KiB, %e s' timeout 90s lake env lean -j1 -DwarningAsError=true "$src"
       - name: Build all B statements and proofs
         run: |
           set -euo pipefail
