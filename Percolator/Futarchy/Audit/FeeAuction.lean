@@ -106,4 +106,49 @@ def ClosedShortfall : Prop := ∀ (goal : Nat) (s t : Book) (claimed bids : Nat)
   History goal s 0 claimed bids t →
   s.matched + s.rollover / 2 < goal → t.matched < goal
 
+/-- The market has closed or is resolved with no positive PnL left to pay.
+    The last fees are still in Core. They count towards capacity but only
+    enter the book when Reward collects them in a subsequent auction.
+    The first result is the effective matching goal, zero in burn mode. -/
+def abandon (goal : Nat) (s : Book) (final idle : Bool) (finalFees : Nat) :
+    Option (Nat × Book) :=
+  if final = true ∧ idle = true ∧ s.matched < goal ∧
+      (s.rollover + finalFees) / 2 < goal - s.matched then
+    some (0, { s with rollover := s.rollover + s.matched, matched := 0,
+                      coin := 0, burned := s.burned + s.coin })
+  else none
+
+/-- At the exact threshold another funding round is still possible.
+    A successful exit excludes every hypothetical continuation that could
+    reach the threshold using at most the remaining fees. -/
+def AbandonGuard : Prop := ∀ (goal : Nat) (s : Book) (final idle : Bool) (finalFees : Nat),
+  (abandon goal s final idle finalFees).isSome = true ↔
+    final = true ∧ idle = true ∧ s.matched + (s.rollover + finalFees) / 2 < goal
+
+def AbandonShortfall : Prop := ∀ (goal : Nat) (s : Book) (final idle : Bool) (finalFees : Nat),
+  (abandon goal s final idle finalFees).isSome = true →
+  ∀ (t : Book) (fees claimed bids : Nat), fees ≤ finalFees →
+    History goal s fees claimed bids t → t.matched < goal
+
+/-- Release exactly the protocol's paired quote and burn its COIN. No
+    receipt is paid, cancelled or repurposed by the switch itself. -/
+def AbandonBalances : Prop := ∀ (goal : Nat) (s : Book) (final idle : Bool)
+    (finalFees nextGoal : Nat) (u : Book),
+  abandon goal s final idle finalFees = some (nextGoal, u) →
+  nextGoal = 0 ∧ u.matched = 0 ∧ u.coin = 0 ∧ u.rollover = s.rollover + s.matched ∧
+    u.pending = s.pending ∧ u.burned = s.burned + s.coin
+
+/-- Any sequence of claims and auctions after abandonment conserves both
+    assets. The switch cannot be repeated, and the next round always has
+    Reward's full budget and burns every bid. -/
+def AbandonHistory : Prop := ∀ (goal : Nat) (s : Book) (final idle : Bool)
+    (finalFees nextGoal : Nat) (u t : Book) (fees claimed bids : Nat),
+  abandon goal s final idle finalFees = some (nextGoal, u) →
+  History nextGoal u fees claimed bids t →
+  t.rollover + t.pending + claimed = s.rollover + s.pending + s.matched + fees ∧
+    t.burned = s.burned + s.coin + bids ∧ t.matched = 0 ∧ t.coin = 0 ∧
+    (∀ (done quiet : Bool) (remaining : Nat), abandon nextGoal t done quiet remaining = none) ∧
+    ∀ r, pot nextGoal t r = min r.cap (t.rollover + r.fees) ∧
+      (settle nextGoal t r).burned = t.burned + r.bids
+
 end Percolator.Futarchy.Seed.Audit

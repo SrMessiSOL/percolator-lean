@@ -31,7 +31,7 @@ from solders.transaction_status import TransactionErrorInstructionError
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 CORE, PROGRAM = Pubkey.new_unique(), Pubkey.new_unique()
-INIT, START, BID, SETTLE, CLAIM, ACTIVATE = range(23, 29)
+INIT, START, BID, SETTLE, CLAIM, ACTIVATE, ABANDON = range(23, 30)
 BIND, SELL = 6, 7
 
 
@@ -132,7 +132,9 @@ class AuctionBank(unittest.TestCase):
         terms = pack("<B10Q", 2, 1000, 500, 50, 20, 75, 10**12, 50, 1, 0, 10_000)
         self.insurance = self.key() if insurance_program is None else Pubkey.find_program_address(
             [b"insp", bytes(self.market), bytes(8), bytes(8)], insurance_program)[0]
-        terms += bytes(self.reward) + bytes(self.insurance) + bytes(self.key()) + bytes(self.payer)
+        self.buffer = self.key() if insurance_program is None else Pubkey.find_program_address(
+            [b"bufp", bytes(self.market), bytes(8), bytes(8)], insurance_program)[0]
+        terms += bytes(self.reward) + bytes(self.insurance) + bytes(self.buffer) + bytes(self.payer)
         self.send(Instruction(CORE, terms, [
             meta(self.dex, "w"), meta(self.market, "sw"), meta(self.quote), meta(self.payer)]))
         self.assertEqual(self.data(self.market)[80:112], bytes(self.reward))
@@ -148,8 +150,8 @@ class AuctionBank(unittest.TestCase):
         self.source = self.wallet(self.coin, self.alice, initial_coin)
         self.dest = self.wallet(self.quote, self.alice)
 
-    def accrue(self, quantity=2_500_000, *, transfer_leg=False):
-        """A real round trip at 1:1, with 20 bps per opening trader."""
+    def accrue(self, quantity=2_500_000, *, transfer_leg=False, reprice=False):
+        """A round trip with 20 bps per opening trader, optionally with accrued PnL."""
         before = self.word(self.market, 400)
         owners = [self.key() for _ in range(3 if transfer_leg else 2)]
         portfolios = []
@@ -167,11 +169,18 @@ class AuctionBank(unittest.TestCase):
         # With a transfer, a third trader opens the long before flattening with the short.
         trades = [(0, 1), (2, 0), (1, 2)] if transfer_leg else [(0, 1), (1, 0)]
         for pair in trades:
+            if reprice and pair == (2, 0):
+                self.vm.warp_to_slot(self.vm.get_clock().slot + 2)
+                self.send(Instruction(CORE, pack("<BQ", 4, 1_001_000), [
+                    meta(self.market, "w"), meta(self.payer, "s")]))
             self.send(Instruction(CORE, pack("<BBBQQ", 11, 0, 0, quantity, 0), [
                 meta(self.dex), *(meta(portfolios[i], "w") for i in pair),
                 *(meta(owners[i], "s") for i in pair), meta(self.market, "w")]))
         self.assertEqual(self.word(self.market, 352), 0)
-        self.assertEqual(self.word(self.market, 400) - before, len(owners) * ((quantity * 20 + 9999) // 10_000))
+        if not reprice:
+            fee = (quantity * 20 + 9999) // 10_000
+            self.assertEqual(self.word(self.market, 400) - before, len(owners) * fee)
+        return portfolios[0]
 
     def bind_ix(self, goal):
         return Instruction(PROGRAM, pack("<B4Q", BIND, 37, 1, 1, goal), [
@@ -234,6 +243,22 @@ class AuctionBank(unittest.TestCase):
             meta(self.reward), meta(self.cash, "w"), meta(dest, "w"), meta(self.quote), meta(TOKEN)]))
         self.assertEqual(self.balances(dest, self.cash), (before + expected, cash - expected))
         self.assertEqual(self.vm.get_balance(receipt) or 0, 0)
+
+    def resolve(self):
+        # Stale oracle, no open legs. Core still owes fees until Reward collects them.
+        self.vm.warp_to_slot(self.word(self.market, 288) + self.word(self.market, 264) + 1)
+        for op in (14, 16):
+            self.send(Instruction(CORE, bytes([op]), [meta(self.market, "w")]))
+        self.assertEqual(self.data(self.market)[4], 2)
+        self.close_ix = Instruction(CORE, bytes([26]), [meta(self.market, "w"), meta(self.payer, "w")])
+        if self.word(self.market, 400):
+            self.send(self.close_ix, reject=True)
+
+    def abandon_ix(self):
+        return Instruction(PROGRAM, bytes([ABANDON]), [
+            meta(self.cfg, "w"), meta(self.escrow, "w"), meta(self.dex), meta(self.market),
+            meta(self.reward), meta(self.coin, "w"), meta(self.pool, "w"), meta(self.cash),
+            meta(TOKEN), meta(CORE)])
 
     def activate_ix(self):
         return Instruction(PROGRAM, bytes([ACTIVATE]), [
@@ -332,16 +357,6 @@ class ClosedAuctions(AuctionBank):
     def setUp(self):
         self.setup_market(1_000_000)
 
-    def resolve(self):
-        # Stale oracle, no open legs. Core still owes fees until Reward collects them.
-        self.vm.warp_to_slot(self.word(self.market, 288) + self.word(self.market, 264) + 1)
-        for op in (14, 16):
-            self.send(Instruction(CORE, bytes([op]), [meta(self.market, "w")]))
-        self.assertEqual(self.data(self.market)[4], 2)
-        self.assertGreater(self.word(self.market, 400), 0)
-        self.close_ix = Instruction(CORE, bytes([26]), [meta(self.market, "w"), meta(self.payer, "w")])
-        self.send(self.close_ix, reject=True)
-
     def start_from_carry(self, pot):
         # Reward still requires the original market address after Core closes.
         self.assertEqual(self.vm.get_balance(self.market) or 0, 0)
@@ -359,14 +374,17 @@ class ClosedAuctions(AuctionBank):
         self.bind(3600)
         self.accrue()
         self.resolve()
+        self.send(self.abandon_ix(), reject=True)
         self.start(5000)
         first = self.bid(5000)
         self.settle(paid=2500, rollover=5000, matched=2500, coin=5000)
         self.send(self.activate_ix(), reject=True)
         self.send(self.close_ix)
+        self.send(self.abandon_ix(), reject=True)
         self.start_from_carry(2500)
         second = self.bid(2500)
         self.settle(paid=1250, rollover=2500, matched=3750, coin=7500)
+        self.send(self.abandon_ix(), reject=True)
         self.send(self.activate_ix())
         self.assertEqual(self.balances(self.base_lp, self.quote_lp, self.cash), (7500, 3750, 6250))
         self.start_from_carry(2500)
@@ -378,43 +396,115 @@ class ClosedAuctions(AuctionBank):
         self.assertEqual(self.balances(self.cash, self.escrow), (1250, 0))
         self.assertEqual(self.word(self.cfg, 312), 0)
 
-    def test_closed_market_one_atom_carry_cannot_start_a_matched_round(self):
+    def test_resolution_waits_for_positive_pnl(self):
+        self.bind(8000)
+        winner = self.accrue(transfer_leg=True, reprice=True)
+        self.resolve()
+        self.assertEqual((self.word(self.market, 376), self.word(self.market, 400)), (2500, 15_005))
+        self.send(self.abandon_ix(), reject=True)
+        self.send(Instruction(CORE, bytes([17, 0]), [meta(self.market, "w"), meta(winner, "w")]))
+        self.assertEqual(self.word(self.market, 376), 0)
+        self.send(self.abandon_ix())
+        self.start(15_005)
+        self.send(self.close_ix)
+
+    def test_no_fees_or_inventory_cannot_start_empty_buyback(self):
+        self.bind(1)
+        self.resolve()
+        self.send(self.close_ix)
+        self.send(self.abandon_ix())
+        self.assertEqual(self.data(self.pool)[:4], b"VOID")
+        self.send(self.start_ix(), reject=True)
+        self.send(self.abandon_ix(), reject=True)
+        self.assertEqual(self.balances(self.cash, self.escrow), (0, 0))
+
+    def test_odd_final_fees_without_inventory(self):
         self.bind(2)
         self.accrue(500, transfer_leg=True)
         self.assertEqual(self.word(self.market, 400), 3)
+        self.send(self.abandon_ix(), reject=True)
         self.resolve()
-        self.start(1)
+        self.send(self.start_ix(), reject=True)
+        supply = self.supply()
+        self.send(self.abandon_ix())
+        self.assertEqual(self.supply(), supply)
+        self.assertEqual(self.word(self.market, 400), 3)
+        self.assertEqual(self.word(self.cfg, 304), 0)
+        self.start(3)
+        self.assertEqual(self.word(self.epoch, 56), 0)
         bid = self.bid(1)
         self.send(self.close_ix)
-        self.settle(paid=1, rollover=1, matched=1, coin=1)
-        self.send(self.start_ix(), reject=True)
-        self.send(self.activate_ix(), reject=True)
-        self.claim(bid, 1)
-        self.assertEqual(self.balances(self.cash, self.escrow), (2, 1))
-        self.assertEqual(unpack_from("<3Q", self.data(self.cfg), 296), (0, 1, 0))
-        self.assertEqual(self.vm.get_balance(self.market) or 0, 0)
+        self.settle(paid=3, rollover=0, matched=0, coin=0, burn=1)
+        self.claim(bid, 3)
+        self.assertEqual(self.balances(self.cash, self.escrow), (0, 0))
 
-    def test_closed_market_exhausted_before_goal_preserves_claims(self):
-        self.bind(3)
-        self.accrue(1000)  # Four quote atoms can match at most two.
-        self.send(self.start_ix(), reject=True)
+    def test_shortfall_preserves_claims_and_burns_only_recorded_inventory(self):
+        self.bind(6000)
+        self.accrue()
+        self.start(5000)
+        first = self.bid(5000)
         self.resolve()
-        self.start(2)
-        first = self.bid(2)
-        self.send(self.close_ix)  # Closing Core does not terminate an active auction.
-        self.settle(paid=1, rollover=2, matched=1, coin=2)
-        self.start_from_carry(1)
-        self.assertEqual(self.word(self.epoch, 56), 0)
-        second = self.bid(1)
-        self.settle(paid=1, rollover=0, matched=2, coin=3)
+        self.send(self.abandon_ix(), reject=True)
+        self.send(self.close_ix)
+        self.send(self.abandon_ix(), reject=True)
+        self.settle(paid=2500, rollover=5000, matched=2500, coin=5000)
         self.send(self.start_ix(), reject=True)
-        self.send(self.activate_ix(), reject=True)
-        self.claim(first, 1)
-        self.claim(second, 1)
+        self.send(Instruction(TOKEN, pack("<BQ", 3, 99), [
+            meta(self.source, "w"), meta(self.escrow, "w"), meta(self.alice, "s")]))
+        supply = self.supply()
+        ix = self.abandon_ix()
+        for pos, other in [(1, self.source), (2, self.coin), (3, self.key()), (4, self.alice),
+                           (5, self.quote), (6, self.cfg), (7, self.dest), (8, SYSTEM), (9, PROGRAM)]:
+            self.send(replace(ix, pos, meta(other, "w" if ix.accounts[pos].is_writable else "")), reject=True)
+        self.send(ix)
+        self.assertEqual(self.data(self.cfg)[6], 1)
+        self.assertEqual(self.data(self.pool)[:4], b"VOID")
+        self.assertEqual(self.supply(), supply - 5000)
+        self.assertEqual(self.balances(self.cash, self.escrow, self.quote_lp, self.base_lp), (10_000, 99, 0, 0))
+        self.assertEqual(unpack_from("<3Q", self.data(self.cfg), 296), (0, 7500, 2500))
+        self.assertEqual(unpack_from("<3Q", self.data(self.cfg), 336), (6000, 0, 0))
+        for illegal in (ix, self.activate_ix(), self.sell_ix(), self.bind_ix(1)):
+            self.send(illegal, reject=True)
+        self.start_from_carry(7500)
+        second = self.bid(7500)
+        self.settle(paid=3750, rollover=3750, matched=0, coin=0, burn=7500)
+        self.claim(second, 3750)
+        self.claim(first, 2500)
         self.assertEqual(self.word(self.cfg, 312), 0)
-        self.assertEqual(self.data(self.pool)[:4], b"FUND")
-        self.assertEqual(self.balances(self.cash, self.escrow, self.quote_lp, self.base_lp), (2, 3, 0, 0))
-        self.send(self.activate_ix(), reject=True)
+        self.assertEqual(self.balances(self.cash, self.escrow), (3750, 99))
+
+    def final_capacity(self, goal):
+        self.bind(goal)
+        self.accrue()
+        self.start(5000)
+        first = self.bid(5000)
+        self.settle(paid=2500, rollover=5000, matched=2500, coin=5000)
+        self.send(self.abandon_ix(), reject=True)
+        self.accrue(500_000)
+        self.resolve()
+        self.assertEqual(self.word(self.market, 400), 2000)
+        return first
+
+    def test_capacity_includes_final_core_fees_at_equality(self):
+        self.final_capacity(6000)
+        self.send(self.abandon_ix(), reject=True)
+        self.start(3500)
+
+    def test_one_atom_short_releases_match_and_collects_final_fees_once(self):
+        first = self.final_capacity(6001)
+        self.send(self.start_ix(), reject=True)
+        supply = self.supply()
+        self.send(self.abandon_ix())
+        self.assertEqual(self.supply(), supply - 5000)
+        self.assertEqual(self.word(self.cfg, 304), 7500)
+        self.assertEqual(self.word(self.market, 400), 2000)
+        self.start(9500)
+        self.send(self.close_ix)
+        second = self.bid(9500)
+        self.settle(paid=4750, rollover=4750, matched=0, coin=0, burn=9500)
+        self.claim(first, 2500)
+        self.claim(second, 4750)
+        self.assertEqual(self.balances(self.cash, self.escrow), (4750, 0))
 
 
 class FirstEmission(AuctionBank):
@@ -439,7 +529,7 @@ class FirstEmission(AuctionBank):
         self.assertEqual(self.word(self.market, 368), 100_000)
         return receipt
 
-    def first_claim(self, receipt):
+    def first_claim(self, receipt, *, rate=10_000, weight=10_000, limit=1, delay=4):
         def address(tag, *seeds):
             return Pubkey.find_program_address([tag, *map(bytes, seeds)], self.inc)[0]
 
@@ -448,12 +538,12 @@ class FirstEmission(AuctionBank):
         self.send(Instruction(TOKEN, bytes([6, 0, 1]) + bytes(auth),
                               [meta(self.coin, "w"), meta(self.dao, "s")]))
         self.assertEqual(Mint.from_bytes(self.data(self.coin)).mint_authority, auth)
-        # One insurance target, 10k atoms per epoch and no ramp, for this test only.
-        schedule = pack("<B6Q", 0, 10_000, 0, 10_000, 32, 4, 1)
+        # The first insurance target receives 10k atoms per epoch in these fixtures.
+        schedule = pack("<B6Q", 0, rate, 0, rate, 32, delay, limit)
         self.send(Instruction(self.inc, schedule + bytes(PROGRAM) + bytes(self.dao),
                               [meta(cfg, "sw"), meta(self.coin), meta(auth)]))
         target = address(b"inct", cfg, self.insurance)
-        self.send(Instruction(self.inc, pack("<BB32sQB", 5, 1, bytes(self.ins), 10_000, 1), [
+        self.send(Instruction(self.inc, pack("<BB32sQB", 5, 1, bytes(self.ins), weight, 1), [
             meta(cfg, "sw"), meta(target, "w"), meta(self.payer, "sw"), meta(SYSTEM), meta(self.insurance)]))
         start = self.word(cfg, 136)
         epoch = address(b"incp", target, bytes(8))
@@ -475,6 +565,33 @@ class FirstEmission(AuctionBank):
         self.vm.warp_to_slot(start + 48)
         self.send(claim)
         self.assertEqual((self.supply(), self.balance(self.source)), (10_000, 10_000))
+        return cfg, target
+
+    def test_shortfall_does_not_need_or_release_insurance(self):
+        self.bind(6000)
+        receipt = self.insurance_receipt()
+        self.first_claim(receipt)
+        self.accrue()
+        self.start(5000)
+        first = self.bid(5000)
+        self.settle(paid=2500, rollover=5000, matched=2500, coin=5000)
+        self.resolve()
+        self.assertEqual(self.word(self.market, 400), 0)
+        self.assertEqual(self.word(self.market, 368), 100_000)
+        protected = (self.market, self.insurance, receipt, self.vault)
+        before = tuple(map(self.data, protected))
+        self.send(self.close_ix, reject=True)
+        self.send(self.abandon_ix())
+        self.assertEqual(self.supply(), 5000)
+        self.start(7500)
+        second = self.bid(5000)
+        self.settle(paid=3000, rollover=4500, matched=0, coin=0, burn=5000)
+        self.claim(second, 3000)
+        self.claim(first, 2500)
+        self.assertEqual(self.supply(), 0)
+        self.assertEqual(self.balance(self.cash), 4500)
+        self.assertEqual(tuple(map(self.data, protected)), before)
+        self.send(self.close_ix, reject=True)
 
     def test_first_coin_to_protocol_pool(self):
         self.assertEqual(self.supply(), 0)

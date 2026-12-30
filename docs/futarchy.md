@@ -61,7 +61,8 @@ Create classic SPL vaults under that authority and the spot vaults under
 The program checks mint identities against the configuration. Neither wrapped
 SOL nor Token-2022 is supported by this pool.
 
-The 392-byte configuration retains Reward's first 336 bytes, then three
+The 392-byte configuration uses Reward's first 336 bytes (reserved byte 6 is
+the retirement flag), then three
 little-endian u64s (goal, cumulative matched USDC, cumulative acquired COIN)
 and the 32-byte pool key. A standalone 336-byte configuration cannot be reused.
 The pool is 736 bytes. The epoch and receipt formats remain 96 and 120 bytes.
@@ -76,6 +77,7 @@ See [the signed test](../scripts/test_fee_auctions.py) for account order and fla
 | 26 | Settle after the deadline | none |
 | 27 | Claim quote and close receipt | none |
 | 28 | Activate the funded pool | none |
+| 29 | Retire an unreachable pool and burn its recorded COIN | none |
 
 Each numeric argument is a little-endian u64. Binding requires the signatures
 of the pool, DAO and configuration. The waiting marker `FUND` disallows spot
@@ -92,32 +94,92 @@ additional rewards through Core's `handOn` rules. Collect the final accrued
 fees before closing Core. Closing the account requires empty Core balances.
 It does not cancel Reward receipts, return the COIN to sellers or activate the LP.
 
-Between auctions, after all fees have been collected and no new ones can
-arrive, the largest possible USDC reserve is
+Finish the current auction first. While the original market is active or
+has positive PnL left to pay, the program refuses retirement. Once the
+original market is gone, or resolved with no outstanding positive PnL,
+compute the upper bound between auctions in quote atoms.
 
 ```
-matched + floor(rollover / 2)
+maximum = matched + floor((rollover + final fees still in Core) / 2)
 ```
 
-Each unit matched requires one unit for the seller and one for the pool.
-In integer arithmetic compare `rollover / 2` to `goal - matched` only when
-`matched < goal`. Exclude unpaid receipts. This is an upper bound, not a
-promise that bids will arrive. See the `fundingCapacity` and `closedShortfall`
-proofs in the [settlement model](../Percolator/Futarchy/Proofs/FeeAuction.lean).
+Each unit matched needs one for the seller and one for the pool. Count
+remaining Core fees once. Exclude all seller liabilities, including rounding
+dust. The program compares half the free balance to the outstanding gap.
+If the maximum equals or exceeds the goal, op 29 fails. Continue normal
+auctions, even after Core closes, by supplying the original market address.
+The entire crossing auction counts. The bound cannot guarantee bidders.
 
-After Core closes, supply the original market address to open a round with
-carry alone. In the signed example, the LP starts with 2,500 quote atoms and
-5,000 remain free. The next auction can finish a 3,600-atom goal. With a goal
-of three and only four free atoms at the outset, even perfect fills can match
-only two. The LP remains inactive and sellers can still collect their payments.
+If the maximum is strictly below the goal, op 24 refuses another matched
+auction. Anyone can submit op 29 once. It burns exactly the recorded COIN
+via SPL, transfers no USDC, adds the matched USDC to rollover, clears both
+LP counters and permanently changes `FUND` to `VOID`. It preserves the
+original goal and pool binding. Unsolicited tokens, insurance, buffer and
+unpaid receipts stay separate. The next op 24 collects any final fees
+and runs ordinary Reward buybacks with the full free balance. If that
+balance is zero there is nothing to auction. Each subsequent settlement
+burns all offered COIN and carries unused USDC forward.
+
+For example, 2,500 matched plus 5,000 carry and 2,000 uncollected can
+reach a goal of 6,000. With a goal of 6,001 the pool retires. The next
+buyback has 9,500 available regardless of when sellers collect their claims.
+
+Op 29 takes the Reward configuration (writable), COIN escrow (writable),
+DEX, original market, Reward authority, COIN mint (writable), bound pool
+(writable), USDC vault, classic SPL Token program and Core program, in order.
+No recipient or price is supplied.
+
+## Execute a decision and veto a scheduled change
+
+Use the Futarchy program and realm as the Incentives governance authority.
+The same pool can back successive decisions once the winning assets are
+redeemed and the pool is released. Sealing observations alone cannot authorize
+a change. Settle the proposal with op 0, then submit its action to Incentives.
+The payer funds any required accounts. An approved change becomes effective
+at its scheduled epoch without a second vote.
+
+| Action | Proposal kind | Schedule in Incentives | Revoke in Incentives |
+| --- | ---: | ---: | ---: |
+| Add a target | 0 | 9 | 11 |
+| Change a target's weight | 1 | 12 | 10 |
+| Change the emission rate | 2 | 4 | 8 |
+
+A veto is a new decision (kind 3) in the same realm, naming the exact
+proposal address and number. A winning veto before scheduling can cancel
+the approval with op 1 alone. For a scheduled action, submit Futarchy op 1
+and the matching Incentives revocation **in one transaction**. The latter
+checks that the activation epoch has not started. A late attempt then rolls
+back both writes. Op 1 alone checks the winning veto and proposal identity
+but cannot undo an Incentives change or enforce its activation deadline.
+For an added target, rent returns to its original payer.
+
+[The unsigned client](../scripts/futarchy_execution.py) derives the action
+and PDAs from the original proposal. Use trusted program IDs and accounts.
+The on-chain programs enforce authorization. Sign each message with a fresh
+blockhash and send it only when its prerequisite decision has passed.
+
+```python
+from solders.message import Message
+from scripts.futarchy_execution import IncentiveChange
+
+change = IncentiveChange(futarchy_id, incentives_id, config, proposal, proposal_bytes)
+schedule = Message([change.apply_instruction(rent_payer)], fee_payer)
+# After a winning veto of a pending action
+revoke = change.veto_message(veto_proposal, fee_payer, rent_payer=rent_payer)
+```
+
+The signed tests choose a voting period of 80 slots, 32 slots per epoch
+and a delay of five epochs. Even scheduling at the end of an epoch leaves
+at least 128 slots for a vote and one epoch of margin. These are fixture
+values. Incentives retains its own configured delay. A deployment must
+allow enough time to launch, settle and deliver the veto.
 
 ## Limits and verification
 
 The mechanism needs fees, willing sellers and callers to advance auctions.
-If the market stops producing fees below the goal, the pool can remain
-unfunded indefinitely. A single remaining quote atom cannot fund both sides.
-There is no early release, sweep of incomplete liquidity or selected recipient
-for residual insurance or buffer. This change does not guarantee market closure.
+Inactivity alone never proves a shortfall. There is no timeout, sweep to a
+third party or new destination for insurance or buffer. Residual reserves
+can still prevent closure of the Core account.
 
 From a checkout with the pinned toolchain and upstream certified Core,
 Insurance and Incentives builds in `build/` (see
@@ -133,6 +195,7 @@ lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.d
   -o build/futarchy.so --certify
 python3 -m pip install solders==0.29.0
 python3 -B scripts/test_fee_auctions.py --build build -v
+python3 -B scripts/test_futarchy_execution.py --build build -v
 ```
 
 The tests check the upstream binaries against the repository's recorded hashes.

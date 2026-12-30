@@ -87,4 +87,43 @@ theorem closedShortfall : ClosedShortfall := by
   have bound := fundingCapacity goal s t 0 claimed bids hist
   omega
 
+theorem abandonGuard : AbandonGuard := by
+  intro goal s final idle finalFees
+  unfold abandon
+  split
+  · rename_i h
+    exact iff_of_true rfl ⟨h.1, h.2.1, by omega⟩
+  · rename_i h
+    refine iff_of_false (by decide) ?_
+    rintro ⟨done, quiet, short⟩
+    exact h ⟨done, quiet, by omega, by omega⟩
+
+theorem abandonShortfall : AbandonShortfall := by
+  intro goal s final idle finalFees enabled t fees claimed bids last hist
+  obtain ⟨_, _, short⟩ := (abandonGuard goal s final idle finalFees).mp enabled
+  have capacity := fundingCapacity goal s t fees claimed bids hist
+  omega
+
+theorem abandonBalances : AbandonBalances := by
+  intro goal s final idle finalFees nextGoal u exit
+  unfold abandon at exit
+  split at exit
+  · cases exit
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · contradiction
+
+theorem abandonHistory : AbandonHistory := by
+  intro goal s final idle finalFees nextGoal u t fees claimed bids exit hist
+  obtain ⟨mode, matched, coin, carry, pending, burn⟩ :=
+    abandonBalances goal s final idle finalFees nextGoal u exit
+  subst nextGoal
+  obtain ⟨quote, _, _, after⟩ := balancedHistory 0 u t fees claimed bids hist
+  obtain ⟨fixed, held, burned⟩ := after (Nat.zero_le _)
+  refine ⟨by omega, by omega, fixed.trans matched, held.trans coin, ?_, ?_⟩
+  · intro done quiet remaining
+    simp [abandon]
+  · intro r
+    obtain ⟨full, _, _, _, _, burnedAll⟩ := burningRound 0 t r (Nat.zero_le _)
+    exact ⟨full, burnedAll⟩
+
 end Percolator.Futarchy.Seed.Proofs

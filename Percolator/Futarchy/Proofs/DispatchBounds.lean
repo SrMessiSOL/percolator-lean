@@ -80,6 +80,11 @@ private theorem activateRow : ChecksInside Seed.activate := by
   refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
   dsl_bounded Seed.activateHandler s t
 
+private theorem abandonRow : ChecksInside Seed.abandon := by
+  refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
+  refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
+  dsl_bounded Seed.Shortfall.handler s t
+
 private theorem sellRow : ChecksInside Spot.sell := by
   refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
   exact .exactly _ _ (.signed _ _ _ _ fun s t => (spotSwapBounds false s t).1)
@@ -155,7 +160,7 @@ theorem allRows : ∀ r ∈ Timed.rows, ChecksInside r.2 := by
   simp only [Timed.rows, List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact settleRow
   · exact cancelRow
   · exact createRow
@@ -185,6 +190,7 @@ theorem allRows : ∀ r ∈ Timed.rows, ChecksInside r.2 := by
   · exact settleAuctionRow
   · exact payoutRow
   · exact activateRow
+  · exact abandonRow
 
 end DispatchBounds
 

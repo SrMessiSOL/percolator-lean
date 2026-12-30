@@ -1,5 +1,5 @@
 import LeanSVM.Verify.DispatchRows
-import Percolator.Futarchy.Impl.SeedPool
+import Percolator.Futarchy.Impl.Shortfall
 import Percolator.Futarchy.Impl.Resolve
 import Percolator.Futarchy.Impl.ClaimTrade
 import Percolator.Futarchy.Impl.SpotTrade
@@ -155,6 +155,11 @@ def activate (input : Ptr) : SolanaM Unit :=
     (fun i => Handler.entryPda (lpAuthority.storedBump Activate.config Percolator.Reward.Rec.Reward.pdaBumpOff)
       activateHandler Err.invalidArgument (input := i)) Err.invalidArgument input)
 
+def abandon (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Start.count
+    (fun i => Handler.entryPda (startAuthority.storedBump Start.config Percolator.Reward.Rec.Reward.pdaBumpOff)
+      Shortfall.handler Err.invalidArgument (input := i)) Err.invalidArgument input)
+
 end Percolator.Futarchy.Seed
 
 namespace Percolator.Futarchy.Timed
@@ -199,7 +204,7 @@ def rows : CheckedDispatch.OpcodeRows :=
    (11, start), (12, LP.release), (13, LP.redeemBase), (14, LP.redeemQuote), (15, Live.exchange),
    (16, configure), (17, issue), (18, observe), (19, sealDecision), (20, openRealm), (21, propose),
    (22, Live.emptyClaim), (23, Seed.initAuction), (24, Seed.startAuction), (25, Seed.bid),
-   (26, Seed.settleAuction), (27, Seed.payout), (28, Seed.activate)]
+   (26, Seed.settleAuction), (27, Seed.payout), (28, Seed.activate), (29, Seed.abandon)]
 
 def dispatch (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.dispatchRows rows Err.invalidInstructionData input)
