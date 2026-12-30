@@ -565,3 +565,6 @@ import Percolator.Verify.FutarchyProjection
 import Percolator.Verify.FutarchyFrontBridge
 import Percolator.Verify.FutarchyPinnedIR
 import Percolator.Futarchy.Proofs.Shortfall
+import Percolator.Verify.FutarchyReturnIR
+import Percolator.Verify.CpiBoundsAlloc
+import Percolator.Verify.CpiBoundsResize

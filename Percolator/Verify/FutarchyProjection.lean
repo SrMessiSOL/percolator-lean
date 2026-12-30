@@ -1,3 +1,5 @@
+import Percolator.Verify.FutarchySweeps
+import Percolator.Verify.FutarchyBidFrames
 import Percolator.Verify.FutarchyEffects
 import Percolator.Verify.FutarchyOpening
 import Percolator.Futarchy.Proofs.ClaimBounds
@@ -78,9 +80,12 @@ private theorem largeWrites (live : Funded pid c) {y : Query.Inputs (Fin n)}
     {h : Handler k (Fin n) len α β} {v : α} {new : β} (large : LargeTargets h)
     (saw : Saw y c ms sg ix pid) (sat : ∀ p ∈ h.specs, p.2.Sat y p.1)
     (wrote : Wrote c e pid (List.ofFn fun i => (y.key (h.targets i), (h.fields i v c.slot new).words)))
-    (same : ∀ j, d.accts j = e.accts j) :
+    (frame : ∀ j, d.accts j = e.accts j ∨
+      (144 < (c.acctOrEmpty j).data.size ∧ 144 < (d.acctOrEmpty j).data.size)) :
     Funded pid d ∧ project pid c = project pid d := by
   refine preserveHidden live fun j => ?_
+  rcases (frame j).symm with ⟨left, right⟩ | same
+  · exact .inr ⟨largeRecord left, largeRecord right⟩
   by_cases hit : ∃ i, j = y.key (h.targets i)
   · obtain ⟨i, rfl⟩ := hit
     obtain ⟨p, mem, pos, owned, long⟩ := large i
@@ -90,7 +95,7 @@ private theorem largeWrites (live : Funded pid c) {y : Query.Inputs (Fin n)}
     have old : c.acctOrEmpty (y.key (h.targets i)) = a := by simp only [Chain.acctOrEmpty, got]
     let words := (h.fields i v c.slot new).words
     have now : d.accts (y.key (h.targets i)) = some { a with data := afterWrites a words } :=
-      (same _).trans (wrote.written _ (List.mem_ofFn.mpr ⟨i, rfl⟩) a got)
+      same.trans (wrote.written _ (List.mem_ofFn.mpr ⟨i, rfl⟩) a got)
     right
     rw [old] at size
     refine ⟨largeRecord (old.symm ▸ size), largeRecord ?_⟩
@@ -116,7 +121,7 @@ private theorem ordinary (h : UInt64 → Handler k (Fin n) len α β)
     after, same, _, _⟩ := Handler.ran h safe.2 safe.1 bounds inner fits
   rw [quiet] at after
   cases after
-  exact largeWrites live large saw sat wrote same
+  exact largeWrites live large saw sat wrote (fun j => .inl (same j))
 
 private theorem signedRow (h : PdaSigner (Fin n) → UInt64 → Handler k (Fin n) len α β)
     {gate : PdaGate (Fin n)} {owned : gate.seeds.prog = .program}
@@ -131,7 +136,38 @@ private theorem signedRow (h : PdaSigner (Fin n) → UInt64 → Handler k (Fin n
     after, same, _, _, _⟩ := Handler.ran_pda h (fun s => (safe s).2) (fun s => (safe s).1) bounds inner fits
   rw [quiet] at after
   cases after
-  exact largeWrites live (large _) saw sat wrote same
+  exact largeWrites live (large _) saw sat wrote (fun j => .inl (same j))
+
+/-- The pool is large. The two SPL token accounts preserve their exact
+    sizes across the classic transfer. No replay premise is used. -/
+theorem projectSweep (isQuote : Bool) (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (ran : RanCalling (if isQuote then Spot.collectQuote else Spot.collectBase) c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  have row : (if isQuote then Spot.collectQuote else Spot.collectBase) =
+      exactly Spot.Sweep.count
+        (Handler.entryPda
+          ((Spot.authorityOf Spot.Sweep.pool Spot.Sweep.authority).storedBump Spot.Sweep.pool Spot.Pool.bumpOff)
+          (Spot.Sweep.handler isQuote) Err.invalidArgument) Err.invalidArgument := by
+    cases isQuote
+    · change Spot.collectBase = _
+      exact funext fun _ => DslEvent.verifiedBody_eq ..
+    · change Spot.collectQuote = _
+      exact funext fun _ => DslEvent.verifiedBody_eq ..
+  rw [row] at ran
+  obtain ⟨_, inner⟩ := RanCalling.exactly bounds ran (by decide)
+  obtain ⟨count, v, new, b, before, done, saw, _, sat, _, _, _, at_, memory, low, _, _, _, policy,
+    _, caller, privileges, lens, _, wrote, after, agree, _⟩ :=
+    Handler.ran_pda (Spot.Sweep.handler isQuote)
+      (fun s => (Proofs.spotSweepBounds isQuote s c.slot).2)
+      (fun s => (Proofs.spotSweepBounds isQuote s c.slot).1) bounds inner (by decide)
+  let idx := prefixIndex Spot.Sweep.count count
+  have inj : ∀ i j, idx i = idx j → i = j := fun i j same => Fin.ext (by
+    have := congrArg Fin.val same
+    exact this)
+  have frame := sweepFrame b idx (fun i => (at_ i).1) inj memory low policy caller privileges lens
+    (v := v) (new := new) after agree
+  refine largeWrites live ?_ saw sat wrote frame
+  exact fun _ => ⟨_, List.Mem.head _, rfl, rfl, by decide⟩
 
 private theorem startRow (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
     (ran : RanCalling Timed.start c ms sg ix pid d calls) :
@@ -303,7 +339,10 @@ private theorem issueRow (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid 
   exact freshDecision live created rest
 
 /-- The remaining projection obligations are exactly these CPI rows. -/
-def pendingRows : List UInt8 := [3, 4, 5, 7, 8, 9, 10, 13, 14, 15, 24, 25, 26, 27, 28, 29]
+def pendingRows : List UInt8 := [3, 4, 5, 7, 8, 13, 14, 15, 24, 26, 28, 29]
+
+/-- Keep the independently proved transfers in the signed replay as regression controls. -/
+def replayRows : List UInt8 := [9, 10, 25, 27] ++ pendingRows
 
 /-- Only reachable, committed transactions on the outstanding rows
     need a non-interference argument for the proposal ledger. -/
@@ -338,8 +377,8 @@ private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row
   · exact quiet (bindRow bounds live ran)
   · exact quiet (rest (by decide))
   · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
+  · exact quiet (projectSweep false bounds live ran)
+  · exact quiet (projectSweep true bounds live ran)
   · exact quiet (startRow bounds live ran)
   · exact quiet (releaseRow bounds live ran)
   · exact quiet (rest (by decide))
@@ -354,9 +393,9 @@ private theorem projectRow (row : UInt8 × (Ptr → SolanaM Unit)) (member : row
   · exact quiet (emptyRow bounds live ran)
   · exact quiet (initRow bounds live ran)
   · exact quiet (rest (by decide))
+  · exact quiet (projectBid bounds live ran)
   · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
-  · exact quiet (rest (by decide))
+  · exact quiet (projectPayout bounds live ran)
   · exact quiet (rest (by decide))
   · exact quiet (rest (by decide))
 

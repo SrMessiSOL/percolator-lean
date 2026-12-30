@@ -14,7 +14,7 @@ open LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.LowerIRBridge
 open LeanSVM.Compiler.DataLenBounds
 
 /-- A memory-checked run up to a continuation, including nested callees.
-    These rules only cover plain statements, jumps and single-result calls.
+    These rules cover plain statements, jumps and both helper return forms.
     Any other instruction must be left to a separate proof. -/
 inductive Checked (p : Program) (l : DataLenLayout) : IRCursor → IRCursor → Prop
   | stop (c : IRCursor) : Checked p l c c
@@ -42,6 +42,21 @@ inductive Checked (p : Program) (l : DataLenLayout) : IRCursor → IRCursor → 
       ret.Ret rv mem env →
       Checked p l { c with stmts := rest, st := hostResult c.st dst rv mem, env := env } endAt →
       Checked p l c endAt
+  | callTagWord {c : IRCursor} {t w : VReg} {lbl : String} {args : Array VReg}
+      {rest : List Stmt} {f : Func} {b : Block} {ret : IRCursor} {tag word : UInt64}
+      {mem : UInt64 → UInt8} {env : SvmMeta} {endAt : IRCursor} :
+      c.stmts = .callTagWord t w lbl args :: rest →
+      findHelper? p.helpers.toList lbl = some f → (args.size == f.params.size) = true →
+      findBlock? f.blocks.toList 0 = some b →
+      Checked p l
+        { func := f, bid := 0, stmts := b.stmts.toList
+          st := initFuncIRState f (args.toList.map c.st.vregs) c.st.mem (c.st.stackPtr + 4096)
+            c.st.rodataBase c.st.rodataBytes
+          env := c.env } ret →
+      ret.RetTagWord tag word mem env →
+      Checked p l { c with stmts := rest, st := ((c.st.setMem mem).setVReg t tag).setVReg w word,
+                           env := env } endAt →
+      Checked p l c endAt
 
 variable {p : Program} {l : DataLenLayout} {a b c : IRCursor}
 
@@ -52,6 +67,7 @@ theorem Checked.run (h : Checked p l a b) : IRSegs p a b := by
   | plain hs hp he _ _ ih => exact .step (.plain hs hp he) ih
   | jump h0 hf ht hb ha _ ih => exact .step (.jump h0 hf ht hb ha) ih
   | call hs hf ha hb _ hr _ sub tail => exact .step (.call hs hf ha hb sub hr) tail
+  | callTagWord hs hf ha hb _ hr _ sub tail => exact .step (.callTagWord hs hf ha hb sub hr) tail
 
 theorem Checked.trans (h : Checked p l a b) (k : Checked p l b c) : Checked p l a c := by
   induction h with
@@ -59,5 +75,6 @@ theorem Checked.trans (h : Checked p l a b) (k : Checked p l b c) : Checked p l 
   | plain hs hp he safe _ ih => exact .plain hs hp he safe (ih k)
   | jump h0 hf ht hb ha _ ih => exact .jump h0 hf ht hb ha (ih k)
   | call hs hf ha hb sub hr _ _ tail => exact .call hs hf ha hb sub hr (tail k)
+  | callTagWord hs hf ha hb sub hr _ _ tail => exact .callTagWord hs hf ha hb sub hr (tail k)
 
 end Percolator.Futarchy.Optimized
