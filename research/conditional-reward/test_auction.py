@@ -127,3 +127,23 @@ class AuctionTests(unittest.TestCase):
             settle(POLICY, [(book(9), NO)])
         with self.assertRaises(ValueError):
             settle(POLICY, [(YES + (buy("s", 5, 1),), NO)])
+
+    def test_valid_to_ambiguous_in_both_trials(self):
+        before = [(NO, YES)]
+        after = [(NO + (sell("new", 4, 1),), YES)]
+        self.assertEqual(compared(POLICY, before), ("PASS", "PASS"))
+        self.assertEqual(peaks(profile(POLICY.ticks, after[0][0]), 1), [4, 5, 6])
+        self.assertEqual(compared(POLICY, after), ("VOID", "INDETERMINATE"))
+        a = settle(POLICY, after)
+        self.assertEqual(a.fees_future.total(), 0)
+        self.assertEqual(a.returned_coin["new"], 1)
+        self.assertEqual(a.returned_quote["new"], escrow(POLICY, after)[0]["new"])
+
+    def test_rounding_and_fee_sensitivity(self):
+        for bps in (1, 5, 10, 25):
+            r = Trial((1, 2), (ROUND,), 1, Fraction(bps, 10000), 10**12)
+            self.assertEqual(r.charge(1, 10_000 * 10**6), bps * 10**6)
+            self.assertEqual(r.charge(1, 1), 1)
+            self.assertEqual(int(r.rate * 1), 0)
+            for lots in range(1, 101):
+                self.assertGreaterEqual(lots * r.charge(1, 1), r.charge(1, lots))

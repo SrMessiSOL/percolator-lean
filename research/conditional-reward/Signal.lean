@@ -191,6 +191,21 @@ theorem bilateralExample :
     rejectionSale (signal ticks yes (extra :: no)) 2 2 = some (0, 2) := by
   decide
 
+private def blurred : List Entry := .peer (.ask 4 1) :: no
+
+/-- With the higher book on the approval side, one added lot can
+    remove a previously decisive observation. Ticks 4, 5 and 6 all
+    maximize volume against rejection at 5. Even comparing the extrema
+    leaves the direction undecided. -/
+theorem ambiguousVeto :
+    signal ticks no yes = some .approval ∧
+    reference ticks blurred = none ∧
+    volume (peers blurred) 4 = 1 ∧
+    volume (peers blurred) 5 = 1 ∧
+    volume (peers blurred) 6 = 1 ∧
+    ticks.all (fun p => decide (volume (peers blurred) p ≤ 1)) = true ∧
+    reference ticks yes = some 5 := by decide
+
 theorem missingEvidence :
     reference ticks [.reward 1200 1200, .peer (.ask 5 1)] = none ∧
     reference ticks [.peer (.bid 6 1), .peer (.ask 5 1)] = none ∧
@@ -208,4 +223,5 @@ end ConditionalReward.Signal
 #print axioms ConditionalReward.Signal.Peer.noCross
 #print axioms ConditionalReward.Signal.Peer.protocolIndependent
 #print axioms ConditionalReward.Signal.Peer.bilateralExample
+#print axioms ConditionalReward.Signal.Peer.ambiguousVeto
 #print axioms ConditionalReward.Signal.Peer.missingEvidence

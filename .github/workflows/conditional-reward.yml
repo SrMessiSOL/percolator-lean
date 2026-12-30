@@ -28,10 +28,12 @@ jobs:
           lean --version
           if grep -nE '\b(sorry|admit|axiom|native_decide)\b' *.lean; then exit 1; fi
           rc=0
+          export LEAN_PATH="$PWD"
           for proof in *.lean; do
-            if [[ "$proof" == Bridge.lean ]]; then continue; fi
-            lean -DwarningAsError=true "$proof" || rc=1
+            if [[ "$proof" == Bridge.lean || "$proof" == Link.lean ]]; then continue; fi
+            lean -DwarningAsError=true -o "${proof%.lean}.olean" "$proof" || rc=1
           done
+          lean -DwarningAsError=true Link.lean || rc=1
           exit "$rc"
       - name: Exercise books, settlement and expiry
         if: ${{ !cancelled() }}

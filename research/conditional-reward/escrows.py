@@ -56,9 +56,13 @@ class Session:
 
 class Hold:
     """Accounting for one decision + one veto. Funds are already net of all debts."""
-    def __init__(self, key, clock, start, free, proposal, veto):
+    def __init__(self, key, clock, start, free, proposal, veto, proposal_trial, veto_trial):
         require(start >= clock.genesis and clock.safe(), "unsafe activation window")
         require(min(proposal, veto) > 0 and proposal + veto <= free, "both pots required")
+        for trial, budget in [(proposal_trial, proposal), (veto_trial, veto)]:
+            require(sum(r.slots for r in trial.schedule) == clock.vote, "wrong voting period")
+            require(sum(r.pot for r in trial.schedule) <= budget, "underfunded schedule")
+        self.proposal_trial, self.veto_trial = proposal_trial, veto_trial
         self.key, self.clock, self.end = key, clock, start + clock.vote
         self.free, self.proposal, self.veto = free - proposal - veto, proposal, veto
         self.deadline = clock.apply_deadline(self.end)
@@ -68,7 +72,8 @@ class Hold:
 
     def finish(self, slot, decision):
         require(self.proposal and decision.key == self.key and self.last <= slot and
-                decision.end == self.end and decision.budget == self.proposal and
+                decision.end == self.end and decision.start == self.end - self.clock.vote and
+                decision.trial == self.proposal_trial and decision.budget == self.proposal and
                 slot >= self.end, "wrong settlement")
         self.approved = decision._settle(slot).outcome == "PASS"
         # Fees are segregated for future Reward cycles, never credited to either cap.
@@ -85,11 +90,12 @@ class Hold:
         self.deadline = self.activate
         self.last = slot
 
-    def start_veto(self, key, slot, trial):
+    def start_veto(self, key, slot):
         require(key == self.key and self.last <= slot and self.approved and
                 self.session is None and slot + self.clock.vote < self.deadline,
                 "wrong target or too late")
-        self.session = Session(("veto", self.key), trial, slot, slot + self.clock.vote, self.veto)
+        self.session = Session(("veto", self.key), self.veto_trial, slot,
+                               slot + self.clock.vote, self.veto)
         self.last = slot
         return self.session
 

@@ -20,7 +20,7 @@ def recorded(session, pair):
 
 
 def decided(pair):
-    h = Hold(KEY, CLOCK, 0, 200, 100, 100)
+    h = Hold(KEY, CLOCK, 0, 200, 100, 100, POLICY, POLICY)
     decision = recorded(Session(KEY, POLICY, 0, 80, 100), pair)
     h.finish(80, decision)
     return h
@@ -29,7 +29,7 @@ def decided(pair):
 class VetoTests(unittest.TestCase):
     def test_funding_and_tight_clock(self):
         with self.assertRaises(ValueError):
-            Hold(KEY, CLOCK, 0, 199, 100, 100)
+            Hold(KEY, CLOCK, 0, 199, 100, 100, POLICY, POLICY)
         self.assertTrue(CLOCK.safe())
         self.assertFalse(Clock(0, 32, 4, 80).safe())
         self.assertEqual(min(CLOCK.activation(s) - s - 1 for s in range(32)), 128)
@@ -46,8 +46,8 @@ class VetoTests(unittest.TestCase):
         h.schedule(KEY, 95)
         self.assertEqual(h.activate, 224)
         with self.assertRaises(ValueError):
-            h.start_veto(OTHER, 96, POLICY)
-        veto = recorded(h.start_veto(KEY, 96, POLICY), PASS)
+            h.start_veto(OTHER, 96)
+        veto = recorded(h.start_veto(KEY, 96), PASS)
         with self.assertRaises(ValueError):
             h.finish_veto(176, OTHER)
         receipt = h.finish_veto(176, KEY)
@@ -72,7 +72,7 @@ class VetoTests(unittest.TestCase):
                 h.schedule(KEY, 95)
         h = decided(PASS)
         h.schedule(KEY, 95)
-        veto = recorded(h.start_veto(KEY, 96, POLICY), VOID)
+        veto = recorded(h.start_veto(KEY, 96), VOID)
         receipt = h.finish_veto(176, KEY)
         self.assertEqual(receipt.returned_quote, veto.cash)
         self.assertEqual(receipt.returned_coin, veto.stock)
@@ -89,7 +89,7 @@ class VetoTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             h.expire(last + 1)
         with self.assertRaises(ValueError):
-            h.start_veto(KEY, h.deadline - 80, POLICY)
+            h.start_veto(KEY, h.deadline - 80)
         h.expire(h.deadline)
         self.assertEqual(h.free, 110)
         h = decided(PASS)
@@ -99,7 +99,7 @@ class VetoTests(unittest.TestCase):
 
     def test_before_scheduling(self):
         h = decided(PASS)
-        recorded(h.start_veto(KEY, 81, POLICY), PASS)
+        recorded(h.start_veto(KEY, 81), PASS)
         h.finish_veto(161, KEY)
         with self.assertRaises(ValueError):
             h.schedule(KEY, 162)
@@ -122,7 +122,7 @@ class VetoTests(unittest.TestCase):
         for scenario in ("refund", "trade"):
             h = decided(PASS)
             h.schedule(KEY, 95)
-            veto = recorded(h.start_veto(KEY, 96, POLICY), PASS)
+            veto = recorded(h.start_veto(KEY, 96), PASS)
             with self.assertRaises(ValueError):
                 h.finish_veto(224, KEY)
             h.expire(224, late_trial=scenario)
@@ -135,3 +135,13 @@ class VetoTests(unittest.TestCase):
             else:
                 self.assertEqual(h.free, 20)
                 self.assertGreater(veto.result.fees_future.total(), 0)
+
+    def test_terms_are_precommitted(self):
+        with self.assertRaises(ValueError):
+            Hold(KEY, CLOCK, 0, 200, 100, 100, POLICY, trial(ROUND, ROUND))
+        h = Hold(KEY, CLOCK, 0, 200, 100, 100, POLICY, POLICY)
+        with self.assertRaises(ValueError):
+            h.finish(80, Session(KEY, POLICY, 1, 81, 100))
+        other = trial(type(ROUND)(80, 10, 2))
+        with self.assertRaises(ValueError):
+            h.finish(80, Session(KEY, other, 0, 80, 100))
