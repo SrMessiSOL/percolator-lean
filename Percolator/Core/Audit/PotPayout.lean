@@ -70,7 +70,8 @@ def Call.amount : {pot : Pot} → Call pot → UInt64
 
 /-! ### When it works -/
 
-/-- The market's sums fit their fields, so that what it can pay can be counted. -/
+/-- The market's sums fit their fields, so that what it can pay can be counted. Every market of the program meets this.
+    It is asked because the program's count of the funds is refused beyond that, on a market with impossible numbers. -/
 def Countable (m : Rec.Market) : Prop := funds m ≤ most ∧
   min (m.insurance.toNat + m.insFronted.toNat) most * m.maxFrontBps.toNat / BPS_DEN.toNat ≤ most
 

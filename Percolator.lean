@@ -348,6 +348,7 @@ import Percolator.Core.Proofs.FundingArith
 import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Core.Audit.Headline
+import Percolator.Core.Audit.NoRug
 import Percolator.Core.Proofs.Headline
 import Percolator.Core.Proofs.Margin
 import Percolator.Core.Proofs.CrossMargin

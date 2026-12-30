@@ -36,7 +36,7 @@ A matcher is a program that a portfolio's owner may name. `TestMatcher` and `noo
 **No rug.** While a position is open, nobody can withdraw the money it needs: not its owner, not another trader, and not
 whoever funded the insurance. That money can only go through price moves, trades and fees, or when a market ends. Not
 covered: the buffer, whose key can still take all of it at any time, and the part above the maintenance margin, which
-price moves in another market can take ([NoRug](Percolator/Core/Audit/Headline.lean), at the end of the page).
+price moves in another market can take ([NoRug](Percolator/Core/Audit/NoRug.lean)).
 
 * [Headline](Percolator/Core/Audit/Headline.lean): what holds for capital, isolation, new markets and the pools.
 * [Never](Percolator/Core/Audit/Never.lean): what never happens.
