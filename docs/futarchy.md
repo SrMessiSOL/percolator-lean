@@ -188,22 +188,56 @@ Insurance and Incentives builds in `build/` (see
 ```sh
 lake build --wfail Percolator.FutarchyModule Percolator.Verify.ImplCheck.Futarchy \
   Percolator.Futarchy.Proofs.FeeAuction Percolator.Futarchy.Proofs.DispatchArity \
-  Percolator.Futarchy.Proofs.DispatchBounds Percolator.Verify.FutarchyGovernanceBridge
+  Percolator.Futarchy.Proofs.DispatchBounds Percolator.Futarchy.Proofs.Shortfall \
+  Percolator.Verify.FutarchyProjection Percolator.Verify.FutarchyFrontBridge
 lake build lean-svm:lean-svm
 compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
 lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch \
   -o build/futarchy.so --certify
 python3 -m pip install solders==0.29.0
+export FUTARCHY_FRAMES=build/futarchy-frames.jsonl
+: > "$FUTARCHY_FRAMES"
 python3 -B scripts/test_fee_auctions.py --build build -v
 python3 -B scripts/test_futarchy_execution.py --build build -v
+lake env lean -DwarningAsError=true --run scripts/FutarchyFrameReplay.lean "$FUTARCHY_FRAMES"
 ```
 
 The tests check the upstream binaries against the repository's recorded hashes.
-The arithmetic results in [FeeAuction](../Percolator/Futarchy/Proofs/FeeAuction.lean)
-refer to a natural-number model of settlement. They do not prove refinement
-of the executable handlers or SPL transfers. The dispatch proofs concern
-source-level account counts and guarded reads. Compiler certification and
-the optional optimized-IR read-bounds check are separate obligations.
+[FeeAuction](../Percolator/Futarchy/Proofs/FeeAuction.lean) proves accounting
+in natural numbers. [Shortfall](../Percolator/Futarchy/Proofs/Shortfall.lean)
+relates the checked 64-bit calculation for op 29 to that model, including
+overflow, the strict funding inequality and coverage of pending receipts.
+It also checks the requested writes and burn call, the activation balances
+and the return to Reward auction opening and settlement. These are handler-level properties.
+Input acquisition, an external program executing a burn, and final
+transaction commitment require separate evidence.
+
+### Proposal histories and vetoes
+
+The proof reads actual writes for realm creation (20), proposal creation
+(21), resolution (0) and veto (1). The [projection](../Percolator/Verify/FutarchyProjection.lean)
+exhausts the 30 production rows. Fourteen are proved directly. For the
+remaining sixteen, the proof needs preservation of the realm and proposal
+ledger across the entire CPI instruction, including nested invocations.
+
+* `proposalUsedOnce` rules out using a proposal number twice under the
+  same Incentives configuration, even across different supported actions,
+  account reaping or intervening transactions. The general result depends
+  on `ProjectsCalls`, reduced to `CpiFrames` by `projectsCallsOfCpiFrames`.
+* `proposalUsedOnceOnTrace` uses a finite check instead. Every relevant
+  committed instruction, starting at deployment, must be linked to its
+  real pre-state, account list and post-state by the recorded history.
+  A writable realm or proposal on either side fails the check, even if
+  the account was left unchanged. Read-only keys use the commit rule.
+* The commands above replay this same predicate against writable accounts
+  from signed LiteSVM tests. The exporter uses compiled transaction
+  permissions and accepts one observed instruction per transaction, plus
+  compute budget instructions. It records only successful calls. The Lean
+  reader requires at least one committed frame for each of the sixteen
+  CPI opcodes. It also checks that removing a realm or introducing a
+  proposal fails.
+  A replay checks the captured pairs. It cannot establish the completeness
+  of an arbitrary exported history or discharge `CpiFrames` universally.
 
 ### Checking optimized reads
 
@@ -213,17 +247,41 @@ After building `build/futarchy.so`, run the release check from the repository ro
 bash scripts/check_futarchy_read_bounds.sh build
 ```
 
-The command rebuilds the program with the pinned strict compiler, compares
-every ELF byte, searches up to 32 slots and requires the original
-`checkDataLenBounds` to accept the certificate. `timedMinimumSlots` establishes
-the two-slot minimum for successful source instructions, with opcode 0 as
-the witness. The search limit is not an assumption that every call supplies
-32 accounts. Failed or malformed calls are not covered by that theorem.
+The command rebuilds the program with the pinned strict compiler and compares
+every ELF byte. It checks the optimized program produced by that same invocation.
+
+1. [The walk](../Percolator/Verify/FutarchyWalkIR.lean) covers the account
+   count, markers, lengths, padded strides, loop and instruction length.
+   It uses the serialized layout with intact full account headers and
+   instruction framing. It does not cover compact duplicate-account entries.
+2. [The dispatcher](../Percolator/Verify/FutarchyFrontIR.lean) covers the
+   opcode byte, every comparison, empty and unknown instructions, the tagged
+   call selected and both count checks for each helper. The
+   [bridge](../Percolator/Verify/FutarchyFrontBridge.lean) compares all
+   constants with the declared source counts. A successful count check
+   stops at the first body block. Mutations of the length offset, branch
+   and retirement count must each be rejected.
+3. The release check still searches up to 32 slots and requires the original
+   `checkDataLenBounds` to accept the certificate. `timedMinimumSlots`
+   establishes a two-slot minimum for successful source instructions with
+   opcode 0 as the witness. This does not assume 32 accounts per call or
+   cover malformed inputs.
+
+[The obstruction theorem](../Percolator/Verify/FutarchyPinnedIR.lean)
+uses the pinned checker's cursor invariant. For a valid serialized input
+selecting a helper with CPI, the verified path reaches the tagged call.
+The checker requires a contract there and forbids such a contract for
+that helper. The replay tests opcode 3 as a witness to the dispatcher
+shape. The argument applies at any search depth for certificates covering
+such an input. This explains a limitation of the checker without implying
+that any of these reads is invalid. Whole-program certification still needs
+sound handling of CPI helpers, allocation and PDA syscalls, as well as
+the remainder of the handler bodies.
 
 | Exit | Meaning |
 | --- | --- |
 | 0 | Exact ELF with an accepted bounds certificate and a compatible minimum |
-| 1 | Artifact mismatch or invocation error |
+| 1 | Artifact mismatch, failed structural check, failed control or invocation error |
 | 2 | No accepted certificate. Keep release blocked. |
 
 Build failures also stop the command. A missing certificate is inconclusive

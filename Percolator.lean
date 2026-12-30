@@ -561,3 +561,7 @@ import Percolator.Futarchy.Proofs.SpotBounds
 import Percolator.Futarchy.Proofs.SpotMath
 import Percolator.Verify.FutarchyGovernanceBridge
 import Percolator.Futarchy.Proofs.FeeAuction
+import Percolator.Verify.FutarchyProjection
+import Percolator.Verify.FutarchyFrontBridge
+import Percolator.Verify.FutarchyPinnedIR
+import Percolator.Futarchy.Proofs.Shortfall

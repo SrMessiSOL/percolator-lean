@@ -1,12 +1,14 @@
 import Lean
 import LeanSVM.Compiler.CertifyDriver
 import LeanSVM.Compiler.DataLenBoundsCertify
+import Percolator.Verify.FutarchyPinnedIR
 
 /-!
 Check the exact optimized program from the strict compiler. Search up to 32
 account slots, then replay the original VC. Keep the checker's minimum slot
 precondition separate from the search limit. No synthetic helper contracts,
-IR substitutions, compiler patches or alternative entry points.
+IR substitutions, compiler patches or alternative entry points. The separate
+walk proof covers the exact entry prefix and cannot authorize the full ELF.
 -/
 set_option autoImplicit false
 open Lean LeanSVM.Compiler LeanSVM.Compiler.DataLenBounds
@@ -24,19 +26,6 @@ theorem accepted {p : Program} {arity : Nat} {c : DataLenBoundsCert}
   have ok := (Option.filter_eq_some_iff.mp h).2
   simpa only [Bool.and_eq_true, decide_eq_true_eq] using ok
 
-/-- A CPI in a helper disqualifies its contract at every search depth.
-    This says nothing about whether a particular call site is reachable. -/
-theorem helperContract {p : Program} {c : DataLenBoundsCert} {f : Func}
-    {label : String} {hc : FuncDataLenCert}
-    (h : checkDataLenBounds c p = true)
-    (member : (label, hc) ∈ c.helpers)
-    (lookup : p.helpers.toList.find? (fun g => g.labelPrefix == label) = some f) :
-    funcHasNoCpi f = true := by
-  simp only [checkDataLenBounds, Bool.and_eq_true, List.all_eq_true] at h
-  have checked := h.2 (label, hc) member
-  simp only [lookup, Bool.and_eq_true] at checked
-  exact checked.1
-
 /-- Independent of the slot count, rank, register facts and helper contracts. -/
 theorem unsupportedSyscall (slots rank : Nat) (helpers : List Func) (contracts : HelperCerts)
     (env : DataLenEnv) (dest : Option VReg) (sym : String) (args : Array VReg)
@@ -44,22 +33,6 @@ theorem unsupportedSyscall (slots rank : Nat) (helpers : List Func) (contracts :
     (c : isStackOutSyscall sym = false) (d : isCpiSyscall sym = false) :
     checkAndStepStmt slots rank helpers contracts env (.syscall dest sym args) = none := by
   simp [checkAndStepStmt, checkAndStepStmtCore, a, b, c, d]
-
-/-- The checker cannot select any helper contract for a call to a procedure
-    containing CPI. This is independent of the arity and inference depth. -/
-theorem noCpiLookup {p : Program} {c : DataLenBoundsCert} {f : Func}
-    {label : String} (rank : Nat) (env : DataLenEnv) (args : Array VReg)
-    (valid : checkDataLenBounds c p = true)
-    (lookup : p.helpers.toList.find? (fun g => g.labelPrefix == label) = some f)
-    (invokes : funcHasNoCpi f = false) :
-    c.helpers.find? (fun pair => pair.1 == label && callAccepts rank env f args pair.2) = none := by
-  apply List.find?_eq_none.mpr
-  rintro ⟨name, hc⟩ mem
-  by_cases eq : name = label
-  · subst name
-    have impossible := helperContract valid mem lookup
-    simp [invokes] at impossible
-  · simp [eq]
 
 /-- Direct calls are reported independently of the certificate's control-flow
     facts. A syntactic site alone is not a witness of runtime reachability. -/
@@ -178,6 +151,31 @@ def target : String → Option Target
   | "matcher" => some ⟨`Percolator.TestMatcher, `Percolator.TestMatcher.entry, 1⟩
   | _ => none
 
+/-- Negative control for the prefix checker. Only this control sees the mutated
+    helper. No inference or compilation uses it. -/
+def alteredStride (p : Program) : Program :=
+  { p with helpers := p.helpers.map fun f =>
+    if f.labelPrefix == "fn_1_" then
+      { f with blocks := f.blocks.map fun b =>
+        if b.id == 2 then { b with stmts := b.stmts.setIfInBounds 0 (.load .b8 8 0 88) }
+        else b }
+    else f }
+
+/-- Change the first later branch and the minimum for the retirement
+    instruction independently. The controls never reach the release VC. -/
+def alteredRoute (p : Program) : Program :=
+  { p with entry := { p.entry with blocks := p.entry.blocks.map fun b =>
+      if b.id == 3 then { b with term := .brCmpImm .ne 10 2 5 #[] 6 #[] }
+      else b } }
+
+def alteredCount (p : Program) : Program :=
+  { p with helpers := p.helpers.map fun f =>
+      if f.labelPrefix == "fn_2_" then
+        { f with blocks := f.blocks.map fun b =>
+            if b.id == 0 then { b with term := .brCmpImm .ult 1 11 1 #[] 2 #[] }
+            else b }
+      else f }
+
 end FutarchyReadBounds
 
 open FutarchyReadBounds
@@ -206,6 +204,33 @@ def main (args : List String) : IO UInt32 := do
       IO.eprintln s!"ELF mismatch for {t.entry}"
       return 1
     IO.println s!"Exact strict ELF {t.entry} ({r.elfBytes.size} bytes)"
+    if key == "futarchy" then
+      unless Percolator.Futarchy.Optimized.checkWalk r.optProg do
+        IO.eprintln "Walk certificate does not match the optimized entry or helpers"
+        return 1
+      if Percolator.Futarchy.Optimized.checkWalk (alteredStride r.optProg) then
+        IO.eprintln "Walk certificate accepted a changed length offset"
+        return 1
+      unless Percolator.Futarchy.Optimized.checkRoutes r.optProg do
+        IO.eprintln "Opcode routing does not match the optimized dispatcher"
+        return 1
+      unless Percolator.Futarchy.Optimized.checkCounts r.optProg do
+        IO.eprintln "Some arity checks do not match the optimized handlers"
+        for route in Percolator.Futarchy.Optimized.routes do
+          if let some f := ProgramRefinement.findHelper? r.optProg.helpers.toList route.label then
+            unless Percolator.Futarchy.Optimized.Arity.accepts f route.opcode do
+              IO.eprintln s!"Unmatched arity: {route.opcode} {f.name}"
+        return 1
+      if Percolator.Futarchy.Optimized.checkRoutes (alteredRoute r.optProg) ||
+          Percolator.Futarchy.Optimized.checkCounts (alteredCount r.optProg) then
+        IO.eprintln "A changed opcode or account count passed the front-end checks"
+        return 1
+      IO.println "REJECTED mutations: dispatcher branch and retirement count"
+      if Percolator.Futarchy.Optimized.cpiRoute r.optProg 3 then
+        IO.println "CHECKED blocker: opcode 3 selects a CPI helper under the pinned checker"
+      IO.println "CHECKED routes: all 30 opcodes and both arity guards in each helper"
+      IO.println "CHECKED prefix: count, marker, length, stride, loop, ix_len and opcode (full slots)"
+      IO.println "REJECTED mutation: length offset 80 changed to 88"
     describe r.optProg
     directCalls r.optProg
     match findCert r.optProg t.shortest with
