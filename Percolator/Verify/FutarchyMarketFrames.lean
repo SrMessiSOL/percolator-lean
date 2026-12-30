@@ -79,12 +79,40 @@ structure Effect (b : TxSlotBundle c ms sg ix pid ms.length)
   frame : ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
     ¬ SplTransferFootprintGen (b.slotPtr src.val) (b.slotPtr dst.val) x → t.mem x = s.mem x
 
-theorem perform {ι α β : Type} (spl : SplTransferCall ι α β)
+/-- Only flags, key and length need to be preserved across earlier calls.
+    Owner and lamports are absent from this premise. -/
+def Header (initial now : SvmState) (p : AccountView) : Prop :=
+  ∀ x : UInt64, p.toNat ≤ x.toNat → x.toNat < p.toNat + 88 →
+    (x.toNat < p.toNat + 40 ∨ p.toNat + 80 ≤ x.toNat) → now.mem x = initial.mem x
+
+private theorem headerInfo {i : Fin ms.length} (full : b.nonDup i = true)
+    (hdr : Header b.sPre s (b.slotPtr i.val)) :
+    accKey s (b.slotPtr i.val) = b.key i ∧
+    s.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = UInt64.ofNat (b.acct i).data.size := by
+  let a := b.slotPtr i.val
+  have fits : a.toNat + 88 < 2 ^ 64 := (slot_accPtrOk b full).2
+  have initial := b.slot_hdr_info_of_unchanged (s := b.sPre) full (fun _ _ => rfl)
+  have key : (AccountView.keyPtr a).toNat = a.toNat + 8 := keyPtr_toNat_of_lt (by omega)
+  have len : (a + ABI.accDataLenOffset).toNat = a.toNat + 80 := u64_add_ofNat_toNat_noWrap (k := 80) (by omega)
+  refine ⟨Eq.trans ?_ initial.1, Eq.trans ?_ initial.2.2.1⟩
+  · exact readPubkey_eq_of_memEqRange (s1 := s) (s2 := b.sPre) (a := AccountView.keyPtr a) (by omega)
+      fun x hx => by
+        unfold inSpan at hx
+        have : (32 : UInt64).toNat = 32 := rfl
+        exact hdr x (by change a.toNat ≤ _; omega) (by change _ < a.toNat + 88; omega)
+          (Or.inl (by change _ < a.toNat + 40; omega))
+  · exact readU64_eq_of_mem_agree (s1 := s) (s2 := b.sPre) (p := a + ABI.accDataLenOffset) (by omega)
+      fun x hx => by
+        unfold inSpanNat at hx
+        exact hdr x (by change a.toNat ≤ _; omega) (by change _ < a.toNat + 88; omega)
+          (Or.inr (by change a.toNat + 80 ≤ _; omega))
+
+theorem performWith {ι α β : Type} (spl : SplTransferCall ι α β)
     (classic : spl.programs = .classic) (idx : ι → Fin ms.length)
     (full : ∀ i, b.nonDup (idx i) = true)
     (distinct : idx spl.src ≠ idx spl.dst) (policy : CpiPolicyNested pid s.cpiHandler)
     (lens : s.callerSlots = b.sPre.callerSlots)
-    (hdr : ∀ i ∈ [spl.src, spl.dst, spl.authAcct], AccMemUnchanged b.sPre s (b.slotPtr (idx i).val) 88)
+    (hdr : ∀ i ∈ [spl.src, spl.dst, spl.authAcct], Header b.sPre s (b.slotPtr (idx i).val))
     (low : spl.auth.minStack ≤ s.stackSp.toNat) (high : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     {v : α} {u : β} (run : spl.run v u (Query.slotCursor b idx) s = .ok () t) :
     Effect b (idx spl.src) (idx spl.dst) s t ∧ t.cpiHandler = s.cpiHandler ∧
@@ -107,16 +135,15 @@ theorem perform {ι α β : Type} (spl : SplTransferCall ι α β)
   have records (i : ι) (mem : i ∈ [spl.src, spl.dst, spl.authAcct]) :
       OwnRecord s (b.slotPtr (idx i).val) := by
     refine (OwnRecord.of_bundle b (full i)).of_header lens (Nat.le_of_lt (slot_accPtrOk b (full i)).2)
-      fun x from_ to_ _ => (hdr i mem x ?_).symm
-    exact ⟨from_, to_⟩
+      (hdr i mem)
   have info (i : ι) (mem : i ∈ [spl.src, spl.dst, spl.authAcct]) :=
-    b.slot_hdr_info_of_unchanged (full i) (hdr i mem)
+    headerInfo (full i) (hdr i mem)
   have hs := info spl.src (by simp)
   have hd := info spl.dst (by simp)
   have wide (i : ι) (mem : i ∈ [spl.src, spl.dst, spl.authAcct]) :
       (b.slotPtr (idx i).val).toNat + 88 +
         (s.readU64 (b.slotPtr (idx i).val + ABI.accDataLenOffset)).toNat + 10240 < 2 ^ 64 := by
-    rw [(info i mem).2.2.1, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (slot_size_lt b _)]
+    rw [(info i mem).2, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (slot_size_lt b _)]
     have := (b.slot_info (full i)).2.1
     omega
   have keys : accKey s (b.slotPtr (idx spl.src).val) ≠ accKey s (b.slotPtr (idx spl.dst).val) := by
@@ -132,7 +159,7 @@ theorem perform {ι α β : Type} (spl : SplTransferCall ι α β)
   have size (i : ι) (mem : i ∈ [spl.src, spl.dst, spl.authAcct])
       (len : s.readU64 (b.slotPtr (idx i).val + ABI.accDataLenOffset) = 165) :
       (b.acct (idx i)).data.size = 165 := by
-    have eq := congrArg UInt64.toNat (len.symm.trans (info i mem).2.2.1)
+    have eq := congrArg UInt64.toNat (len.symm.trans (info i mem).2)
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (slot_size_lt b _)] at eq
     exact eq.symm
   have srcRec := records spl.src (by simp)
@@ -149,8 +176,8 @@ theorem perform {ι α β : Type} (spl : SplTransferCall ι α β)
       simpa [SplTransferCall.send, auth, slotCursor] using sent
     obtain ⟨⟨sp, handler, _, _, _, _, _, _, _, _, afterS, afterD, _, _, _, _, _, _, _, _, _, _,
       _, _, _, _, _, frame, _, _, _, beforeS, beforeD, _, _, _⟩, _⟩ :=
-      tokenTransferChecked_general_ok_of_model model rfl low high tok.1 tokNW tokId hs.2.2.2.1 ws
-        hd.2.2.2.1 wd mint.1 mintNW authority.1 authNW keys apart srcRec dstRec authRec
+      tokenTransferChecked_general_ok_of_model model rfl low high tok.1 tokNW tokId (b.slot_info (full spl.src)).1 ws
+        (b.slot_info (full spl.dst)).1 wd mint.1 mintNW authority.1 authNW keys apart srcRec dstRec authRec
         (by simpa [SplTransferCall.authAcct, SplAuthKind.acct, auth] using exec)
     exact ⟨⟨size spl.src (by simp) beforeS, size spl.dst (by simp) beforeD, afterS, afterD, frame⟩,
       handler, fun _ _ => ⟨sp, (tablesUnsigned _ _ _ _ _ _ _ _ _ _ exec).2⟩⟩
@@ -159,12 +186,25 @@ theorem perform {ι α β : Type} (spl : SplTransferCall ι α β)
     have seed := accPtr_key_bounds (slot_accPtrOk b (full seedAcct))
     obtain ⟨⟨_, handler, _, _, _, _, _, _, _, _, afterS, afterD, _, _, _, _, _, _, _, _, _, _,
       _, _, _, _, _, frame, _, _, _, beforeS, beforeD, _, _, _⟩, _⟩ :=
-      tokenTransferCheckedSigned_general_ok_spec_of_model model rfl low high tok.1 tokNW tokId hs.2.2.2.1 ws
-        hd.2.2.2.1 wd mint.1 mintNW authority.1 authNW seed.1 seed.2 keys apart srcRec dstRec authRec
+      tokenTransferCheckedSigned_general_ok_spec_of_model model rfl low high tok.1 tokNW tokId (b.slot_info (full spl.src)).1 ws
+        (b.slot_info (full spl.dst)).1 wd mint.1 mintNW authority.1 authNW seed.1 seed.2 keys apart srcRec dstRec authRec
         (by simpa [SplTransferCall.send, auth, SplTransferCall.authAcct, SplAuthKind.acct, slotCursor] using sent)
     refine ⟨⟨size spl.src (by simp) beforeS, size spl.dst (by simp) beforeD, afterS, afterD, frame⟩,
       handler, fun _ impossible => ?_⟩
     cases impossible
+
+theorem perform {ι α β : Type} (spl : SplTransferCall ι α β)
+    (classic : spl.programs = .classic) (idx : ι → Fin ms.length)
+    (full : ∀ i, b.nonDup (idx i) = true)
+    (distinct : idx spl.src ≠ idx spl.dst) (policy : CpiPolicyNested pid s.cpiHandler)
+    (lens : s.callerSlots = b.sPre.callerSlots)
+    (hdr : ∀ i ∈ [spl.src, spl.dst, spl.authAcct], AccMemUnchanged b.sPre s (b.slotPtr (idx i).val) 88)
+    (low : spl.auth.minStack ≤ s.stackSp.toNat) (high : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    {v : α} {u : β} (run : spl.run v u (Query.slotCursor b idx) s = .ok () t) :
+    Effect b (idx spl.src) (idx spl.dst) s t ∧ t.cpiHandler = s.cpiHandler ∧
+      (∀ who, spl.auth = .signer who → t.stackSp = s.stackSp - 376 ∧ t.callerSlots = s.callerSlots) := by
+  exact performWith spl classic idx full distinct policy lens
+    (fun i mem x lo hi _ => (hdr i mem x ⟨lo, hi⟩).symm) low high run
 
 /-- Readback outside the two slots, expressed with actual serialized indices
     so that it also covers suffix accounts absent from the handler cursor. -/

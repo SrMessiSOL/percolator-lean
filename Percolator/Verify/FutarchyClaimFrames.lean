@@ -206,6 +206,7 @@ theorem claimRedeemSizes (bounds : AgaveTxBounds c ms sg ix)
 
 
 namespace ClaimToken
+open LeanSVM.Verify.MathSpecs
 
 variable {b : TxSlotBundle c ms sg ix pid ms.length} {s t : SvmState}
   {src dst : Fin ms.length}
@@ -261,6 +262,7 @@ private theorem advance (every : AllSlots b) (pre : Stable b s)
       rw [commit_slot b full wr]
       unfold readChainAcctFromSlot
       rw [len i full, readByteArray_size, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (slot_size_lt b i)]
+      rfl
   by_cases first : k = b.key src
   · exact changed _ hs left first
   by_cases second : k = b.key dst

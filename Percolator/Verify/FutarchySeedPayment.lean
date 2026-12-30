@@ -171,7 +171,7 @@ private theorem keptLengths {p q : AccountView} {s t : SvmState}
     omega
 
 private theorem wireEffect {w u t : SvmState} {call : CpiCallArgs} {tok src dst auth : AccountView}
-    {bytes : ByteSlice}
+    {bytes : LeanSVM.ByteSlice}
     (wire : CpiInvokeSpec w u call tok bytes [(src, 1, 0), (dst, 1, 0), (auth, 0, 1)] [src, dst, auth])
     (signed : SignedCpiCallSpec call u t)
     (stack : w.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -194,13 +194,12 @@ private theorem wireEffect {w u t : SvmState} {call : CpiCallArgs} {tok src dst 
     · exact windows.2.1
     · exact windows.2.2)
   have noS := wire.noProgramRecord stack windows.1 (os.noProgramRecord
-    ((plain (src, 1, 0) (by simp)).resolve_left (by decide)) rfl)
+    ((plain (src, 1, 0) (by simp)).resolve_left (show (1 : UInt8) ≠ 0 by decide)) rfl)
   have noD := wire.noProgramRecord stack windows.2.1 (od.noProgramRecord
-    ((plain (dst, 1, 0) (by simp)).resolve_left (by decide)) rfl)
+    ((plain (dst, 1, 0) (by simp)).resolve_left (show (1 : UInt8) ≠ 0 by decide)) rfl)
   have diff (x y : AccountView) (h : accKey u x ≠ accKey u y) :
       memEq32 u.mem x.keyPtr y.keyPtr = false := by
-    rw [Bool.eq_false_iff, memEq32_iff_memReadPubkey]
-    exact h
+    exact Bool.eq_false_iff.mpr fun eq => h ((memEq32_iff_memReadPubkey ..).mp eq)
   have infos := wire.infos
   have metas := wire.metas
   simp only [expectedCpiInfosList] at infos
@@ -251,7 +250,7 @@ theorem perform (b : TxSlotBundle c ms sg ix pid ms.length)
     omega
   have hd (i) : ACC_MEM_LO.toNat ≤ (p.slot i).toNat ∧ (p.slot i).toNat + 88 ≤ 2 ^ 64 :=
     ⟨lo i, by have := wide i; omega⟩
-  have win (i) : AccWindow (p.slot i) := ⟨gap.trans (lo i), (hd i).2⟩
+  have win (i) : AccWindow (p.slot i) := ⟨Nat.le_trans gap (lo i), (hd i).2⟩
   have far : s.stackSp.toNat ≤ program.keyPtr.toNat ∧ program.keyPtr.toNat + 32 ≤ 2 ^ 64 := by
     have start : ACC_MEM_LO.toNat ≤ program.toNat := lo _
     have end_ : program.toNat + 253 < 2 ^ 64 := wide _
@@ -264,27 +263,28 @@ theorem perform (b : TxSlotBundle c ms sg ix pid ms.length)
   change invokeBoundExt (.account Activate.token) 256 16 program bytes entries signer p Err.incorrectProgramId s =
     .ok () t at run
   have budget : s.stackSp.toNat - 432 ≤ t.stackSp.toNat ∧ t.stackSp.toNat ≤ s.stackSp.toNat := by
-    obtain ⟨groups, n, w, send, sp, _⟩ := before_tables (by decide) (show bytes.byteLen ≤ 16 by change 9 ≤ 16; decide) space run
+    obtain ⟨groups, n, w, send, sp, _⟩ := before_tables (ix := bytes) (ixReserve := 16) (by decide) (show bytes.byteLen ≤ 16 by change 9 ≤ 16; decide) space run
     rw [reserve] at sp
     change w.stackSp.toNat = s.stackSp.toNat - 16 - 160 at sp
-    obtain ⟨_, _, _, _, frame⟩ := invokeSigned_spec (by decide)
-      (show 40 + 16 * 3 + 56 * 3 ≤ 256 by decide) ⟨by change 256 ≤ _; omega, by omega⟩ (by
+    obtain ⟨_, _, _, _, frame⟩ := invokeSigned_spec (reserve := 256)
+      (entries := toMetaEntries p entries.list) (views := toAccountViews p entries.list) (s := w) (by decide)
+      (by change 40 + 16 * 3 + 56 * 3 ≤ 256; decide) ⟨by change 256 ≤ _; omega, by omega⟩ (by
         intro a member
         obtain ⟨e, _, rfl⟩ := List.mem_map.mp member
         exact hd e.1) send
     have bound : w.stackSp.toNat - 256 ≤ t.stackSp.toNat ∧ t.stackSp.toNat ≤ w.stackSp.toNat := frame.stack
     omega
   obtain ⟨groups, n, w, u, trace, sent, length, _, _, _, handler, _, keep, _, _, _, lensU, below, kept, _⟩ :=
-    invokeBoundExt_spec_signer (by decide) (show bytes.byteLen ≤ 16 by change 9 ≤ 16; decide)
+    invokeBoundExt_spec_signer (ix := bytes) (entries := entries) (ixReserve := 16) (reserve := 256) (by decide) (show bytes.byteLen ≤ 16 by change 9 ≤ 16; decide)
       (by decide) (show 40 + 72 * entries.list.length ≤ 256 by change 40 + 72 * 3 ≤ 256; decide)
       space (fun e _ => hd e.1) far.1 far.2 run
   let call := callArgs (s.stackSp - 16 - CallSigner.optReserve signer - 256)
     (toMetaEntries p entries.list) (toAccountViews p entries.list) groups n
-  have stack : w.stackSp.toNat ≤ STACK_MEM_HI.toNat := below.trans room.2
+  have stack : w.stackSp.toNat ≤ STACK_MEM_HI.toNat := Nat.le_trans below room.2
   have pre (i) (m : i ∈ [src, dst, Activate.authority, Activate.token]) :
       AccMemUnchanged b.sPre w (p.slot i) 88 := by
     intro x hit
-    exact (hdr i m x hit).trans (kept x (room.2.trans (gap.trans ((lo i).trans hit.1)))).symm
+    exact (hdr i m x hit).trans (kept x (Nat.le_trans room.2 (Nat.le_trans gap (Nat.le_trans (lo i) hit.1)))).symm
   have owns (i) (m : i ∈ [src, dst, Activate.authority, Activate.token]) : OwnRecord w (p.slot i) := by
     have slots : w.callerSlots = b.sPre.callerSlots :=
       trace.wire.origDataLens.symm.trans (lensU.trans lens)
@@ -294,7 +294,7 @@ theorem perform (b : TxSlotBundle c ms sg ix pid ms.length)
   have key (i) (m : i ∈ [src, dst, Activate.authority, Activate.token]) : accKey u (p.slot i) = b.key (idx i) := by
     have here : accKey s (p.slot i) = b.key (idx i) :=
       (b.slot_hdr_info_of_unchanged (full i) (hdr i m)).1
-    exact (key_eq_abv _ (lo i) (by have := wide i; omega) (fun x hx => keep x (room.2.trans (gap.trans hx)))).trans here
+    exact (key_eq_abv _ (lo i) (by have := wide i; omega) (fun x hx => keep x (Nat.le_trans room.2 (Nat.le_trans gap hx)))).trans here
   have distinct (i j) (mi : i ∈ [src, dst, Activate.authority, Activate.token])
       (mj : j ∈ [src, dst, Activate.authority, Activate.token]) (h : i ≠ j) :
       accKey u (p.slot i) ≠ accKey u (p.slot j) := by
@@ -325,7 +325,7 @@ theorem perform (b : TxSlotBundle c ms sg ix pid ms.length)
     (wide _) (wide _) apart classic length tag accepted
   have frame : ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
       ¬ SplTransferFootprintGen (p.slot src) (p.slot dst) x → t.mem x = s.mem x := fun x high off =>
-    (moved x off).trans (keep x (room.2.trans (gap.trans high)))
+    (moved x off).trans (keep x (Nat.le_trans room.2 (Nat.le_trans gap high)))
   have size (i) (m : i ∈ [src, dst, Activate.authority, Activate.token])
       (len : w.readU64 (p.slot i + ABI.accDataLenOffset) = 165) :
       (b.acct (idx i)).data.size = 165 ∧ s.readU64 (p.slot i + ABI.accDataLenOffset) = 165 := by

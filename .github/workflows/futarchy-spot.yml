@@ -41,4 +41,4 @@ jobs:
       - name: Check the linked handlers and their proofs
         run: |
           set -euo pipefail
-          timeout -k 5s 225s lake build --wfail Percolator.Verify.FutarchyDeployedHistory Percolator.Verify.FutarchyMarketFramesRedeem Percolator.Verify.FutarchySeedFramesRound Percolator.Verify.FutarchyClaimToken Percolator.Verify.FutarchySeedFramesActivation
+          timeout -k 5s 225s lake build --wfail Percolator.Verify.FutarchyDeployedHistory Percolator.Verify.FutarchyMarketFramesRedeem Percolator.Verify.FutarchySeedFramesRound Percolator.Verify.FutarchyClaimToken Percolator.Verify.FutarchySeedFramesActivation Percolator.Verify.FutarchyLiveMeta Percolator.Verify.FutarchyLiveFrame

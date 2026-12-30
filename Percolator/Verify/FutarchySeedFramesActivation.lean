@@ -66,7 +66,7 @@ private theorem activationFrame (b : TxSlotBundle c ms sg ix pid ms.length)
     · apply ne; revert m; revert i; decide
     · exact b.hdr_unchanged_of_inDirtyDataSlots memory (full i)
   have room : STACK_MEM_LO.toNat + 432 ≤ mid.stackSp.toNat ∧ mid.stackSp.toNat ≤ STACK_MEM_HI.toNat :=
-    ⟨le_trans (by decide) sp.1, le_trans sp.2 (by decide)⟩
+    ⟨Nat.le_trans (by decide) sp.1, Nat.le_trans sp.2 (by decide)⟩
   obtain ⟨second, _⟩ := SeedPayment.perform b idx full inj Activate.quoteVault Activate.quoteDest
     (by decide) (by decide) (by decide) Funding.matched reserved token (by rw [handler]; exact policy)
     (slots.trans lens) hdr room sent
