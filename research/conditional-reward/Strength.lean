@@ -39,7 +39,11 @@ theorem valid_iff :
     · intro h
       exact congrArg some (decide_eq_true h.2)
   · rw [comparePairs, ite_eq_right valid]
-    exact ⟨fun h => by cases h, fun h => False.elim (valid h.1)⟩
+    constructor
+    · intro h
+      cases h
+    · intro h
+      exact False.elim (valid h.1)
 
 /-- With positive inputs these are the exact fraction comparisons
     v/(v+k) > 1/2 and v/(v+k) > p/(p+f). The reduced products avoid
