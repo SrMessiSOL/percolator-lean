@@ -81,7 +81,7 @@ theorem did {last : Position → Scalar Position} {closed : Position → Bool} (
     ∃ s1 s2 settled u r after, Did comp dec words last closed d s1 s2 settled u r after := by
   have perm := markets_perm wf d ran sane
   obtain ⟨once, -, -⟩ := (walk len chk dec comp words).attempt_each wf d ran Rec.Market.readBytes
-  obtain ⟨s1, state, settled, free, spare, u, r, first, looked, decided, before, second, isSpare, lu, lr, each⟩ :=
+  obtain ⟨s1, state, settled, free, spare, u, r, first, looked, decided, before, second, isSpare, -, lu, lr, each⟩ :=
     booked one slot wf d ran ok
   obtain ⟨s1', state', js, looked', decided', now⟩ := table_after wf d ran ok
   obtain rfl := Except.ok.inj (looked.symm.trans looked')

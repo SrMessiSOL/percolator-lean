@@ -30,6 +30,8 @@ structure Writes (s : State) (m : Seen) (l : Place) (free spare : UInt64) (close
   /-- The status changes only if the position is closed. -/
   status : w.word0 = if closed then setByte m.word0 4 (if q.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN)
     else m.word0
+  /-- A wind-down that starts here is dated with this slot. -/
+  since : w.since = if closed && m.status == STATUS_ACTIVE && !q.terms.active then s.d else m.since
   /-- The place is free again if the position was closed, or if nothing is left of it. -/
   gone : w.gone = (closed || (l.side == SIDE_FLAT && l.units == 0 && q.trader.unpaid == 0 && q.trader.cash == 0))
 
@@ -69,7 +71,7 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
     refine ⟨_, h2, by simp only [none, Scalar.eval_ite, decide_true, ↓reduceIte]; rfl, ?_⟩
     simp only [none, ne_eq, not_true_eq_false, decide_false]
     exact ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩,
-      ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+      ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
   · simp only [none, Scalar.eval_ite, decide_false, Bool.false_eq_true, ↓reduceIte, Scalar.eval_ok_bind,
       Scalar.eval_ok_pure] at h
     obtain ⟨c, h3, rfl⟩ := h
@@ -81,7 +83,7 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
         obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, rfl⟩ := h3
         rfl
       simp only [none, ne_eq, not_false_eq_true, decide_true]
-      refine ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ?_, rfl, rfl⟩
+      refine ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ?_, rfl, rfl, rfl⟩
       rw [empty]
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
@@ -92,6 +94,6 @@ theorem pay_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay s m l)
   simp only [pay, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨⟨free, spare, q⟩, h1, rfl⟩ := h
   exact ⟨free, spare, _, (settle_whole h1).1, ⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩,
-    ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+    ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
 
 end Percolator.Core.Proofs.PortfolioWritten

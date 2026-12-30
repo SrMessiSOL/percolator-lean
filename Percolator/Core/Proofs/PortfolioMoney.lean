@@ -180,7 +180,7 @@ theorem refresh_each {r : Call IxOp.refreshLeg} (h : r.Happened) :
 theorem close_each {r : Call IxOp.liquidate} (h : r.Happened) (_ : r.isClose) :
     r.free < sum r.debt r.mine ∧ ∀ l ∈ r.mine, ∃ q q' : Position, q.debt.toNat = r.missing l ∧
       BookedTo (at_ r l) q (r.loss l - r.missing l) (r.kept l) ∧ (closeIfBroke q).eval = .ok q' ∧
-      Left (l.side == SIDE_LONG) (r.m l) q q' (marketAt r.after l.market) := by
+      Left (l.side == SIDE_LONG) r.c.slot (r.m l) q q' (marketAt r.after l.market) := by
   obtain ⟨ok, sane⟩ := h
   have ran := PortfolioRan.close_ran ok
   have isP := (facts Impl.PortfolioProgram.closeBroken.wellFormed r ran).1.pfl
@@ -216,15 +216,17 @@ theorem close_each {r : Call IxOp.liquidate} (h : r.Happened) (_ : r.isClose) :
   exact ⟨u[i], res[i], debt, b, last, leaves⟩
 
 /-- The market's money is the money that the position holds afterwards. -/
-theorem left_money {long : Bool} {m m' : Rec.Market} {q q' : Position} (h : Left long m q q' m') :
+theorem left_money {long : Bool} {now : UInt64} {m m' : Rec.Market} {q q' : Position}
+    (h : Left long now m q q' m') :
     q'.pool = ⟨m'.realizedPool, m'.insurance, m'.totalPosPnl, m'.insFronted⟩ ∧
     m'.buffer = q'.rest.buffer ∧ m'.activeLegs = q'.rest.openPositions := by
-  have all : ∃ st, m' = withSides long m q' st := by
+  have all : ∃ st slot, m' = { withSides long m q' st with windDownSlot := slot } := by
     unfold Left at h
     split at h
-    · exact ⟨_, h⟩
-    · exact ⟨_, h⟩
-  obtain ⟨st, rfl⟩ := all
+    · refine ⟨m.status, m.windDownSlot, h.trans ?_⟩
+      cases long <;> rfl
+    · exact ⟨_, _, h⟩
+  obtain ⟨st, slot, rfl⟩ := all
   cases long <;> exact ⟨rfl, rfl, rfl⟩
 
 /-- The two cases of the closing call. -/

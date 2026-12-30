@@ -49,7 +49,7 @@ theorem setByte_same (d : ByteArray) : setByte (byteArrayReadU64 d 0) 4 (byteArr
 /-- The fields that a closing call writes into the market `m`. -/
 def puts (w : Written) (st : UInt8) (m : Rec.Market) : List Rec.Market.Put :=
   [.realizedPool w.cash, .insurance w.insurance, .totalPosPnl w.owed, .insFronted w.lent,
-    .header st m.reserved m.maxFrontBps, .buffer w.buffer, .activeLegs w.openPositions] ++
+    .header st m.reserved m.maxFrontBps, .windDownSlot w.since, .buffer w.buffer, .activeLegs w.openPositions] ++
   if w.side == SIDE_LONG then [.oiLong w.ownContracts, .rawBasisLong w.ownUnits,
     .oiShort w.otherContracts]
   else [.oiShort w.ownContracts, .rawBasisShort w.ownUnits, .oiLong w.otherContracts]
@@ -68,7 +68,7 @@ theorem market_long {d : ByteArray} (size : d.size = Rec.Market.size.toNat)
     (word : w.word0 = setByte (byteArrayReadU64 d 0) 4 st) :
     Rec.Market.readBytes (put d (poolWords w (sideWords w)).words) =
       { withPool (Rec.Market.readBytes d) ⟨w.cash, w.insurance, w.owed, w.lent⟩ with
-        status := st, buffer := w.buffer, activeLegs := w.openPositions,
+        status := st, windDownSlot := w.since, buffer := w.buffer, activeLegs := w.openPositions,
         oiLong := w.ownContracts, rawBasisLong := w.ownUnits, oiShort := w.otherContracts } := by
   refine (set_market size _ (words_eq tag word)).trans ?_
   unfold puts
@@ -81,7 +81,7 @@ theorem market_short {d : ByteArray} (size : d.size = Rec.Market.size.toNat)
     (word : w.word0 = setByte (byteArrayReadU64 d 0) 4 st) :
     Rec.Market.readBytes (put d (poolWords w (sideWords w)).words) =
       { withPool (Rec.Market.readBytes d) ⟨w.cash, w.insurance, w.owed, w.lent⟩ with
-        status := st, buffer := w.buffer, activeLegs := w.openPositions,
+        status := st, windDownSlot := w.since, buffer := w.buffer, activeLegs := w.openPositions,
         oiShort := w.ownContracts, rawBasisShort := w.ownUnits, oiLong := w.otherContracts } := by
   refine (set_market size _ (words_eq tag word)).trans ?_
   unfold puts
@@ -99,12 +99,17 @@ def withSides (long : Bool) (m : Rec.Market) (q : Position) (status : UInt8) : R
   else { m with oiShort := q.side.contracts, rawBasisShort := q.side.units,
                 oiLong := q.rest.contracts }
 
-/-- What the closing call leaves of the market `m`. `q0` is its position after its debt was paid as far as possible, and
-    `q` the same position after it was closed, if it was broke. -/
-def Left (long : Bool) (m : Rec.Market) (q0 q : Position) (m' : Rec.Market) : Prop :=
+/-- The slot that the market keeps after a position was closed in the slot `now`. -/
+def since (now : UInt64) (m : Rec.Market) (q : Position) : UInt64 :=
+  if m.status == STATUS_ACTIVE && !q.terms.active then now else m.windDownSlot
+
+/-- What the closing call leaves of the market `m` in the slot `now`. `q0` is its position after its debt was paid as
+    far as possible, and `q` the same position after it was closed, if it was broke. -/
+def Left (long : Bool) (now : UInt64) (m : Rec.Market) (q0 q : Position) (m' : Rec.Market) : Prop :=
   if q0.debt = 0 then
     m' = withSides long m q m.status
-  else m' = withSides long m q (if q.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN)
+  else m' = { withSides long m q (if q.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN) with
+    windDownSlot := since now m q }
 
 variable {entry : Ptr → SolanaM Unit} {op : UInt8}
 
@@ -120,9 +125,10 @@ theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
       ∀ (p : Nat) (lt : p < (d.passed Rec.Market.readBytes).length) (lu : p < u.length) (lr : p < r.length),
         let k := (d.passed Rec.Market.readBytes)[p].key
         (Portfolio.closeIfBroke u[p]).eval = .ok r[p] ∧
-          Left ((placeAt (tableOf d) (recordOf (tableOf d) k)).side == SIDE_LONG) (marketAt d.c k) u[p] r[p]
+          Left ((placeAt (tableOf d) (recordOf (tableOf d) k)).side == SIDE_LONG) d.c.slot (marketAt d.c k) u[p] r[p]
             (marketAt d.after k) := by
-  obtain ⟨s1, state, settled, free, spare, u, r, first, -, decided, before, second, -, lengths, length, each⟩ :=
+  obtain ⟨s1, state, settled, free, spare, u, r, first, -, decided, before, second, -, slots, lengths, length,
+      each⟩ :=
     booked payOrClose_turn (fun h => by
       simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
       obtain ⟨_, -, rfl⟩ := h
@@ -162,6 +168,8 @@ theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     obtain ⟨own, units, side⟩ := written.side
     obtain ⟨others, buffer, legs⟩ := written.rest
     have word := written.status
+    have dated := written.since
+    rw [slots p lt] at dated
     have pool := written.pool
     change v.word0 = if _ then setByte (byteArrayReadU64 a.old.data 0) 4 _ else byteArrayReadU64 a.old.data 0 at word
     unfold Left
@@ -169,19 +177,27 @@ theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     · rw [ite_eq_left paid]
       simp only [paid, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte] at word
       rw [← setByte_same] at word
+      replace dated : v.since = (Rec.Market.readBytes a.old.data).windDownSlot := by
+        rw [dated]
+        simp only [paid, ne_eq, not_true_eq_false, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        rfl
       cases long : (placeAt (tableOf d) (recordOf (tableOf d) a.key)).side == SIDE_LONG
       · rw [market_short fits tag (by rw [side]; exact long) word]
-        simp only [withSides, pool, own, units, others, buffer, legs, Bool.false_eq_true, ↓reduceIte]
+        simp only [withSides, pool, own, units, others, buffer, legs, dated, Bool.false_eq_true, ↓reduceIte]
         rfl
       · rw [market_long fits tag (by rw [side]; exact long) word]
-        simp only [withSides, pool, own, units, others, buffer, legs, ↓reduceIte]
+        simp only [withSides, pool, own, units, others, buffer, legs, dated, ↓reduceIte]
         rfl
     · rw [ite_eq_right paid]
       simp only [paid, ne_eq, not_false_eq_true, decide_true, ↓reduceIte] at word
+      replace dated : v.since = since d.c.slot (Rec.Market.readBytes a.old.data) r[p] := by
+        rw [dated]
+        simp only [paid, ne_eq, not_false_eq_true, decide_true, Bool.true_and]
+        rfl
       cases long : (placeAt (tableOf d) (recordOf (tableOf d) a.key)).side == SIDE_LONG
       · rw [market_short fits tag (by rw [side]; exact long) word]
-        simp only [withSides, pool, own, units, others, buffer, legs, Bool.false_eq_true, ↓reduceIte]
+        simp only [withSides, pool, own, units, others, buffer, legs, dated, Bool.false_eq_true, ↓reduceIte]
       · rw [market_long fits tag (by rw [side]; exact long) word]
-        simp only [withSides, pool, own, units, others, buffer, legs, ↓reduceIte]
+        simp only [withSides, pool, own, units, others, buffer, legs, dated, ↓reduceIte]
 
 end Percolator.Core.Proofs.PortfolioMarkets

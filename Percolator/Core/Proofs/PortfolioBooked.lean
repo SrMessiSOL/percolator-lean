@@ -197,6 +197,7 @@ theorem booked {last : Position → Scalar Position} {closed : Position → Bool
       (Portfolio.walk Scalar.pure (state 0).a (state 0).c (mine d)).eval = .ok (free, spare, u) ∧
       (Portfolio.walk last (state 0).a (state 0).c (mine d)).eval = .ok (free, spare, r) ∧
       spare = (state (d.passed Rec.Market.readBytes).length).c ∧
+      (∀ p < (d.passed Rec.Market.readBytes).length, (state p).d = d.c.slot) ∧
       u.length = (d.passed Rec.Market.readBytes).length ∧ r.length = (d.passed Rec.Market.readBytes).length ∧
       ∀ (p : Nat) (lt : p < (d.passed Rec.Market.readBytes).length) (lu : p < u.length) (lr : p < r.length), ∃ v,
         let a := (d.passed Rec.Market.readBytes)[p]
@@ -246,10 +247,19 @@ theorem booked {last : Position → Scalar Position} {closed : Position → Bool
     rw [here, List.map_map]
     rfl
   refine ⟨s1, state, settled, _, _, u, r, ?_, capital ▸ looked, decided,
-    listed ▸ before, listed ▸ walked, by rw [length],
+    listed ▸ before, listed ▸ walked, by rw [length], fun p => ?_,
     sizes.trans length, size.trans length, fun p lt lu lr => ?_⟩
   · rw [← numbers, ← capital]
     exact all
+  · induction p with
+    | zero => exact fun _ => here
+    | succ p ih =>
+      intro lt
+      have step := turned p (length ▸ by omega) (by omega) (by omega)
+      obtain ⟨v, b, next⟩ := step
+      obtain ⟨_, _, w⟩ := b.written
+      rw [next]
+      exact w.state.2.2.1.trans (ih (by omega))
   · obtain ⟨v, booked, next⟩ := turned p (length ▸ lt) lu lr
     obtain ⟨j, w, inside, used, -, key, computed, -, new⟩ := each p lt
     rw [at_ p (length ▸ lt)] at booked

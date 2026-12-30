@@ -37,9 +37,10 @@ def resolveCall : Resolve.ResolveCall where
 theorem canResolve (d : Resolve.ResolveCall) (one : d.metas.length = 1) (size : d.ix.size = 1) (w : d.mkt.writable)
     (is : Audit.MarketAt d.mkt.old d.pid) (owed : d.mkt.before.totalPosPnl ≠ 0)
     (rest : d.mkt.before.status = STATUS_WINDDOWN ∧ d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧
-      d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0) : d.ok :=
+      d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0)
+    (later : d.mkt.before.windDownSlot < d.c.slot) : d.ok :=
   Resolve.resolve_works d ⟨one, size, w, is, rest.1, rest.2.1, rest.2.2.1, rest.2.2.2.1, rest.2.2.2.2.1,
-    rest.2.2.2.2.2, fun zero => absurd zero owed⟩
+    rest.2.2.2.2.2, later, fun zero => absurd zero owed⟩
 
 theorem resolve_accepts : resolveCall.ok := by
   have owed : resolveCall.mkt.before.totalPosPnl ≠ 0 := by decide +kernel

@@ -50,7 +50,7 @@ theorem refresh_markets (wf : refresh.WellFormed) (d : Attempt entry op 2)
       ∀ (p : Nat) (lt : p < (d.passed Rec.Market.readBytes).length) (lt' : p < r.length),
         let k := (d.passed Rec.Market.readBytes)[p].key
         marketAt d.after k = withPool (marketAt d.c k) r[p].pool := by
-  obtain ⟨s1, state, settled, free, spare, u, r, first, -, decided, before, second, -, _, length, each⟩ :=
+  obtain ⟨s1, state, settled, free, spare, u, r, first, -, decided, before, second, -, -, _, length, each⟩ :=
     booked pay_turn (fun h => by
       simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
       obtain ⟨_, -, rfl⟩ := h
