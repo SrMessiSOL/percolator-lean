@@ -163,7 +163,7 @@ theorem loopChecked (code : Shape p skip next) (st : IRState) (host : SvmMeta)
       rfl
     · exact rest
 
-private theorem throughSkip (code : Shape p skip next) (st : IRState) (host : SvmMeta)
+theorem throughSkip (code : Shape p skip next) (st : IRState) (host : SvmMeta)
     (headers : l.InitHeadersIntact st.mem) (base : st.vregs 0 = l.inputBase + 8)
     (count : st.vregs 1 = UInt64.ofNat l.slots.length) :
     ∃ ret, Checked p l (enter skip start st host) ret ∧ ret.Ret (l.ixBase - 8) st.mem host := by
@@ -188,7 +188,7 @@ private theorem throughLength (code : Shape p skip next) (st : IRState) (host : 
     (base : st.vregs 0 = l.inputBase) :
     ∃ out, Checked p l (enter p.entry headBlock st host) ⟨p.entry, 0, [], out, host⟩ ∧
       out.mem = st.mem ∧ out.vregs 4 = l.ixBase - 8 ∧
-      out.vregs 5 = UInt64.ofNat l.ixLen ∧ out.vregs 8 = 12884901888 := by
+      out.vregs 5 = UInt64.ofNat l.ixLen ∧ out.vregs 8 = 12884901888 ∧ out.vregs 0 = st.vregs 0 := by
   let ss := skipState skip st
   have mem : ss.mem = st.mem := by simp [ss, skipState, initFuncIRState]
   have arg0 : ss.vregs 0 = l.inputBase + 8 := by
@@ -205,7 +205,7 @@ private theorem throughLength (code : Shape p skip next) (st : IRState) (host : 
   refine ⟨_, .plain rfl rfl rfl ?_ (.plain rfl rfl rfl trivial
     (.call rfl code.callSkip ?_ code.beginWalk run result
       (.plain rfl rfl rfl ?_ (.plain rfl rfl rfl trivial (.stop _))))),
-    rfl, rfl, ?_, rfl⟩
+    rfl, rfl, ?_, rfl, rfl⟩
   · change AccountDataAccessInBounds _ (st.vregs 0 + 0) 8
     rw [base, UInt64.add_zero]
     exact cnt
@@ -223,6 +223,7 @@ def Parsed (p : Program) (l : DataLenLayout) (x : Input) (out : IRCursor) : Prop
   (l.ixLen = 0 ∧ out.Ret 12884901888 x.initMem x.hostState) ∨
   (0 < l.ixLen ∧ out.func = p.entry ∧ out.bid = 2 ∧ out.stmts = [] ∧
    out.st.mem = x.initMem ∧ out.env = x.hostState ∧
+   out.st.vregs 0 = x.ptr ∧ out.st.vregs 8 = 12884901888 ∧
    out.st.vregs 4 = l.ixBase - 8 ∧ out.st.vregs 5 = UInt64.ofNat l.ixLen ∧
    out.st.vregs 10 = loadBytes x.initMem l.ixBase .b1)
 
@@ -241,7 +242,7 @@ theorem walkSound (ok : checkWalk p = true) (x : Input)
     unfold initFuncIRState
     rw [code.entryArgs, base]
     rfl
-  obtain ⟨after, run, hm, ptr, len, err⟩ := throughLength code st x.hostState (l := l)
+  obtain ⟨after, run, hm, ptr, len, err, input⟩ := throughLength code st x.hostState (l := l)
     (mem.symm ▸ headers) (mem.symm ▸ words) arg
   rw [mem] at hm
   refine ⟨code.head, ?_⟩
@@ -265,7 +266,7 @@ theorem walkSound (ok : checkWalk p = true) (x : Input)
       omega
     refine ⟨_, run.trans (.jump (id := 2) (args := #[]) rfl code.head ?_ code.opcode rfl
       (.plain rfl rfl rfl ?_ (.stop _))), .inr ⟨Nat.pos_of_ne_zero empty, rfl, rfl, rfl,
-        ?_, rfl, ?_, ?_, ?_⟩⟩
+        ?_, rfl, ?_, ?_, ?_, ?_, ?_⟩⟩
     · change (if CmpOp.ult.evalU64 (after.vregs 5) 1 then IRTermResult.jump 212 #[8]
         else IRTermResult.jump 2 #[]) = _
       have wide : ¬ (UInt64.ofNat l.ixLen < 1) := by
@@ -279,6 +280,8 @@ theorem walkSound (ok : checkWalk p = true) (x : Input)
       rw [atByte, hm]
       exact safe
     · exact hm
+    · exact input.trans (arg.trans base.symm)
+    · exact err
     · exact ptr
     · exact len
     · change loadBytes after.mem (after.vregs 4 + 8) .b1 = _
