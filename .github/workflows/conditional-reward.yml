@@ -149,7 +149,7 @@ jobs:
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --only-binary=:all: solders==0.29.0
           cd research/conditional-reward
-          python -B -m unittest -v test_svm test_delivery
+          python -B -m unittest -v test_svm test_delivery test_replacement
       - name: Certify the exact entry tested in LiteSVM
         if: always() && hashFiles('build/conditional.so') != ''
         run: |
@@ -157,6 +157,14 @@ jobs:
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/certified.so --certify
           cmp build/conditional.so build/certified.so
+      - name: Identify any remaining certification obligations
+        if: failure() && hashFiles('build/conditional.so') != '' && hashFiles('build/certified.so') == ''
+        run: |
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          for entry in releaseRemainder finishVeto openVeto releaseVeto openDecision openAddition finishDecision sealBook combineBooks placeOrder postOrder collect configure openPosition withdrawCoin; do
+            echo "Checking $entry"
+            lake env "$compiler" build Percolator.Conditional.Program "Percolator.Conditional.$entry" -o "build/$entry.so" --certify 2>&1 | tail -c 1450 || true
+          done
       - name: Prove wide arithmetic
         if: always()
         run: lake build --wfail Percolator.Conditional.MathProofs

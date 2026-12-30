@@ -1,11 +1,9 @@
 # Conditional Reward without a spot pool
 
-This is an offline experiment on the fork. It starts at the snapshot of
-[PR 11](https://github.com/SrMessiSOL/percolator-lean/pull/11) at
-[613b0e4d](https://github.com/SrMessiSOL/percolator-lean/commit/613b0e4d8b32400baeddd7a69398986c7218c26e).
-All production code from that snapshot is still present. Nothing routes
-funds through the experiment. The only changes are in this directory and
-[its fork-only workflow](../../.github/workflows/conditional-reward.yml).
+This research branch starts from [PR 11 at 613b0e4d](https://github.com/SrMessiSOL/percolator-lean/commit/613b0e4d8b32400baeddd7a69398986c7218c26e).
+It adds a standalone program under [Percolator/Conditional](../../Percolator/Conditional)
+alongside the original models. The production entry points and release
+manifest remain unchanged.
 
 **Current B experiment.** Both prices come from users. Reward can buy
 residual supply at the observed price, subject to a cap, and burn only
@@ -14,6 +12,71 @@ maximum-volume price. A veto must improve on the original price ratio.
 There is one deliberately open case for a ratio at the top of the grid.
 The simulation requires an explicit choice of ceiling experiment, with
 no default.
+
+## The standalone Handler DSL program
+
+[Program.lean](../../Percolator/Conditional/Program.lean) dispatches a
+separate sBPF entry, `Percolator.Conditional.dispatch`. Its ordered
+accounts and instruction bytes are exercised by [bank.py](bank.py),
+[test_svm.py](test_svm.py) [test_delivery.py](test_delivery.py) and
+[test_replacement.py](test_replacement.py).
+There is no spot reserve, LP mint or Genesis allocation. The signed
+fixture starts with zero COIN and obtains the first emission from
+Incentives through an actual insurance receipt.
+
+| Opcode | Operation | Effect |
+| --- | --- | --- |
+| 0–4 | Native Reward | Initialize, start a buyback, submit, settle and claim using the original handlers. |
+| 5 | Collect | Claim accrued fees through Core into Reward rollover between ordinary auctions. |
+| 6–7 | Realm and proposal | Use the original Governance records and monotonically increasing proposal IDs. |
+| 8 | Configure | Create the one immutable terms PDA for this realm. Both the realm and Reward config sign. |
+| 9, 24 | Open | Bind a rate or weight change (9) or a target addition (24) to a session and take both budgets in the GVRP creation slot. |
+| 10–14 | Custody | Open a position for the signer and decision, deposit quote or COIN, withdraw quote or COIN. |
+| 15–18 | Auction | Create paired books in order, place a collateralized order, seal one book, accumulate a sealed pair. |
+| 19–20 | Settlement | Publish the decision and burn residual purchases once, then post individual receipts in any order. |
+| 21–22 | Veto | Bind the original approval and spend its separate hold. Publish the verdict, burn and revoke a scheduled action atomically. |
+| 23, 25 | Release | Return an unused veto hold (23) or the unspent balance after a veto (25) once. |
+
+Each market fixes a positive starting price and step for eight ticks,
+COIN atoms per lot, minimum crossed lots, fee in millionths, interval
+length, per-interval pots for proposal and veto, and the ceiling mode.
+Eight levels and equal windows dividing the voting period are scope
+limits of this implementation. The market chooses the inputs once.
+The ceiling modes are separate experiments, 0 for strict and 1 to allow
+a tie only when both pairs are exactly at opposite endpoints. All
+numerical examples are test inputs.
+
+At opening, let Q be the quote cap per window, R the Reward reserve rate
+in millionths and L the number of COIN atoms per lot. Each of the two
+virtual quantities is `ceil(ceil(Q * R / 1_000_000) / L)` using the
+same observed R. Neither a change in the ordinary auction rate nor
+the receipt fees can increase the spend of this decision. The free
+remainder stays available for ordinary buybacks. A valid receipt adds
+its actual fee to rollover when posted. Better limit prices fill first,
+then earlier submissions. Reversing the posting order leaves fills
+unchanged. Anyone can post a receipt. Only the trader can withdraw.
+VOID bypasses all posting and permits direct full withdrawals.
+
+The signed client schedules an approval through the existing Incentives
+instruction. Scheduling and expiry require someone to submit transactions.
+The veto handler checks the live distributor or target before publication.
+It uses the canonical INCA mark to distinguish a consumed weight from a
+never scheduled change, including proposal zero. A superseded action
+voids its still open veto when observed, refunds both sides and releases
+the hold without touching the replacement. A successful veto of an
+already scheduled action calls the matching Incentives handler in the
+same instruction. A rejected CPI rolls back the verdict and burn.
+
+The [workflow](../../.github/workflows/conditional-reward.yml) builds
+the pinned compiler and the research entry. It fetches baseline Core,
+Insurance and Incentives ELFs from a pinned commit of this fork and
+checks their hashes against `programs.json`. The tests use solders
+LiteSVM with real SPL instructions, separate from the offline model.
+The strict certification step recompiles the same entry with
+`--certify` and requires byte-for-byte identity with the tested ELF.
+[MathProofs.lean](../../Percolator/Conditional/MathProofs.lean) checks
+the arithmetic used by the entry, including the 128-bit accumulators
+under the stated bounds and full 256-bit cross-products.
 
 ## The veto hurdle
 
@@ -294,7 +357,7 @@ and the repository's pinned Lean.
 (
   set -e
   cd research/conditional-reward
-  python3 -B -m unittest discover -v
+  python3 -B -m unittest -v test_auction test_escrows test_relative_veto test_sensitivity
   export LEAN_PATH="$PWD"
   for f in *.lean; do
     case "$f" in Bridge.lean|NativeVeto.lean|Link.lean|Decision.lean) continue ;; esac
@@ -314,11 +377,11 @@ lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"
 lake env bash -c 'export LEAN_PATH="$PWD/research/conditional-reward:$LEAN_PATH"; lean -DwarningAsError=true research/conditional-reward/Bridge.lean'
 ```
 
-These are composable mathematical results and executable examples.
-The theorems do not prove a refinement from Python to Lean or from matching
-to authenticated Solana transfers. The prototype excludes a single account
-trading both directions in one book. It cannot identify common control
-across accounts. No on-chain handler, overflow-safe implementation, order
-data availability mechanism, custody adapter, deployment, read-bound
-certificate or end-to-end incentive guarantee is claimed. Existing PR 11
-verification applies to its own implementation.
+The mathematical proofs cover their stated hypotheses. A refinement
+proof connecting all matching, custody, external calls and final balances
+is still open. Signed traces exercise concrete executions. One account
+cannot buy and sell in the same book, but the program cannot identify
+common control across different accounts. Order accounts must remain
+available for permissionless posting. The study gives no end-to-end
+incentive guarantee and has no live deployment. PR 11 verification
+applies to its own entry.

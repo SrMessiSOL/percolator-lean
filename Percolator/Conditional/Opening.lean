@@ -125,7 +125,7 @@ structure Plan where
 
 accounts Decision := decision, terms, config, proposal, watch, mark
 
-/-- Pin the address which distinguishes an applied and consumed weight
+/- Pin the address which distinguishes an applied and consumed weight
     from an unscheduled one, including proposal number zero. -/
 open Decision in
 @[inline] def appliedAddress : PdaCheck (Fin count) where
