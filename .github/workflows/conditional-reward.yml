@@ -30,10 +30,11 @@ jobs:
           rc=0
           export LEAN_PATH="$PWD"
           for proof in *.lean; do
-            if [[ "$proof" == Bridge.lean || "$proof" == NativeVeto.lean || "$proof" == Link.lean ]]; then continue; fi
+            if [[ "$proof" == Bridge.lean || "$proof" == NativeVeto.lean || "$proof" == Link.lean || "$proof" == Decision.lean ]]; then continue; fi
             lean -DwarningAsError=true -o "${proof%.lean}.olean" "$proof" || rc=1
           done
           lean -DwarningAsError=true Link.lean || rc=1
+          lean -DwarningAsError=true Decision.lean || rc=1
           exit "$rc"
       - name: Exercise books, settlement and expiry
         if: ${{ !cancelled() }}

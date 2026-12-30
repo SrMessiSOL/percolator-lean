@@ -1,10 +1,12 @@
 import Signal
 import Fee
+import Priority
 
 /-!
 # From a specific peer price to an actual coalition payment
 
-The removed orders are grouped first. This argument is independent of
+The first lemma groups the removed orders first. The priority lemma
+also permits arbitrary interleavings. This argument is independent of
 priority since all eligible orders pay. Other orders, grid and rate stay
 fixed. The conclusion is for a valid fee-bearing decision only.
 -/
@@ -68,5 +70,52 @@ theorem changed_reference_costs {grid : List Nat} (positive : ∀ t ∈ grid, 0 
   rw [b, a, Nat.add_sub_cancel, Nat.add_sub_cancel]
   exact covered rate den p removed d
 
+/-- Volume ignores the ordering of the queue, including the positions
+    of orders from an arbitrary group of owners. -/
+theorem perm_depth {xs ys : List Order} (perm : xs.Perm ys) :
+    depth xs = depth ys := by
+  have sums : ∀ p, bids p xs = bids p ys ∧ asks p xs = asks p ys := by
+    intro p
+    induction perm with
+    | nil => exact ⟨rfl, rfl⟩
+    | cons x h ih => cases x <;> simp [bids, asks, ih.1, ih.2]
+    | swap x y xs =>
+      cases x <;> cases y <;> simp only [bids, asks] <;> omega
+    | trans _ _ left right =>
+      exact ⟨left.1.trans right.1, left.2.trans right.2⟩
+  unfold depth
+  rw [show (fun p => bids p xs) = (fun p => bids p ys) from funext (fun p => (sums p).1),
+      show (fun p => asks p xs) = (fun p => asks p ys) from funext (fun p => (sums p).2)]
+
+/-- After adding orders on a fixed grid the selected price is still
+    sufficiently deep. If the price changed, the extra group owes a
+    positive sum under the rounded-up eligible-quantity charge. -/
+theorem priority_costs {x minimum rate den : Nat} {xs : List Nat} (rank : Nat → Nat)
+    (positive : ∀ p ∈ x :: xs, 0 < p)
+    {full kept removed : List Order} (perm : full.Perm (removed ++ kept))
+    (r : 0 < rate) (d : 0 < den)
+    (enough : minimum ≤ Fee.volume (depth kept) (Priority.best rank (depth kept) x xs)) :
+    minimum ≤ Fee.volume (depth full) (Priority.best rank (depth full) x xs) ∧
+    (Priority.best rank (depth full) x xs ≠ Priority.best rank (depth kept) x xs →
+     0 < levy rate den (Priority.best rank (depth full) x xs) removed) := by
+  rw [perm_depth perm]
+  have del : Fee.Deleted (depth (removed ++ kept)) (depth kept) := by
+    intro t
+    dsimp only [depth]
+    have both := append t removed kept
+    omega
+  refine ⟨Priority.depth_preserved x xs del enough, ?_⟩
+  intro changed
+  have after := Priority.best_selected rank (depth (removed ++ kept)) x xs
+  have prior := Priority.best_selected rank (depth kept) x xs
+  apply Priority.coalition_pays after prior changed del r (positive _ after.1) (den := den)
+  let p := Priority.best rank (depth (removed ++ kept)) x xs
+  change rate * p * ((bids p (removed ++ kept) - bids p kept) +
+    (asks p (removed ++ kept) - asks p kept)) ≤ levy rate den p removed * den
+  obtain ⟨b, a⟩ := append p removed kept
+  rw [b, a, Nat.add_sub_cancel, Nat.add_sub_cancel]
+  exact covered rate den p removed d
+
+#print axioms priority_costs
 #print axioms changed_reference_costs
 end ConditionalReward.Link
