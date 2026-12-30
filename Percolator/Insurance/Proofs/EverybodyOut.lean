@@ -364,9 +364,11 @@ theorem countable_less (kind : PoolKind) {a b : Percolator.Rec.Market} (only : O
   · unfold OnlyCashChanges at only
     unfold cashIn at less
     dsimp only at less
-    have front : min (b.insurance.toNat + b.insFronted.toNat) Percolator.Core.Audit.Positions.most * b.maxFrontBps.toNat /
+    have front : min (b.insurance.toNat + b.insFronted.toNat) Percolator.Core.Audit.Positions.most *
+          b.maxFrontBps.toNat /
           BPS_DEN.toNat ≤
-        min (a.insurance.toNat + a.insFronted.toNat) Percolator.Core.Audit.Positions.most * a.maxFrontBps.toNat /
+        min (a.insurance.toNat + a.insFronted.toNat) Percolator.Core.Audit.Positions.most *
+          a.maxFrontBps.toNat /
           BPS_DEN.toNat := by
       rw [show b.insFronted = a.insFronted from (congrArg (·.insFronted) only :),
         show b.maxFrontBps = a.maxFrontBps from (congrArg (·.maxFrontBps) only :)]
