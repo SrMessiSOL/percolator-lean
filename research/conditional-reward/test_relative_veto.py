@@ -157,3 +157,53 @@ class RelativeVetoTests(unittest.TestCase):
             exceptional += int(cap != strict)
         print(f"Veto pairs: {cases} approved-original cases, {weak} weaker wins, "
               f"{equal} equal ratios, {strong} stronger, {exceptional} ceiling difference")
+
+    def test_whole_proposal_and_veto_balance_both_assets(self):
+        for rev, keep in [(11, 10), (12, 10), (13, 10)]:
+            h = Hold(KEY, CLOCK, 0, 200, 100, 100, RULE, RULE, ceiling_case="strict")
+            proposal = Session(KEY, RULE, 0, 80, 100)
+            record(proposal, (book(6) + (sell("lp", 6, 7),), book(5)))
+            h.finish(80, proposal)
+            h.schedule(KEY, 95)
+            veto = h.start_veto(KEY, 96)
+            record(veto, (book(rev) + (sell("x", rev, 3),),
+                          book(keep) + (sell("y", keep, 4),)))
+            h.finish_veto(176, KEY)
+            h.expire(224)
+            both = [proposal, veto]
+            self.assertEqual(200 + sum(s.cash.total() for s in both), h.free + sum(
+                s.result.returned_quote.total() + s.result.fees_future.total() for s in both))
+            self.assertEqual(sum(s.stock.total() for s in both),
+                             sum(s.result.returned_coin.total() + s.result.burned for s in both))
+
+    def test_incomplete_veto_refunds_all_earlier_activity(self):
+        windows = [Batch(40, 50, 2), Batch(40, 50, 2)]
+        veto_rule = replace(RULE, schedule=windows)
+        windows.clear()
+        self.assertEqual(len(veto_rule.schedule), 2)
+        h = Hold(KEY, CLOCK, 0, 200, 100, 100, RULE, veto_rule, ceiling_case="strict")
+        proposal = Session(KEY, RULE, 0, 80, 100)
+        record(proposal, prices(6, 5))
+        h.finish(80, proposal)
+        h.schedule(KEY, 95)
+        veto = h.start_veto(KEY, 96)
+        record(veto, (book(13) + (sell("x", 13, 3),), book(10)))
+        receipt = h.finish_veto(176, KEY)
+        self.assertEqual(receipt.outcome, "VOID")
+        self.assertEqual((receipt.returned_quote, receipt.returned_coin), (veto.cash, veto.stock))
+        self.assertEqual((receipt.fees_future.total(), receipt.burned, receipt.spent), (0, 0, 0))
+        self.assertFalse(h.revoked)
+
+    def test_veto_slot_binding_covers_settlement_and_refund(self):
+        h = approve(prices(6, 5), mode="strict")
+        s = h.start_veto(KEY, 96)
+        record(s, prices(13, 10))
+        s.end -= 1
+        with self.assertRaises(ValueError):
+            h.finish_veto(175, KEY)
+        with self.assertRaises(ValueError):
+            h.expire(224)
+        self.assertEqual((h.veto, h.revoked, s.result), (100, False, None))
+        s.end += 1
+        h.expire(224)
+        self.assertEqual(s.result.outcome, "VOID")

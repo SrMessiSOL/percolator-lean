@@ -43,6 +43,9 @@ class Trial:
     rounding: str
 
     def __post_init__(self):
+        object.__setattr__(self, "ticks", tuple(self.ticks))
+        object.__setattr__(self, "schedule", tuple(self.schedule))
+        require(all(isinstance(b, Batch) for b in self.schedule), "invalid batch schedule")
         require(self.ticks and self.ticks[0] > 0 and tuple(sorted(set(self.ticks))) == self.ticks,
                 "grid must be positive, sorted and unique")
         require(self.schedule and self.minimum > 0, "empty coverage or depth")

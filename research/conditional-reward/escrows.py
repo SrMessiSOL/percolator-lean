@@ -74,7 +74,7 @@ class Hold:
         self.free, self.proposal, self.veto = free - proposal - veto, proposal, veto
         self.deadline = clock.apply_deadline(self.end)
         self.approved = self.revoked = self.expired = False
-        self.activate = self.session = self.veto_outcome = None
+        self.activate = self.session = self.veto_outcome = self._veto_start = None
         self.last = start
 
     def finish(self, slot, decision):
@@ -110,15 +110,20 @@ class Hold:
                 "wrong target or too late")
         self.session = Session(("veto", self.key), self.veto_trial, slot,
                                slot + self.clock.vote, self.veto)
-        self.last = slot
+        self._veto_start = self.last = slot
         return self.session
+
+    def _check_veto(self):
+        s = self.session
+        require(self.approval is not None and s is not None and s.key == ("veto", self.key)
+                and s.trial == self.veto_trial and s.budget == self.veto and s.result is None
+                and s.start == self._veto_start and s.end == self._veto_start + self.clock.vote,
+                "veto terms changed")
 
     def finish_veto(self, slot, key):
         require(self.session is not None and self.veto_outcome is None and key == self.key
                 and self.last <= slot < self.deadline, "wrong veto or too late")
-        require(self.approval is not None and self.session.key == ("veto", self.key)
-                and self.session.trial == self.veto_trial and self.session.budget == self.veto,
-                "veto terms changed")
+        self._check_veto()
         result = self.session._settle(slot, original=self.approval, ceiling_case=self._ceiling_case)
         self.veto_outcome = result.outcome
         self.revoked = result.outcome == "PASS"
@@ -130,7 +135,7 @@ class Hold:
                 and not self.proposal, "not due")
         if self.session is not None and self.veto_outcome is None:
             s = self.session
-            require(s.result is None, "veto already settled")
+            self._check_veto()
             s.result = Receipt("VOID", s.cash.copy(), s.stock.copy(), Counter(), 0, 0, s.budget)
             self.veto_outcome = "LATE"
         self.free += self.veto

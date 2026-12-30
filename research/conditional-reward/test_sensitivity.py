@@ -3,7 +3,7 @@ import unittest
 from fractions import Fraction
 from itertools import product
 
-from auction import Batch, Order, Trial, bounds, compared, envelope, peaks, profile, quote
+from auction import Batch, Order, Trial, bounds, compared, envelope, peaks, profile, quote, peer_plan
 
 
 TICKS = (1, 2, 3)
@@ -31,6 +31,7 @@ class SensitivityTests(unittest.TestCase):
         batch = Batch(1, 0, 0)
         trial = Trial(TICKS, (batch,), 1, Fraction(1, 100), 1, "up")
         books = cases = depth = stable = changes = 0
+        crossed = altered = tied = 0
         for counts in product(range(3), repeat=len(BUCKETS)):
             books += 1
             original = book(counts)
@@ -38,6 +39,7 @@ class SensitivityTests(unittest.TestCase):
             top = max(scores.values())
             old = peaks(scores, trial.minimum)
             plan = quote(trial, batch, original)
+            low = peer_plan(trial, batch, original, priority="low")
             for k, kept in reductions(counts, 3):
                 cases += 1
                 reduced = profile(TICKS, kept)
@@ -51,6 +53,18 @@ class SensitivityTests(unittest.TestCase):
                     self.assertIn(p, near)
 
                 new = peaks(reduced, trial.minimum)
+                # Start with kept and put the removed orders back.
+                # Any existing valid book must still clear at the fixed low tick.
+                if new:
+                    crossed += 1
+                    self.assertIsNotNone(low)
+                    self.assertEqual(low.price, min(old))
+                    if low.price != min(new):
+                        altered += 1
+                        tied += int(len(new) > 1 or len(old) > 1)
+                        self.assertGreater(scores[low.price], reduced[low.price])
+                        added = [o for o in original if o not in kept]
+                        self.assertGreater(sum(low.fees[o.owner] for o in added), 0)
                 box = envelope(scores, k, trial.minimum)
                 if top - k < trial.minimum:
                     self.assertIsNone(box)
@@ -79,6 +93,10 @@ class SensitivityTests(unittest.TestCase):
                     self.assertGreater(sum(plan.fees[o.owner] for o in eligible), 0)
 
         self.assertEqual((books, cases), (729, 19143))
+        self.assertGreater(tied, 0)
+        self.assertEqual(changes + tied, altered)
+        print(f"Low tick: {crossed} previously deep books, 0 lost, {altered} price changes "
+              f"with a positive fee, {tied} involving ties")
         self.assertGreater(changes, 0)
         self.assertGreater(stable, 0)
         print(f"Peer sensitivity: {books} books, {cases} deletion profiles (0-3 lots), "
