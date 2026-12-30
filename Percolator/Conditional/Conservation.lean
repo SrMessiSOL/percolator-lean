@@ -153,6 +153,13 @@ theorem net {x z : Ledger} {rows : List TicketRow} (steps : Posts x rows z) :
     simp only [List.map_cons, List.sum_cons]
     constructor <;> omega
 
+private theorem permSum {a b : List Int} (h : a.Perm b) : a.sum = b.sum := by
+  induction h with
+  | nil => rfl
+  | cons _ _ ih => rw [List.sum_cons, List.sum_cons, ih]
+  | swap => simp only [List.sum_cons]; omega
+  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+
 /-- Quote is conserved including fee rollover and unreleased veto funds.
     The only net reduction in user COIN is the amount sent to burn. -/
 theorem conserved {v : Close.View} {slot deadline : UInt64} {won veto : Bool} {r : Close.Result}
@@ -166,8 +173,34 @@ theorem conserved {v : Close.View} {slot deadline : UInt64} {won veto : Bool} {r
   have pool := (ReserveProofs.accounted ok).balanced
   have h := chosen ok selected
   obtain ⟨quote, coin⟩ := net steps
-  rw [start, (same.map TicketRow.q).sum_eq, h.1] at quote
-  rw [(same.map TicketRow.c).sum_eq, h.2] at coin
+  rw [start, permSum (same.map TicketRow.q), h.1] at quote
+  rw [permSum (same.map TicketRow.c), h.2] at coin
+  constructor <;> omega
+
+/-- Physical balances of both vaults during posting. Other liabilities
+    (including ordinary Reward and other sessions) are framed out. The
+    signed changes of the remaining tickets account for the gap between
+    the two on-chain vaults and the positions already updated. The burn
+    occurs at publication, before the first ticket can be posted. -/
+theorem inFlight {v : Close.View} {slot deadline : UInt64} {won veto : Bool} {r : Close.Result}
+    {rows done pending : List TicketRow} {x z : Ledger}
+    {quoteVault beforeEscrow afterEscrow otherQuote otherCoin : Nat}
+    (ok : (Close.settle v slot deadline won veto).eval = .ok r)
+    (selected : Selected v slot deadline won rows)
+    (same : (done ++ pending).Perm rows) (steps : Posts x done z) (start : x.free = r.remaining)
+    (cashBacked : quoteVault =
+      x.cash + v.available.toNat + v.budget.toNat + v.veto.toNat + otherQuote)
+    (coinBacked : beforeEscrow = x.stock + otherCoin)
+    (tokenBurn : afterEscrow + r.burn.toNat = beforeEscrow) :
+    (quoteVault : Int) = (z.cash : Int) + z.free.toNat + r.held.toNat + otherQuote +
+        (pending.map TicketRow.q).sum ∧
+    (afterEscrow : Int) = (z.stock : Int) + otherCoin + (pending.map TicketRow.c).sum := by
+  have pool := (ReserveProofs.accounted ok).balanced
+  obtain ⟨q, c⟩ := chosen ok selected
+  rw [← permSum (same.map TicketRow.q), List.map_append, List.sum_append] at q
+  rw [← permSum (same.map TicketRow.c), List.map_append, List.sum_append] at c
+  obtain ⟨quote, coin⟩ := net steps
+  rw [start] at quote
   constructor <;> omega
 
 /-- The token transfer is a boundary assumption. The internal credit or
@@ -191,6 +224,7 @@ theorem withdrawn {v : Custody.Move.View} {slot : UInt64} {r : Custody.Move.Plan
 #print axioms combine
 #print axioms Pairs.covers
 #print axioms conserved
+#print axioms inFlight
 #print axioms deposited
 #print axioms withdrawn
 end Percolator.Conditional.Conservation

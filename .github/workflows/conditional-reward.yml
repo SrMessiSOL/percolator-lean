@@ -195,13 +195,37 @@ jobs:
           lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so --certify --dump-ir > "$RUNNER_TEMP/conditional.log" || { tail -n 40 "$RUNNER_TEMP/conditional.log"; exit 1; }
           sed -n '/^=== OPTIMIZED SbfIR ===/,$p' "$RUNNER_TEMP/conditional.log" > "$RUNNER_TEMP/optimized.log"
           test -s "$RUNNER_TEMP/optimized.log"
-          grep -E 'sol_(try_find_program_address|create_program_address|invoke_signed_c)' "$RUNNER_TEMP/optimized.log" | cut -c1-150 | sed -n '1,10p'
-          tail -n 12 "$RUNNER_TEMP/optimized.log" | cut -c1-200
-          if grep -q 'NOT CERTIFIED' "$RUNNER_TEMP/optimized.log"; then
-            echo '::warning::Native optimized IR read-bounds remains uncertified. Research only.'
-            echo '**Blocked** — native optimized IR read-bounds is not certified.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          awk '
+            /^fn / { fn=$2; sub(/\(.*/, "", fn); f++ }
+            /syscall sol_(try_find_program_address|create_program_address|invoke_signed_c)\(/ {
+              split($0, parts, /syscall |\(/)
+              counts[parts[2]]++
+              if (f > 1 && parts[2] == "sol_invoke_signed_c") helpers[fn]++
+            }
+            END {
+              for (s in counts) print "optimized", s, counts[s]
+              for (h in helpers) print "CPI helper", h, helpers[h]
+            }' "$RUNNER_TEMP/optimized.log" | sort
+          tail -n 14 "$RUNNER_TEMP/optimized.log" | cut -c1-200
           sha256sum build/conditional.so
+      - name: Report the separate native read gate on the same entry
+        run: |
+          set -euo pipefail
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          gate="$RUNNER_TEMP/read-gate.log"
+          if lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch \
+              -o "$RUNNER_TEMP/gated.so" --require-read-bounds > "$gate" 2>&1; then
+            cmp build/conditional.so "$RUNNER_TEMP/gated.so"
+            grep 'read-bounds  : PASS' "$RUNNER_TEMP/optimized.log"
+            echo 'Native read-bounds passed on the tested ELF.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            tail -n 12 "$gate"
+            grep -Fxq 'compile error (Percolator.Conditional.dispatch): read-bounds VC not certified' "$gate"
+            grep -q 'read-bounds  : NOT CERTIFIED' "$RUNNER_TEMP/optimized.log"
+            test ! -e "$RUNNER_TEMP/gated.so"
+            echo '::warning::Native optimized IR read-bounds remains uncertified. Research only.'
+            echo '**Blocked** — native optimized IR read-bounds is not certified. The gated build rejected this entry.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Fetch the pinned baseline programs from this fork
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -220,7 +244,7 @@ jobs:
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --only-binary=:all: solders==0.29.0
           cd research/conditional-reward
-          python -B -m unittest -v test_svm test_delivery test_replacement
+          python -B -m unittest -v test_svm test_delivery test_replacement test_conservation
       - name: Prove wide arithmetic and clock transitions
         if: always()
         run: lake build --wfail Percolator.Conditional.MathProofs Percolator.Conditional.ClockProofs Percolator.Conditional.ReadGate
@@ -292,4 +316,4 @@ jobs:
       - name: Check handler reads and accounting theorems
         run: |
           set -euo pipefail
-          lake build --wfail Percolator.Conditional.ReadProofs Percolator.Conditional.ReserveProofs Percolator.Conditional.FillProofs Percolator.Conditional.PostingProofs Percolator.Conditional.FlowProofs Percolator.Conditional.BatchProofs Percolator.Conditional.ReserveIndependence Percolator.Conditional.Conservation Percolator.Conditional.LockProofs
+          lake build --wfail Percolator.Conditional.ReadProofs Percolator.Conditional.ReserveProofs Percolator.Conditional.FillProofs Percolator.Conditional.PostingProofs Percolator.Conditional.FlowProofs Percolator.Conditional.BatchProofs Percolator.Conditional.ReserveIndependence Percolator.Conditional.Conservation Percolator.Conditional.LockProofs Percolator.Conditional.SettlementWrites
