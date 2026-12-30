@@ -1,7 +1,7 @@
 """Executable traces for pre-funded vetoes. No RPC, wallet, or program calls."""
 from dataclasses import dataclass
 from collections import Counter
-from auction import Receipt, escrow, require, settle_unique_trial
+from auction import Receipt, escrow, require, settle_low_trial
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ class Session:
                 "incomplete observation schedule")
         require(sum(r.pot for r in trial.schedule) <= budget, "overcommitted")
         self.key, self.trial, self.start, self.end = key, trial, start, end
-        self.books, self.budget, self.result = [], budget, None
+        self.books, self.budget, self.result = (), budget, None
         self.cash, self.stock = Counter(), Counter()
 
     def record(self, key, index, slot, pair, cash, stock):
@@ -43,23 +43,30 @@ class Session:
         left = self.start + sum(r.slots for r in self.trial.schedule[:index])
         require(self.result is None and left <= slot < left + self.trial.schedule[index].slots,
                 "outside recording window")
-        updated = self.books + [tuple(tuple(book) for book in pair)]
+        updated = self.books + (tuple(tuple(book) for book in pair),)
         needed_cash, needed_stock, _ = escrow(self.trial, updated)
         require(needed_cash <= cash and needed_stock <= stock, "missing collateral")
         self.books, self.cash, self.stock = updated, needed_cash, needed_stock
 
-    def _settle(self, slot):
+    def _settle(self, slot, *, original, ceiling_case):
         require(self.result is None and slot >= self.end, "early or already settled")
-        self.result = settle_unique_trial(self.trial, self.books, self.cash, self.stock, self.budget)
+        self.result = settle_low_trial(self.trial, self.books, self.cash, self.stock, self.budget,
+                                      original=original, ceiling_case=ceiling_case)
         return self.result
 
 
 class Hold:
     """Accounting for one decision + one veto. Funds are already net of all debts."""
-    def __init__(self, key, clock, start, free, proposal, veto, proposal_trial, veto_trial):
+    def __init__(self, key, clock, start, free, proposal, veto, proposal_trial, veto_trial, *,
+                 ceiling_case):
+        require(ceiling_case in ("strict", "match-ceiling"), "choose a ceiling experiment")
+        require(proposal_trial.ticks == veto_trial.ticks, "different price grid")
+        self._ceiling_case = ceiling_case
+        self._approval = None
         require(start >= clock.genesis and clock.safe(), "unsafe activation window")
         require(min(proposal, veto) > 0 and proposal + veto <= free, "both pots required")
         for trial, budget in [(proposal_trial, proposal), (veto_trial, veto)]:
+            require(trial.rate > 0 and trial.rounding == "up", "expected positive fee rounded up")
             require(sum(r.slots for r in trial.schedule) == clock.vote, "wrong voting period")
             require(sum(r.pot for r in trial.schedule) <= budget, "underfunded schedule")
         self.proposal_trial, self.veto_trial = proposal_trial, veto_trial
@@ -75,13 +82,20 @@ class Hold:
                 decision.end == self.end and decision.start == self.end - self.clock.vote and
                 decision.trial == self.proposal_trial and decision.budget == self.proposal and
                 slot >= self.end, "wrong settlement")
-        self.approved = decision._settle(slot).outcome == "PASS"
+        result = decision._settle(slot, original=None, ceiling_case=self._ceiling_case)
+        self.approved = result.outcome == "PASS"
+        if self.approved:
+            self._approval = result.evidence
         # Fees are segregated for future Reward cycles, never credited to either cap.
         self.free += decision.result.carry
         self.proposal, self.last = 0, slot
         if not self.approved:
             self.free += self.veto
             self.veto, self.expired = 0, True
+
+    @property
+    def approval(self):
+        return self._approval
 
     def schedule(self, key, slot):
         require(key == self.key and self.last <= slot < self.deadline and
@@ -102,22 +116,22 @@ class Hold:
     def finish_veto(self, slot, key):
         require(self.session is not None and self.veto_outcome is None and key == self.key
                 and self.last <= slot < self.deadline, "wrong veto or too late")
-        result = self.session._settle(slot)
+        require(self.approval is not None and self.session.key == ("veto", self.key)
+                and self.session.trial == self.veto_trial and self.session.budget == self.veto,
+                "veto terms changed")
+        result = self.session._settle(slot, original=self.approval, ceiling_case=self._ceiling_case)
         self.veto_outcome = result.outcome
         self.revoked = result.outcome == "PASS"
         self.veto, self.last = result.carry, slot
         return result
 
-    def expire(self, slot, *, late_trial=None):
+    def expire(self, slot):
         require(self.last <= slot and self.deadline <= slot and not self.expired
                 and not self.proposal, "not due")
         if self.session is not None and self.veto_outcome is None:
             s = self.session
-            require(late_trial in ("refund", "trade"), "choose an explicit late trial")
-            if late_trial == "refund":
-                s.result = Receipt("VOID", s.cash.copy(), s.stock.copy(), Counter(), 0, 0, s.budget)
-            else:
-                self.veto = s._settle(slot).carry
+            require(s.result is None, "veto already settled")
+            s.result = Receipt("VOID", s.cash.copy(), s.stock.copy(), Counter(), 0, 0, s.budget)
             self.veto_outcome = "LATE"
         self.free += self.veto
         self.veto, self.last, self.expired = 0, slot, True

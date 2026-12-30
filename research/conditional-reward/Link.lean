@@ -80,7 +80,7 @@ theorem perm_depth {xs ys : List Order} (perm : xs.Perm ys) :
     | nil => exact ⟨rfl, rfl⟩
     | cons x h ih => cases x <;> simp [bids, asks, ih.1, ih.2]
     | swap x y xs =>
-      cases x <;> cases y <;> simp only [bids, asks] <;> omega
+      cases x <;> cases y <;> simp [bids, asks, Nat.add_left_comm]
     | trans _ _ left right =>
       exact ⟨left.1.trans right.1, left.2.trans right.2⟩
   unfold depth
