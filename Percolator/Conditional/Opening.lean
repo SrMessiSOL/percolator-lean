@@ -142,20 +142,18 @@ open Addition in
   account := watch
 
 open Addition in
-@[inline] def additionHandler :=
-  handler 24 decision terms config proposal (fun kind => do
+/-- The external address is checked in the same atomic instruction.
+    No signer for the distributor is created. -/
+@[inline] def additionHandler (now : UInt64) : Handler 3 (Fin count) 1 View Plan :=
+  let base := handler 24 decision terms config proposal (fun kind => do
     check (kind == ADD_TARGET) bad
     check (← same (Terms.q.incentives terms) (.account incKey)) bad
     check (← same (Terms.q.incProgram terms) (.account distributor)) bad
     check (← same (GovProposal.q.targetKey proposal) (.account rewardedKey)) bad
-    readKey watch)
-
-/-- The target belongs to Incentives. Verify its canonical address
-    without constructing a signer for the distributor's PDA. -/
-@[inline, dsl_unroll] def additionEntry (input : Ptr) : SolanaM Unit :=
-  withPrefixTrailing Addition.count input Err.invalidArgument fun cur =>
-    runWithPda address (fun _ p => Handler.slotNow >>= fun now =>
-      (additionHandler now).run (Pure.pure now) p) cur
+    readKey watch) now
+  { base with after := fun _ _ _ p => do
+      let _ ← address.run p
+      pure () }
 
 end Opening
 
@@ -165,7 +163,8 @@ def openDecision (input : Ptr) : SolanaM Unit :=
     Err.invalidArgument input)
 
 def openAddition (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Opening.Addition.count Opening.additionEntry
+  unroll_entry (CheckedDispatch.exactly Opening.Addition.count
+    (fun i => Handler.entry Opening.additionHandler getClockSlot Err.invalidArgument (input := i))
     Err.invalidArgument input)
 
 end Percolator.Conditional
