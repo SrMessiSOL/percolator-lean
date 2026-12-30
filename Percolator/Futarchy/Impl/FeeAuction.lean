@@ -38,8 +38,37 @@ abbrev poolOff : UInt64 := 360
 @[inline] def payoutHandler (slot : UInt64) : Handler 2 (Fin 9) 1 ClaimRead ClaimPlan :=
   { claimAndClose slot with specs := widen Claim.config (claimAndClose slot).specs }
 
+/-- Byte 6 is reserved in the original Reward header. The flag keeps the
+    immutable threshold and binding available for audit after a shortfall. -/
+abbrev abandonedOff : UInt64 := 6
+
+@[noinline] def effectiveGoal (goal : UInt64) (abandoned : UInt8) : UInt64 :=
+  if abandoned == 0 then goal else 0
+
+open Start in
+/-- Resolution can still release quote at the final positive PnL claim.
+    Reward already verifies the original account key, owner, id and DEX.
+    When that market is gone, a replacement cannot contribute more fees. -/
+@[inline] def noMoreFees (over : Bool) : Query (Fin 10) 1 Bool := do
+  let owned ← same (.owner market) (.account core)
+  let full := (← size market) == Percolator.Rec.Market.size
+  branch (owned && full)
+    (do
+      let id ← word market Percolator.Rec.Market.marketIdOff
+      let mine ← word config Rec.Reward.marketIdOff
+      let sameDex ← same (.field market Percolator.Rec.Market.dexOff) (.account dex)
+      let pnl ← word market Percolator.Rec.Market.totalPosPnlOff
+      return over && (id != mine || !sameDex || pnl == 0))
+    (return over)
+
+/-- Only use the capacity bound between auctions. No addition of the
+    reserve and half-pot can wrap. Equality keeps the entire last round. -/
+@[noinline] def unreachableGoal (done : Bool) (goal matched available : UInt64) : Bool :=
+  done && matched < goal && (available >>> 1) < goal - matched
+
 structure Round where
   auction : StartRead
+  finalQuote : Bool
   goal : UInt64
   matched : UInt64
 
@@ -53,6 +82,7 @@ structure Round where
 @[inline] def roundPlan (r : Round) (slot : UInt64) : Scalar StartPlan := do
   let a := r.auction
   let available ← Scalar.add a.rollover a.claim
+  Scalar.require (!unreachableGoal r.finalQuote r.goal r.matched available) PErr.invalidStatus
   Scalar.require (available >= a.minBatch || a.over) RErr.belowMinBatch
   let budget := phaseAmount r.matched r.goal (available >>> 1) available
   let minimum := phaseAmount r.matched r.goal 0 a.minBatch
@@ -70,7 +100,9 @@ open Start in
   read := do
     let goal ← word config goalOff
     check (goal > 0) PErr.invalidParams
-    return ⟨← startRead, goal, ← word config matchedOff⟩
+    let a ← startRead
+    let mode ← byte config abandonedOff
+    return ⟨a, ← noMoreFees a.over, effectiveGoal goal mode, ← word config matchedOff⟩
   compute := roundPlan
   fields := fun i a slot b => (startEpoch sig now).fields i a.auction slot b
   after := fun a slot b p => (startEpoch sig now).after a.auction slot b p
@@ -105,7 +137,8 @@ open Settle in
   distinct := (settleEpoch sig now).distinct
   errAlias := PErr.aliasedAccounts
   read := do
-    return ⟨← settleRead, ← word config goalOff, ← word config matchedOff, ← word config coinOff⟩
+    let goal := effectiveGoal (← word config goalOff) (← byte config abandonedOff)
+    return ⟨← settleRead, goal, ← word config matchedOff, ← word config coinOff⟩
   compute := awardPlan
   fields := fun i _ _ b =>
     if i = 0 then .put matchedOff b.matched <| .put coinOff b.coins <| settleConfigWrites b.outcome

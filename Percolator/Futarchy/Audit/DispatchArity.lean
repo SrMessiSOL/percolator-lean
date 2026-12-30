@@ -32,6 +32,7 @@ def timedAccounts : UInt8 → Option Nat
   | 26 => some Percolator.Reward.Handlers.Settle.count
   | 27 => some Percolator.Reward.Handlers.Claim.count
   | 28 => some Seed.Activate.count
+  | 29 => some Percolator.Reward.Handlers.Start.count
   | _ => none
 
 /-- A successful instruction has an opcode and exactly its declared number

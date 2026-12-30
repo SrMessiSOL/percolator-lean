@@ -16,7 +16,7 @@ private theorem guardedRow (row : UInt8 × (Ptr → SolanaM Unit)) (mem : row �
   simp only [Timed.rows, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals
     first
     | refine ⟨_, _, funext fun _ => DslEvent.verifiedBody_eq .., rfl, ?_⟩
