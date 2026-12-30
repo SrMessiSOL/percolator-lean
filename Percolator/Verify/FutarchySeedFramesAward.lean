@@ -132,24 +132,24 @@ private noncomputable abbrev awardEntry : Ptr → SolanaM Unit :=
     awardChecks awardCall burns Err.invalidArgument
 
 private theorem awardRow : Seed.settleAuction =
-    CheckedDispatch.exactly Settle.count awardEntry Err.invalidArgument := by
-  have row : Seed.settleAuction = CheckedDispatch.exactly Settle.count
+    CheckedDispatch.exactly Percolator.Reward.Handlers.Settle.count awardEntry Err.invalidArgument := by
+  have row : Seed.settleAuction = CheckedDispatch.exactly Percolator.Reward.Handlers.Settle.count
       (Handler.entryPda (settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff)
         Seed.awardHandler Err.invalidArgument) Err.invalidArgument :=
     funext fun _ => DslEvent.verifiedBody_eq ..
   rw [row]
   have same : Seed.awardHandler = (fun signer now =>
-      ({ awardChecks now with after := fun a t b p =>
-        if burns a t b then awardCall.toAfterSigned signer a t b p else pure () } :
+      ({ awardChecks now with
+        after := fun a t b p => if burns a t b then awardCall.toAfterSigned signer a t b p else pure () } :
         Handler 2 (Fin 6) 1 Seed.Closing Seed.Award)) := by
     funext signer now
-    change Handler.mk (awardChecks now) _ = Handler.mk (awardChecks now) _
+    change Handler.mk (awardChecks now) (Seed.awardHandler signer now).after = Handler.mk (awardChecks now) _
     congr 1
     funext a t b p
     by_cases yes : a.matched ≥ a.goal
-    · simp only [Seed.awardHandler, burns, ge_iff_le, yes, ↓reduceIte, settleEpoch]
-      rfl
-    · simp only [Seed.awardHandler, burns, ge_iff_le, yes, ↓reduceIte, Bool.false_eq_true]
+    · simp only [Seed.awardHandler, burns, yes, ↓reduceIte, settleEpoch]
+      try rfl
+    · simp only [Seed.awardHandler, burns, yes, ↓reduceIte, Bool.false_eq_true]
   rw [same]
   rfl
 
@@ -250,7 +250,7 @@ theorem projectAward (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
     exact (HandlerContract.StrictInput.Prefix.of_ok Err.invalidArgument bounds same (by decide : 6 < 2 ^ 64)
       (by unfold awardEntry Handler.signedEntry at run; exact run)).2
   obtain ⟨count, a, b, saw, _, sat, read, computed, _, _, _, wrote, _, took⟩ :=
-    Handler.accepted_signed (n := Settle.count) awardChecks (call := awardCall)
+    Handler.accepted_signed (n := Percolator.Reward.Handlers.Settle.count) awardChecks (call := awardCall)
       (when_ := burns) (dupErr := Err.invalidArgument) (owned := rfl)
       (unsigned := fun _ _ _ => rfl) (awardSafe _) (awardBounded _) awardSized bounds linked.ranWith
   let x := Query.trailingInputs c ms sg ix pid (prefixIndex 6 count) 6
@@ -326,7 +326,7 @@ theorem projectAward (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
           exact unwrap_data presents dstNe authNe took₀ answered own
         · rw [← dst, burned.arrived own]
           exact Nat.le_add_right _ _
-      · obtain ⟨mid, written, kept, grew⟩ := Handler.kept_signed (n := Settle.count) awardChecks
+      · obtain ⟨mid, written, kept, grew⟩ := Handler.kept_signed (n := Percolator.Reward.Handlers.Settle.count) awardChecks
           (call := awardCall) (when_ := burns) (dupErr := Err.invalidArgument)
           (owned := rfl) (unsigned := fun _ _ _ => rfl) (awardSafe _) (awardBounded _) awardSized
           rfl bounds linked count read computed yes (by exact active.symm ▸ unlinked.1)

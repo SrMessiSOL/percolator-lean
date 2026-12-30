@@ -3,6 +3,7 @@ import LeanSVM.Compiler.CertifyDriver
 import LeanSVM.Compiler.DataLenBoundsCertify
 import Percolator.Verify.FutarchyPinnedIR
 import Percolator.Verify.FutarchyReturnIR
+import Percolator.Verify.CpiBoundsLayout
 import Percolator.Verify.CpiBoundsAlloc
 import Percolator.Verify.CpiBounds
 
@@ -212,6 +213,7 @@ def burnTail (p : Program) : Bool :=
 def reportTails (p : Program) : IO Unit := do
   let mut total := 0
   let mut passed := 0
+  let mut conditional := 0
   for f in p.helpers.push p.entry do
     for b in f.blocks do
       for i in [:b.stmts.size] do
@@ -220,9 +222,13 @@ def reportTails (p : Program) : IO Unit := do
             total := total + 1
             if checkSite p f b i dst args then
               passed := passed + 1
+            else if Spans.check p f b i dst args (Spans.entry f b) then
+              conditional := conditional + 1
+              IO.println s!"CONDITIONAL {f.name} bb{b.id} requires pointer origins"
             else
               IO.println s!"OPEN post-CPI {f.name} bb{b.id} statement {i}"
   IO.println s!"CHECKED post-CPI continuations {passed}/{total} with no inherited register or length facts"
+  IO.println s!"CONDITIONAL post-CPI continuations {conditional}/{total} with entry origins, allocation room and transfer-vector obligations"
 
 end FutarchyReadBounds
 

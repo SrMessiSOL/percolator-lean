@@ -193,6 +193,10 @@ private theorem outside (effect : Effect b src dst s t)
       ¬ inSpan (AccountView.dataPtr (b.slotPtr i.val) + 64) 65 x ∧
       ¬ inSpan (AccountView.dataPtr (b.slotPtr i.val) + 64) 8 x ∧
       ¬ inSpan (b.slotPtr i.val + ABI.accLamportsOffset) 8 x := by
+    have n8 : (8 : UInt64).toNat = 8 := rfl
+    have n64 : (64 : UInt64).toNat = 64 := rfl
+    have n65 : (65 : UInt64).toNat = 65 := rfl
+    have n72 : ABI.accLamportsOffset.toNat = 72 := rfl
     have apart := avoid full ne
     have wide := (b.slot_info full).2.1
     have data := dataPtr_toNat_of_lt (a := b.slotPtr i.val) (by omega)

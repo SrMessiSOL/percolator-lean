@@ -138,38 +138,39 @@ def ClaimLinks (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteAr
     (pid : Pubkey) : Prop :=
   ∀ (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length),
     (∀ i, b.nonDup (idx i) = true) → (∀ i j, idx i = idx j → i = j) →
-    ∀ (s t : SvmState) (v : Balances) (new : Plan) (sig : PdaSigner (Fin Move.count))
-      (l : UInt64) (op : UInt8) (q : Query (Fin Move.count) l.toNat UInt64),
+    ∀ (s : SvmState) (v : Balances) (new : Plan),
     MemStackOr b.sPre s (dirtyData b (slotsListN 1 fun _ => idx Move.record)) →
     s.stackSp = STACK_MEM_HI - 184 → CpiPolicyNested pid s.cpiHandler →
     PinnedUnlinked s.linkedCalleeProgs → s.callerProgramId = pubkeyToBytes pid →
     s.callerSlotPrivileges = b.sPre.callerSlotPrivileges → s.callerSlots = b.sPre.callerSlots →
     s.sysvars = c.sysvars →
-    (Move.handler (l := l) op q sig c.slot).after v c.slot new (Query.trailingCursor b idx Move.count) s = .ok () t →
+    let p := Query.trailingCursor b idx Move.count
     let key := fun i => b.key (idx i)
     let atState := fun u => commitIx c ms sg u
-    if op = 3 then
-      ∃ u w : SvmState, Move.deposit.run v new (Query.slotCursor b idx) s = .ok () u ∧
+    (∀ (sig : PdaSigner (Fin Move.count)) (u w t : SvmState),
+        Move.deposit.run v new p s = .ok () u →
+        (Move.claimCall true Move.passMint Move.passTokens Plan.pass).toAfterSigned sig v c.slot new p u = .ok () w →
+        (Move.claimCall true Move.failMint Move.failTokens Plan.fail).toAfterSigned sig v c.slot new p w = .ok () t →
         AfterCall s.cpiHandler splTokenProgId (SplMintTo.data new.pass)
           (SplMintTo.accounts (key Move.passMint) (key Move.passTokens) (key Move.authority))
           (atState u) (atState w) ∧
         AfterCall s.cpiHandler splTokenProgId (SplMintTo.data new.fail)
           (SplMintTo.accounts (key Move.failMint) (key Move.failTokens) (key Move.authority))
-          (atState w) (atState t)
-    else
-      ∃ u w : SvmState,
+          (atState w) (atState t)) ∧
+    (∀ (u w : SvmState),
+        (Move.claimCall false Move.passMint Move.passTokens Plan.pass).toAfter v c.slot new p s = .ok () u →
+        (Move.claimCall false Move.failMint Move.failTokens Plan.fail).toAfter v c.slot new p u = .ok () w →
         AfterCall s.cpiHandler splTokenProgId (SplBurn.data new.pass)
           (SplBurn.accounts (key Move.passTokens) (key Move.passMint) (key Move.user))
           (atState s) (atState u) ∧
         AfterCall s.cpiHandler splTokenProgId (SplBurn.data new.fail)
           (SplBurn.accounts (key Move.failTokens) (key Move.failMint) (key Move.user))
           (atState u) (atState w) ∧
-        Move.withdraw.run v new (Query.slotCursor b idx) w = .ok () t ∧
         ∃ dirty, MemStackOr b.sPre w (dirtyData b dirty) ∧
           idx Move.escrow ∉ dirty ∧ idx Move.underlying ∉ dirty ∧
           Move.withdraw.auth.minStack ≤ w.stackSp.toNat ∧ w.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
           w.cpiHandler = s.cpiHandler ∧ w.callerProgramId = s.callerProgramId ∧
-          w.callerSlotPrivileges = s.callerSlotPrivileges ∧ w.callerSlots = s.callerSlots
+          w.callerSlotPrivileges = s.callerSlotPrivileges ∧ w.callerSlots = s.callerSlots)
 
 private theorem linkedEffects (links : ClaimLinks c ms sg ix pid)
     (b : TxSlotBundle c ms sg ix pid ms.length) (idx : Fin Move.count → Fin ms.length)
@@ -185,14 +186,16 @@ private theorem linkedEffects (links : ClaimLinks c ms sg ix pid)
     (run : (Move.handler (l := l) op q sig c.slot).after v c.slot new
       (Query.trailingCursor b idx Move.count) s = .ok () t) :
     RewardFrame c (commitIx c ms sg t) := by
-  have calls := links b idx full inj s t v new sig l op q memory low policy unlinked caller privileges lens sys run
-  dsimp only at calls
+  obtain ⟨mints, burns⟩ := links b idx full inj s v new memory low policy unlinked caller privileges lens sys
   have apart (i j : Fin Move.count) (diff : i ≠ j) : idx i ≠ idx j := fun h => diff (inj i j h)
   have distinct (i j : Fin Move.count) (diff : i ≠ j) : b.key (idx i) ≠ b.key (idx j) :=
     txAccSpecs_nonDup_key_ne c ms sg (idx i).isLt (idx j).isLt (fun h => apart i j diff (Fin.ext h))
       (b.hNonDup _ (full i)) (b.hNonDup _ (full j))
-  split at calls
-  · obtain ⟨u, w, paid, yes, no⟩ := calls
+  simp only [Move.handler, beq_iff_eq] at run
+  split at run
+  · obtain ⟨⟨⟩, u, paid, tail⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp run
+    obtain ⟨⟨⟩, w, first, second⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp tail
+    obtain ⟨yes, no⟩ := mints sig u w t paid first second
     have clean (i : Fin Move.count) (ne : Move.record ≠ i) :
         idx i ∉ slotsListN 1 (fun _ => idx Move.record) := fun h => by
       obtain ⟨_, same⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp h
@@ -207,7 +210,9 @@ private theorem linkedEffects (links : ClaimLinks c ms sg ix pid)
     exact joinFrames (joinFrames paidFrame
       (claimMintFrame policy (triple Move.passMint Move.passTokens (by decide) (by decide) (by decide)) yes))
       (claimMintFrame policy (triple Move.failMint Move.failTokens (by decide) (by decide) (by decide)) no)
-  · obtain ⟨u, w, yes, no, pay, _, mem, src, dst, lo, hi, handler, from_, privs, slots⟩ := calls
+  · obtain ⟨⟨⟩, u, first, tail⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp run
+    obtain ⟨⟨⟩, w, second, pay⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp tail
+    obtain ⟨yes, no, _, mem, src, dst, lo, hi, handler, from_, privs, slots⟩ := burns u w first second
     have one := claimBurnFrame policy (distinct Move.passTokens Move.passMint (by decide))
       (distinct Move.passMint Move.user (by decide)) yes
     have two := claimBurnFrame policy (distinct Move.failTokens Move.failMint (by decide))
@@ -284,6 +289,57 @@ open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord
 /-- Recover a single direct token call at any point in a sequence from
     its actual intermediate state. This allows declared dirty slots and a
     nonempty call history. No final balance or governance assumption enters. -/
+theorem claimRawStepProgram {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α β}
+    (sized : Handler.WellSized spec)
+    {v : α} {new : β} {slot : UInt64} (bounds : AgaveTxBounds c ms sg ix) (count : n ≤ ms.length)
+    (unique : ((ms.take n).map TxAccMeta.key).Nodup) {dirty : List (Fin ms.length)}
+    (writable : ∀ i ∈ dirty, metaIsWritable ms ((canonical (ix := ix) (sg := sg) bounds pid).key i) = true)
+    {signer : Option (CallSigner (Fin n))} {s t : SvmState} {err : UInt64}
+    (memory : MemStackOr (canonical (ix := ix) (sg := sg) bounds pid).sPre s
+      (dirtyData (canonical (ix := ix) (sg := sg) bounds pid) dirty))
+    (room : STACK_MEM_LO.toNat + spec.ixReserve.toNat + (CallSigner.optReserve signer).toNat + spec.reserve.toNat ≤
+      s.stackSp.toNat ∧ s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (privileges : s.callerSlotPrivileges = (canonical (ix := ix) (sg := sg) bounds pid).sPre.callerSlotPrivileges)
+    (lens : s.callerSlots = (canonical (ix := ix) (sg := sg) bounds pid).sPre.callerSlots)
+    (clock : s.sysvars = c.sysvars)
+    (program : (trailingInputs c ms sg ix pid (prefixIndex n count) n).key spec.progSlot = splTokenProgId)
+    (run : invokeBoundExt spec.target spec.reserve spec.ixReserve
+      ((trailingCursor (canonical (ix := ix) (sg := sg) bounds pid) (prefixIndex n count) n).slot spec.progSlot)
+      (spec.data v slot new) (spec.entries v slot new) signer
+      (trailingCursor (canonical (ix := ix) (sg := sg) bounds pid) (prefixIndex n count) n) err s = .ok () t) :
+    let x := trailingInputs c ms sg ix pid (prefixIndex n count) n
+    AfterCall s.cpiHandler splTokenProgId (spec.data v slot new).toBytes
+      ((spec.entries v slot new).list.map fun e => (x.key e.1, e.2))
+      (commitIx c ms sg s) (commitIx c ms sg t) := by
+  intro x
+  let b : TxSlotBundle c ms sg ix pid ms.length := canonical bounds pid
+  let idx := prefixIndex n count
+  have distinct : HandlerContract.StrictInput.Prefix n c ms sg ix pid := ⟨bounds, unique⟩
+  have full : ∀ j : Fin n, b.nonDup (idx j) = true := fun j => distinct.full _ j.isLt
+  obtain ⟨mem, inv, mem', shown, accepted, answered, _⟩ :=
+    Handler.answered_of_invoke sized (v := v) (new := new) (slot := slot) bounds count unique
+      writable memory room privileges lens clock run
+  have step := (congrFun (Handler.invoke_trailing spec.target spec.reserve spec.ixReserve
+    ((Query.slotCursor b idx).slot spec.progSlot) (spec.data v slot new)
+    (spec.entries v slot new) signer (Query.slotCursor b idx)
+    ⟨b.slotPtr n, UInt64.ofNat (ms.length - n)⟩ err) s).symm.trans run
+  change x.key spec.progSlot = splTokenProgId at program
+  rw [← program]
+  refine ⟨mem, inv, mem', shown, accepted, ?_, answered⟩
+  intro k free
+  have outside : ∀ e ∈ (spec.entries v slot new).list, e.2.1 = true → b.key (idx e.1) ≠ k := by
+    intro e member w same
+    apply free e.2.2
+    exact List.mem_map.mpr ⟨e, member, Prod.ext same (Prod.ext w rfl)⟩
+  have eq : (commitIx c ms sg t).accts k = (commitIx c ms sg s).accts k := by
+    refine commitIx_agree bounds (fun j hj key nd y lo hi => ?_) (fun j hj key nd => ?_)
+    · exact slot_kept full sized.ixAligned (sized.ixFits v slot new) sized.aligned
+        (sized.sized v slot new) room memory step outside hj key nd bounds y lo hi
+    · exact (len_after_writes b memory hj nd).trans (by rw [key])
+  unfold Chain.acctOrEmpty
+  rw [eq]
+
+/-- A constant-target call supplies the token program identity from the guard. -/
 theorem claimRawStep {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α β}
     (sized : Handler.WellSized spec) (fixed : spec.target = .const splTokenProgId)
     {v : α} {new : β} {slot : UInt64} (bounds : AgaveTxBounds c ms sg ix) (count : n ≤ ms.length)
@@ -310,9 +366,6 @@ theorem claimRawStep {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α
   let idx := prefixIndex n count
   have distinct : HandlerContract.StrictInput.Prefix n c ms sg ix pid := ⟨bounds, unique⟩
   have full : ∀ j : Fin n, b.nonDup (idx j) = true := fun j => distinct.full _ j.isLt
-  obtain ⟨mem, inv, mem', shown, accepted, answered, _⟩ :=
-    Handler.answered_of_invoke sized (v := v) (new := new) (slot := slot) bounds count unique
-      writable memory room privileges lens clock run
   have step := (congrFun (Handler.invoke_trailing spec.target spec.reserve spec.ixReserve
     ((Query.slotCursor b idx).slot spec.progSlot) (spec.data v slot new)
     (spec.entries v slot new) signer (Query.slotCursor b idx)
@@ -323,19 +376,7 @@ theorem claimRawStep {n : Nat} {α β : Type} {spec : BoundCpiSpecExt (Fin n) α
     rw [fixed] at target
     exact (b.slot_hdr_info_of_unchanged (full spec.progSlot)
       (b.hdr_unchanged_of_inDirtyDataSlots memory (full spec.progSlot))).1.symm.trans target
-  rw [← program]
-  refine ⟨mem, inv, mem', shown, accepted, ?_, answered⟩
-  intro k free
-  have outside : ∀ e ∈ (spec.entries v slot new).list, e.2.1 = true → b.key (idx e.1) ≠ k := by
-    intro e member w same
-    apply free e.2.2
-    exact List.mem_map.mpr ⟨e, member, Prod.ext same (Prod.ext w rfl)⟩
-  have eq : (commitIx c ms sg t).accts k = (commitIx c ms sg s).accts k := by
-    refine commitIx_agree bounds (fun j hj key nd y lo hi => ?_) (fun j hj key nd => ?_)
-    · exact slot_kept full sized.ixAligned (sized.ixFits v slot new) sized.aligned
-        (sized.sized v slot new) room memory step outside hj key nd bounds y lo hi
-    · exact (len_after_writes b memory hj nd).trans (by rw [key])
-  unfold Chain.acctOrEmpty
-  rw [eq]
+  exact claimRawStepProgram sized (v := v) (new := new) (slot := slot) bounds count unique
+    writable memory room privileges lens clock program run
 
 end Percolator.Futarchy.GovernanceBridge

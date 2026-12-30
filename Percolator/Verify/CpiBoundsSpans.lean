@@ -126,7 +126,7 @@ def update (f : Func) (e : Env) : Stmt → Env
   | .load sz dst r off => put e dst (if vector f sz r off then 88 else 0)
   | .alloc dst size => put e dst size.toInt.toNat
   | .binImm op dst a imm =>
-    put e dst (if op == .add64 then e a - (signExt32 imm).toNat else 0)
+    put e dst (if op = .add64 then e a - (signExt32 imm).toNat else 0)
   | .binOp _ dst .. | .cmp _ dst .. | .constImm dst _ => put e dst 0
   | .syscall dst .. | .call dst .. => kill e dst
   | .callTagWord t w .. => put (put e t 0) w 0
@@ -206,10 +206,10 @@ theorem nextSafe (ready : Ready p l c) (h : c.stmts = s :: rest) :
   cases s <;> simp only [allowed, Bool.and_eq_true, Bool.not_eq_true'] at ok <;>
     try contradiction
   all_goals try trivial
-  case load sz _ r off => exact fits (sz := sz) (r := r) (off := off) holds ok
-  case store sz r off _ => exact fits (sz := sz) (r := r) (off := off) holds ok
-  case storeImm sz r off _ => exact fits (sz := sz) (r := r) (off := off) holds ok
-  case syscall => simp only [StmtAccessInBounds, ok.1.1, ok.1.2, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+  case load => exact fits holds ok
+  case store => exact fits holds ok
+  case storeImm => exact fits holds ok
+  case syscall => simp only [StmtAccessInBounds, ok.1.1, ok.1.2, Bool.false_eq_true, ↓reduceIte]
 
 
 theorem plain {out : IRState} (origins : Origins p l a) (reach : IRReachWithCalls p a c)
@@ -236,7 +236,7 @@ theorem plain {out : IRState} (origins : Origins p l a) (reach : IRReachWithCall
     by_cases eq : op = .add64
     · subst op
       exact updated holds (shift (holds r) (signExt32 imm))
-    · simp only [update, if_neg (show ¬ (op == .add64) = true from fun t => eq (eq_of_beq t))]
+    · simp only [update, ite_eq_right eq]
       exact updated holds (empty _ _)
   case load sz dst r off =>
     simp only [evalIRStmt, Option.some.injEq] at run
@@ -297,7 +297,7 @@ theorem step {b : IRCursor} (origins : Origins p l a) (reach : IRReachWithCalls 
       simp only [dest, ht] at target
       exact ⟨_, _, target, passed holds holds _ _⟩
 
-theorem segment {b : IRCursor} (origins : Origins p l a) (reach : IRReachWithCalls p a c)
+theorem segment {c b : IRCursor} (origins : Origins p l a) (reach : IRReachWithCalls p a c)
     (ready : Ready p l c) (run : IRSegs p c b) : Ready p l b :=
   match run with
   | .refl _ => ready
