@@ -22,36 +22,55 @@ structure Timing where
 
 abbrev invalid := Err.invalidAccountData
 
-@[noinline] def matchingEpoch (number pending epoch : UInt64) : UInt64 :=
-  if pending == number then epoch else 0
+/-- For a rate or weight the canonical INCA account persists through
+    the application window. OpenPool can clear the pending epoch while
+    leaving the ID in place, including the valid first ID zero. -/
+@[inline] def wasApplied {n : Nat} (terms original target inc mark : Fin n) :
+    Query (Fin n) 1 Bool := do
+  check (← same (.account mark) (Session.q.original original)) invalid
+  let bytes ← Query.size mark
+  Query.branch (bytes == 0)
+    (do
+      requireKeyEqConst (.owner mark) systemProgId invalid
+      return false)
+    (do
+      check (bytes == AppliedProposal.size) invalid
+      check (← same (.owner mark) (Terms.q.incProgram terms)) invalid
+      check ((← tag mark 0) == AppliedProposal.marker) invalid
+      check (← same (AppliedProposal.q.cfg mark) (.account inc)) invalid
+      check (← same (AppliedProposal.q.proposalKey mark) (.account target)) invalid
+      check ((← AppliedProposal.q.proposalId mark) == (← Session.q.number original)) invalid
+      return true)
 
-/-- The watch address is pinned when the original session is opened.
-    An ADD_TARGET can still be awaiting account creation. In that case
-    there is no record to inspect, even if the address was prefunded. -/
-@[inline] def targetEpoch {n : Nat} (terms original target inc watch : Fin n)
-    (kind : UInt8) (number : UInt64) : Query (Fin n) 1 UInt64 := do
-  check (← same (.account watch) (Session.q.original original)) invalid
+structure Pending where
+  number : UInt64
+  epoch : UInt64
+  existsRecord : Bool
+
+@[inline] def targetPlan {n : Nat} (terms original target inc watch : Fin n)
+    (kind : UInt8) : Query (Fin n) 1 Pending := do
+  let linked ← Query.branch (kind == ADD_TARGET)
+    (same (.account watch) (Session.q.original original))
+    (same (GovProposal.q.targetKey target) (.account watch))
+  check linked invalid
   let bytes ← Query.size watch
-  Query.branch (kind == ADD_TARGET && bytes == 0)
+  Query.branch (bytes == 0)
     (do
       requireKeyEqConst (.owner watch) systemProgId invalid
-      return 0)
+      return ⟨0, 0, false⟩)
     (do
       check (bytes == IncentiveTarget.size) invalid
       check (← same (.owner watch) (Terms.q.incProgram terms)) invalid
       check ((← tag watch 0) == IncentiveTarget.marker) invalid
       check (← same (IncentiveTarget.q.cfg watch) (.account inc)) invalid
-      let bound ← Query.branch (kind == SET_WEIGHT)
-        (same (GovProposal.q.targetKey target) (.account watch))
-        (same (GovProposal.q.targetKey target) (IncentiveTarget.q.targetKey watch))
-      check bound invalid
-      return matchingEpoch number (← IncentiveTarget.q.pendingPropId watch)
-        (← IncentiveTarget.q.pendingActivateEpoch watch))
+      let bound ← same (GovProposal.q.targetKey target) (IncentiveTarget.q.targetKey watch)
+      check (kind == SET_WEIGHT || bound) invalid
+      return ⟨← IncentiveTarget.q.pendingPropId watch, ← IncentiveTarget.q.pendingActivateEpoch watch, true⟩)
 
 /-- Caller specs validate Terms, Session and the approved GVRP record.
     The distributor and the optional target are owned by another program.
     Check their layouts and identities before reading their contents. -/
-@[inline] def timing {n : Nat} (terms original target inc watch : Fin n) :
+@[inline] def timing {n : Nat} (terms original target inc watch mark : Fin n) :
     Query (Fin n) 1 Timing := do
   check (← same (Session.q.terms original) (.account terms)) invalid
   check (← same (Session.q.proposal original) (.account target)) invalid
@@ -72,16 +91,24 @@ abbrev invalid := Err.invalidAccountData
   let expected ← Terms.q.epoch terms
   check (len > 0 && len == expected) invalid
   check ((← IncentiveConfig.q.activationDelayEpochs inc) == (← Terms.q.delay terms)) invalid
-  let epoch ← Query.branch (kind == SET_RATE)
+  let plan : Pending ← Query.branch (kind == SET_RATE)
+    (do return ⟨← IncentiveConfig.q.pendingMintPropId inc,
+      ← IncentiveConfig.q.pendingMintActivateEpoch inc, true⟩)
+    (targetPlan terms original target inc watch kind)
+  let applied ← Query.branch (kind == ADD_TARGET)
+    (Query.pure plan.existsRecord)
+    (wasApplied terms original target inc mark)
+  let scheduled := plan.number == number && plan.epoch != 0
+  let deadline ← Session.q.deadline original
+  Query.branch scheduled
     (do
-      let pending ← IncentiveConfig.q.pendingMintPropId inc
-      return matchingEpoch number pending (← IncentiveConfig.q.pendingMintActivateEpoch inc))
-    (targetEpoch terms original target inc watch kind number)
-  Query.branch (epoch > 0)
-    (do
-      let span ← Query.mulDiv epoch len 1
+      let span ← Query.mulDiv plan.epoch len 1
       let limit ← Query.add (← IncentiveConfig.q.genesisSlot inc) span
       return ⟨limit, true⟩)
-    (do return ⟨← Session.q.deadline original, false⟩)
+    (do
+      -- A newer plan cannot be revoked by this decision. A consumed
+      -- activation, a replaced plan or a removed target is terminal.
+      let ended := applied || plan.number > number || (kind == SET_WEIGHT && !plan.existsRecord)
+      return ⟨if ended then 0 else deadline, false⟩)
 
 end Percolator.Conditional.VetoClock

@@ -17,7 +17,7 @@ open Percolator.GovernanceModule (VETO SET_RATE SET_WEIGHT)
 namespace Challenge
 abbrev bad := Err.invalidAccountData
 
-accounts Start := decision, terms, original, target, proposal, inc, watch
+accounts Start := decision, terms, original, target, proposal, inc, watch, mark
 
 structure Grant where
   termsKey : Pubkey
@@ -52,7 +52,7 @@ open Start in
   read := do
     check ((← ixLen) == 1) Err.invalidInstructionData
     checkLink terms original target proposal
-    let clock ← VetoClock.timing terms original target inc watch
+    let clock ← VetoClock.timing terms original target inc watch mark
     check ((← Session.q.used original) == 0) bad
     check ((← GovProposal.q.pad proposal) == 0 && (← GovProposal.q.passed proposal) == 0) bad
     return ⟨← readKey terms, ← pubkeyField original Session.rewardOff, ← readKey proposal,
@@ -94,7 +94,7 @@ structure State where
       equalWide v.yes top && equalWide v.no bottom)
 
 accounts Finish := decision, terms, config, proposal, escrow, mint, authority, token,
-  original, target, inc, watch, distributor, payer
+  original, target, inc, watch, distributor, payer, mark
 
 open Finish in
 @[inline] def auth : PdaCheck (Fin count) where
@@ -129,7 +129,7 @@ open Finish in
     check (← same (Session.q.original decision) (.account original)) bad
     check ((← Session.q.used original) == 1) bad
     check (← same (Terms.q.incProgram terms) (.account distributor)) bad
-    let clock ← VetoClock.timing terms original target inc watch
+    let clock ← VetoClock.timing terms original target inc watch mark
     return ⟨v, ← Close.pair original, clock, ← GovProposal.q.actionKind target,
       ← GovProposal.q.targetKind target, ← Terms.q.low terms, ← Terms.q.step terms,
       ← Terms.q.period terms, ← Terms.q.exception terms⟩
@@ -149,8 +149,8 @@ open Finish in
       else (revoke 11).toAfter v slot r p
   event := fun _ _ r => ⟨22, r.outcome, r.spend, r.burn, r.held⟩
 
-accounts Unused := decision, terms, config, target, inc, watch
-accounts Remainder := decision, terms, config, original, target, inc, watch
+accounts Unused := decision, terms, config, target, inc, watch, mark
+accounts Remainder := decision, terms, config, original, target, inc, watch, mark
 
 structure Hold where
   held : UInt64
@@ -160,7 +160,7 @@ structure Hold where
 /-- After cancellation the pending fields in Incentives have been erased.
     Only then use the limit observed and recorded at successful delivery.
     In every other case a later scheduling can move the release date. -/
-@[inline] def release {n : Nat} (child : Bool) (decision terms config original target inc watch : Fin n)
+@[inline] def release {n : Nat} (child : Bool) (decision terms config original target inc watch mark : Fin n)
     (_ : UInt64) : Handler 2 (Fin n) 1 Hold UInt64 where
   targets := vec2 decision config
   specs := [(decision, Session.account {writable := true}), (terms, Terms.account {}),
@@ -183,7 +183,7 @@ structure Hold where
         check ((← GovProposal.q.passed target) == VETOED) bad
         Session.q.deadline decision)
       (do
-        let clock ← VetoClock.timing terms original target inc watch
+        let clock ← VetoClock.timing terms original target inc watch mark
         return clock.slotLimit)
     return ⟨← Session.q.vetoHeld decision, ← word config 304, limit⟩
   compute := fun v slot => do
@@ -193,9 +193,9 @@ structure Hold where
   event := fun v _ free => ⟨if child then 25 else 23, v.held, v.limit, free, 0⟩
 
 open Unused in
-@[inline] def unusedHold := release false decision terms config decision target inc watch
+@[inline] def unusedHold := release false decision terms config decision target inc watch mark
 open Remainder in
-@[inline] def childHold := release true decision terms config original target inc watch
+@[inline] def childHold := release true decision terms config original target inc watch mark
 
 end Challenge
 

@@ -124,22 +124,13 @@ jobs:
           key: conditional-dsl-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
       - name: Check DSL modules
         run: lake build --wfail Percolator.Conditional.Program
-      - name: Compile and certify the conditional entry
+      - name: Build the standalone research program
         run: |
           set -euo pipefail
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so --certify
+          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so
           sha256sum build/conditional.so
-      - name: Isolate lowering failures per entry
-        if: failure()
-        run: |
-          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          mkdir -p build
-          for entry in openDecision openAddition collect configure openBooks sealBook combineBooks finishDecision placeOrder postOrder openPosition depositQuote withdrawCoin openVeto finishVeto releaseVeto releaseRemainder openRealm propose; do
-            echo "Lowering $entry"
-            lake env "$compiler" build Percolator.Conditional.Program "Percolator.Conditional.$entry" -o "build/$entry.so" 2>&1 | tail -c 650 || true
-          done
       - name: Fetch the pinned baseline programs from this fork
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -159,6 +150,13 @@ jobs:
           python -m pip install --only-binary=:all: solders==0.29.0
           cd research/conditional-reward
           python -B -m unittest -v test_svm test_delivery
+      - name: Certify the exact entry tested in LiteSVM
+        if: always() && hashFiles('build/conditional.so') != ''
+        run: |
+          set -euo pipefail
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/certified.so --certify
+          cmp build/conditional.so build/certified.so
       - name: Prove wide arithmetic
         if: always()
         run: lake build --wfail Percolator.Conditional.MathProofs

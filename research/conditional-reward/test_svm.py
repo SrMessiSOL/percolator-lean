@@ -10,7 +10,7 @@ import unittest
 if not (Path(__file__).resolve().parents[2] / "build" / "conditional.so").is_file():
     raise unittest.SkipTest("build/conditional.so is required for signed auctions")
 
-from bank import ConditionalBank, PROGRAM, SYSTEM, TOKEN, PERIOD, address, meta, replace
+from bank import SET_WEIGHT, ConditionalBank, PROGRAM, SYSTEM, TOKEN, PERIOD, address, meta, replace
 
 
 PASS, FAIL, VOID = 1, 2, 3
@@ -47,8 +47,10 @@ class Market(ConditionalBank):
                           10_000, self.pot, self.veto_pot, self.exception, self.length, self.delay))
 
     def open_decision_ix(self, proposal):
+        watch = self.target if self.data(proposal)[5] == SET_WEIGHT else self.distributor
+        mark = address(self.inc, b"inca", self.distributor, proposal)
         return self.ix(9, [meta(self.create(304), "sw"), meta(self.terms),
-                           meta(self.cfg, "w"), meta(proposal, "w")])
+                           meta(self.cfg, "w"), meta(proposal, "w"), meta(watch), meta(mark)])
 
     def open_decision(self, proposal):
         ix = self.open_decision_ix(proposal)
@@ -349,6 +351,87 @@ class SignedAuctions(Market):
         self.send(self.finalize_ix(d, p))
         self.assertEqual((self.word(d, 200), self.data(p)[4], self.word(d, 176)), (VOID, 0, 0))
         self.assertEqual(self.word(self.cfg, 304), 10_000)
+
+
+class RepeatedBooks(Market):
+    interval = PERIOD // 2
+
+    def cross(self, decision, book, price, asks):
+        bid = self.order(decision, book, self.buyer, True, price, 1)
+        ask = self.order(decision, book, self.seller, False, price, asks)
+        self.orders.extend(((book, self.buyer, bid), (book, self.seller, ask)))
+
+    def first_pair(self):
+        proposal = self.propose()
+        d = self.open_decision(proposal)
+        self.assertEqual(unpack_from("<4Q", self.data(d), 168), (200, 200, 1, 1))
+        self.buyer, self.seller = self.user(0, 15), self.user(5, 4)
+        self.orders = []
+        self.deposit(d, self.buyer, quote=7)
+        self.deposit(d, self.seller, coin=3, quote=2)
+        yes, no = self.open_books(d)
+        self.cross(d, yes, 5, 3)
+        self.cross(d, no, 5, 1)
+        self.seal(d, yes, no)
+        # The first cross has a provisional two-lot burn. No balance moves yet.
+        self.assertEqual(unpack_from("<4Q", self.data(d), 264), (10, 0, 2, 0))
+        self.assertEqual((self.supply(), self.balance(self.escrow)), (10_000, 3))
+        self.assertEqual(self.word(self.cfg, 304), 9_600)
+        self.send(self.combine_ix(d, yes, no), reject=True)
+        self.send(self.finalize_ix(d, proposal), reject=True)
+        self.send(self.post_ix(d, *self.orders[0]), reject=True)
+        self.send(self.move_ix(13, d, self.buyer), reject=True)
+        self.send(self.move_ix(14, d, self.seller), reject=True)
+        return proposal, d
+
+    def test_cumulative_holds_and_exact_half_tick_advantage(self):
+        p, d = self.first_pair()
+        yes, no = self.open_books(d)
+        # A second bid needs both batches' principal plus three fee holds.
+        buyer_pos = self.deposit(d, self.buyer, quote=6)
+        self.send(self.order_ix(d, yes, self.buyer, True, 6, 1), reject=True)
+        self.deposit(d, self.buyer, quote=1)
+        # The first three coins still back PASS. The second ask needs two more.
+        seller_pos = self.deposit(d, self.seller, quote=2)
+        self.send(self.order_ix(d, yes, self.seller, False, 6, 2), reject=True)
+        self.deposit(d, self.seller, coin=2)
+        self.cross(d, yes, 6, 2)
+        # Principal can be shared between outcomes. The fourth fee cannot.
+        self.send(self.order_ix(d, no, self.buyer, True, 5, 1), reject=True)
+        self.deposit(d, self.buyer, quote=1)
+        self.cross(d, no, 5, 1)
+        self.assertEqual(unpack_from("<6Q", self.data(buyer_pos), 88), (11, 10, 0, 0, 4, 4))
+        self.assertEqual(unpack_from("<6Q", self.data(seller_pos), 88), (0, 0, 5, 2, 4, 4))
+        self.seal(d, yes, no)
+        self.assertEqual(unpack_from("<8Q", self.data(d), 232),
+                         (11 * self.interval, 0, 10 * self.interval, 0, 16, 0, 3, 0))
+        # 5.5 against 5 would tie if the averages were truncated.
+        self.send(self.finalize_ix(d, p))
+        self.assertEqual((self.word(d, 200), self.data(p)[4], self.word(d, 176)), (PASS, 1, 200))
+        self.assertEqual(self.supply(), 9_997)
+        for order in reversed(self.orders):
+            self.send(self.post_ix(d, *order))
+        self.withdraw(d, self.buyer, coin=2, quote=0)
+        self.withdraw(d, self.seller, coin=0, quote=27)
+        self.assertEqual(self.word(self.cfg, 304), 9_792)
+        self.assertEqual(self.balances(self.cash, self.escrow), (9_992, 0))
+
+    def test_empty_last_book_refunds_prior_batches(self):
+        p, d = self.first_pair()
+        yes, no = self.open_books(d)
+        self.deposit(d, self.buyer, quote=8)
+        self.deposit(d, self.seller, coin=2, quote=2)
+        self.cross(d, yes, 6, 2)
+        self.seal(d, yes, no)
+        self.assertEqual((self.word(d, 216), self.word(d, 224), self.word(d, 280)), (2, 1, 3))
+        self.send(self.finalize_ix(d, p))
+        self.assertEqual((self.word(d, 200), self.data(p)[4], self.word(d, 176)), (VOID, 0, 0))
+        for order in self.orders:
+            self.send(self.post_ix(d, *order), reject=True)
+        self.withdraw(d, self.buyer, coin=0, quote=15)
+        self.withdraw(d, self.seller, coin=5, quote=4)
+        self.assertEqual((self.supply(), self.word(self.cfg, 304)), (10_000, 10_000))
+        self.assertEqual(self.balances(self.cash, self.escrow), (10_000, 0))
 
 
 class RoundedReserve(Market):

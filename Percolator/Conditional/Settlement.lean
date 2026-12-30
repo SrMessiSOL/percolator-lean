@@ -73,7 +73,7 @@ structure Result where
     until expiry. Omitting the last crank cannot force an early refund. -/
 @[inline] def settle (v : View) (slot deadline : UInt64) (won veto : Bool) :
     Scalar Result := do
-  Scalar.require (slot >= v.stop) bad
+  Scalar.require (slot >= v.stop || (veto && deadline == 0)) bad
   let late := slot >= deadline
   let missing := v.created < v.batches || v.gap != 0
   Scalar.require (late || missing || v.combined == v.batches) bad

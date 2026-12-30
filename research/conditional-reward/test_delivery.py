@@ -21,7 +21,7 @@ class Delivery(Market):
             self.proposal = self.propose(kind, 2_000, self.buffer)
             base = self.open_decision_ix(self.proposal)
             self.send(base, reject=True)
-            opening = self.ix(24, [*base.accounts, meta(self.distributor), meta(self.buffer),
+            opening = self.ix(24, [*base.accounts[:4], meta(self.distributor), meta(self.buffer),
                                    meta(self.added), meta(self.inc)])
             self.send(replace(opening, 6, meta(self.target)), reject=True)
             self.send(opening)
@@ -30,6 +30,7 @@ class Delivery(Market):
         else:
             self.proposal = self.propose(kind, 9_000 if kind == SET_WEIGHT else 7_500)
             self.original = self.open_decision(self.proposal)
+        self.mark = address(self.inc, b"inca", self.distributor, self.proposal)
         self.apply_ix = self.change(self.proposal).apply_instruction(self.alice)
         self.paired(self.original, *prices)
         self.send(self.apply_ix, reject=True)
@@ -58,7 +59,7 @@ class Delivery(Market):
     def open_veto_ix(self, veto):
         return self.ix(21, [
             meta(self.create(304), "sw"), meta(self.terms), meta(self.original, "w"),
-            meta(self.proposal), meta(veto, "w"), meta(self.distributor), meta(self.watch)])
+            meta(self.proposal), meta(veto, "w"), meta(self.distributor), meta(self.watch), meta(self.mark)])
 
     def challenge(self):
         self.counter = self.veto(self.proposal)
@@ -73,7 +74,8 @@ class Delivery(Market):
         prefix = self.finalize_ix(self.session, self.counter)
         self.deliver = self.ix(22, [
             *prefix.accounts, meta(self.original), meta(self.proposal, "w"),
-            meta(self.distributor, "w"), meta(self.watch, "w"), meta(self.inc), meta(self.alice, "w")])
+            meta(self.distributor, "w"), meta(self.watch, "w"), meta(self.inc), meta(self.alice, "w"),
+            meta(self.mark)])
         self.send(self.deliver, reject=True)
 
     def release_ix(self, decision):
@@ -82,7 +84,7 @@ class Delivery(Market):
         if veto:
             accounts.append(meta(self.original))
         return self.ix(25 if veto else 23, [
-            *accounts, meta(self.proposal), meta(self.distributor), meta(self.watch)])
+            *accounts, meta(self.proposal), meta(self.distributor), meta(self.watch), meta(self.mark)])
 
     def release(self, decision, held=100):
         release = self.release_ix(decision)
@@ -146,6 +148,28 @@ class SignedDelivery(Delivery):
         self.resolve(FAIL)
         self.assertEqual(self.supply(), 9_999)
         self.release(self.session, held=95)
+
+    def test_first_weight_consumed_by_open_pool_cannot_be_vetoed(self):
+        self.approve(SET_WEIGHT)
+        self.assertEqual(self.word(self.proposal, 40), 0)
+        application_deadline = self.deadline
+        self.challenge()
+        self.schedule()
+        buyer, seller = self.matched_veto((7, 5))
+        self.assertLess(self.deadline, application_deadline)
+        self.vm.warp_to_slot(self.deadline)
+        epoch = (self.deadline - self.origin) // self.length
+        pool = address(self.inc, b"incp", self.target, pack("<Q", epoch))
+        self.send(Instruction(self.inc, pack("<BQ", 1, epoch), [
+            meta(self.distributor, "w"), meta(self.target, "w"), meta(pool, "w"),
+            meta(self.payer, "sw"), meta(SYSTEM)]))
+        self.assertEqual(unpack_from("<4Q", self.data(self.target), 104), (9_000, 0, 0, 0))
+        self.scheduled = self.data(self.distributor), self.data(self.target)
+        self.send(replace(self.deliver, 14, meta(self.key())), reject=True)
+        self.resolve(VOID)
+        self.withdraw(self.session, buyer, coin=0, quote=10)
+        self.withdraw(self.session, seller, coin=3, quote=2)
+        self.assertEqual((self.supply(), self.word(self.cfg, 304)), (10_000, 10_000))
 
     def test_weight_revoke_at_last_slot(self):
         self.approve(SET_WEIGHT)

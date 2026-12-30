@@ -25,8 +25,8 @@ open Percolator.GovernanceModule (SET_RATE SET_WEIGHT ADD_TARGET)
 namespace Opening
 abbrev bad := Err.invalidAccountData
 
-/-- For an original proposal, originalKey is the address monitored by
-    the veto clock. For a veto it is the original session's key. -/
+/-- For an original proposal, originalKey is the canonical applied mark
+    or the account created by an addition. For a veto it is the original session's key. -/
 @[inline] def initSession (termsKey rewardKey proposalKey originalKey : Pubkey)
     (number first endSlot deadline budget vetoHeld virtual vetoVirtual : UInt64) : Writes :=
   Session.init
@@ -123,13 +123,35 @@ structure Plan where
     (fun v _ _ => GovProposal.set [.word0 PROPOSAL 0 v.kind v.targetKind 2])
   event := fun v _ r => ⟨op, v.number, r.budget, r.held, r.deadline⟩
 
-accounts Decision := decision, terms, config, proposal
+accounts Decision := decision, terms, config, proposal, watch, mark
 
+/-- Pin the address which distinguishes an applied and consumed weight
+    from an unscheduled one, including proposal number zero. -/
 open Decision in
-@[inline] def decisionHandler :=
-  handler 9 decision terms config proposal (fun kind => do
+@[inline] def appliedAddress : PdaCheck (Fin count) where
+  tag := 0x61636e69
+  seed1 := .key (.field terms Terms.incentivesOff)
+  seed2 := .account proposal
+  prog := .field terms Terms.incProgramOff
+  account := mark
+
+open Decision Percolator.Incentives in
+@[inline] def decisionHandler (now : UInt64) : Handler 3 (Fin count) 1 View Plan :=
+  let base := handler 9 decision terms config proposal (fun kind => do
     check (kind == SET_RATE || kind == SET_WEIGHT) bad
-    pubkeyField proposal GovProposal.targetKeyOff)
+    let ok ← Query.branch (kind == SET_WEIGHT)
+      (do
+        check (← same (.account watch) (GovProposal.q.targetKey proposal)) bad
+        check (← same (.owner watch) (Terms.q.incProgram terms)) bad
+        check ((← Query.size watch) == IncentiveTarget.size) bad
+        check ((← tag watch 0) == IncentiveTarget.marker) bad
+        same (IncentiveTarget.q.cfg watch) (Terms.q.incentives terms))
+      (same (.account watch) (Terms.q.incentives terms))
+    check ok bad
+    readKey mark) now
+  { base with after := fun _ _ _ p => do
+      let _ ← appliedAddress.run p
+      pure () }
 
 accounts Addition := decision, terms, config, proposal, incKey, rewardedKey, watch, distributor
 
@@ -147,6 +169,8 @@ open Addition in
 @[inline] def additionHandler (now : UInt64) : Handler 3 (Fin count) 1 View Plan :=
   let base := handler 24 decision terms config proposal (fun kind => do
     check (kind == ADD_TARGET) bad
+    check ((← Query.size watch) == 0) bad
+    requireKeyEqConst (.owner watch) systemProgId bad
     check (← same (Terms.q.incentives terms) (.account incKey)) bad
     check (← same (Terms.q.incProgram terms) (.account distributor)) bad
     check (← same (GovProposal.q.targetKey proposal) (.account rewardedKey)) bad
