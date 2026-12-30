@@ -284,7 +284,7 @@ def main (args : List String) : IO UInt32 := do
         return 1
       IO.println "REJECTED post-burn load without a fresh pointer bound"
       reportTails r.optProg
-      if checkArena r.optProg then
+      if Percolator.Verify.CpiBounds.checkArena r.optProg then
         IO.println "CHECKED frame layout and allocation bound, pointer uses still require provenance"
       else
         IO.println "OPEN frame layout or allocation bound"

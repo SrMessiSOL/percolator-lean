@@ -6,6 +6,7 @@
   The pinned compiler, input representation and IR semantics are unchanged.
 -/
 import LeanSVM.Compiler.DataLenBoundsInfer
+import LeanSVM.Compiler.LowerProofs
 
 /-!
 # Bounds across nested CPI

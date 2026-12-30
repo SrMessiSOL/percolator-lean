@@ -190,7 +190,8 @@ lake build --wfail Percolator.FutarchyModule Percolator.Verify.ImplCheck.Futarch
   Percolator.Futarchy.Proofs.FeeAuction Percolator.Futarchy.Proofs.DispatchArity \
   Percolator.Futarchy.Proofs.DispatchBounds Percolator.Futarchy.Proofs.Shortfall \
   Percolator.Verify.FutarchyProjection Percolator.Verify.FutarchyFrontBridge \
-  Percolator.Verify.FutarchyReturnIR Percolator.Verify.CpiBoundsResize
+  Percolator.Verify.FutarchyReturnIR Percolator.Verify.CpiBoundsResize \
+  Percolator.Verify.CpiBoundsAlloc
 lake build lean-svm:lean-svm
 compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
 lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch \
@@ -311,9 +312,18 @@ stack and rodata conditions and a bounded host. Both outgoing edges must be chec
 static call site and excludes the call itself and its caller's return path.
 The control adds an unbounded load after the burn in op 29 and must fail.
 
-The whole-entry search still loses pointer information between
-`skipAccounts` and `nextCursor`. It also needs allocation tracking,
-PDA buffer bounds and coverage of the remaining handler paths.
+[The allocation proof](../Percolator/Verify/CpiBoundsAlloc.lean) connects
+the pinned frame and allocation checks to the actual address returned by
+`alloc`. For a reachable allocation with a validated refinement, an initially
+zero counter and counter preservation outside allocations, `arenaSlice`
+proves that an in-range access through this pointer stays below account
+memory. The proof does not treat temporary buffers as frame pointers.
+
+The pinned whole-entry search still loses pointer information between
+`skipAccounts` and `nextCursor`. The new search also needs a whole-entry
+certificate. Remaining obligations include linking uses to their allocated
+buffers, proving counter preservation for this program, checking PDA seed
+reads and covering the remaining handler paths.
 The separate checks above cannot clear the pinned release check.
 
 | Exit | Meaning |
