@@ -155,17 +155,18 @@ theorem poolFunds_is {t : Terms} {p : Pool} {funds : UInt64} (h : (poolFunds t p
   rw [e2]
   rfl
 
-/-- **Op 9.** After a withdrawal that `PotPayout.left` allows, the market can pay toward what it owes no less than
+/-- **Op 9.** After a withdrawal that `PotPayout.left` allows for insurance, the market can pay toward what it owes no less than
 before. So `insurance_changed` applies. -/
 theorem withdrawn {v : Percolator.Core.Impl.PotPayout.Seen} {rest : UInt64}
-    (h : (Percolator.Core.Impl.PotPayout.left v).eval = .ok rest) :
+    (h : (Percolator.Core.Impl.PotPayout.left Percolator.Core.Impl.PotPayout.insuranceStays v).eval = .ok rest) :
     let t : Terms := ⟨0, 0, 0, 0, v.lendBps, false⟩
     rest.toNat = v.held.toNat - v.amount.toNat ∧
     min v.owed.toNat (fundsOf t ⟨v.cash, v.held, v.owed, v.lent⟩) ≤ fundsOf t ⟨v.cash, rest, v.owed, v.lent⟩ := by
   intro t
-  simp only [Percolator.Core.Impl.PotPayout.left, Percolator.Core.Impl.PotPayout.funds, Scalar.eval_ok_bind,
+  simp only [Percolator.Core.Impl.PotPayout.left, Percolator.Core.Impl.PotPayout.insuranceStays,
+    Percolator.Core.Impl.PotPayout.funds, Scalar.eval_ok_bind,
     Scalar.eval_ok_require, Scalar.eval_ok_pure, decide_eq_true_eq] at h
-  obtain ⟨-, fits, r, hr, before, hb, after, ha, -, stays, rfl⟩ := h
+  obtain ⟨-, fits, r, hr, -, ⟨before, hb, after, ha, stays⟩, rfl⟩ := h
   have e : v.amount ≤ v.held ∧ v.held - v.amount = r := by
     simp only [Scalar.sub] at hr
     split at hr
