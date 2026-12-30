@@ -63,6 +63,7 @@ fn a_part_and_then_the_rest() {
     assert!(rest < 10 && rest == w.of_market(btc, "realizedPool"), "only roundings are left: {rest}");
     w.wait(MAX_STALENESS + 1);
     w.send(w.market_ix(START_WIND_DOWN, btc), &[]).unwrap();
+    w.wait(1);
     w.send(w.market_ix(RESOLVE, btc), &[]).unwrap();
     let admin = w.admin.insecure_clone();
     let (key, prog) = (admin.pubkey(), TOKEN_PROGRAM_ID);

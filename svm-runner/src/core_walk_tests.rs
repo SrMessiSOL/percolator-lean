@@ -202,6 +202,7 @@ impl Walk {
             let _ = self.w.send(self.w.whole_portfolio_ix(vec![12], pfl), &[]);
         }
         self.clear(m);
+        self.w.wait(1);
         self.w.send(self.w.market_ix(RESOLVE, m), &[]).unwrap();
         for pfl in self.w.portfolios.clone() {
             if self.w.position(pfl, m).is_some() {

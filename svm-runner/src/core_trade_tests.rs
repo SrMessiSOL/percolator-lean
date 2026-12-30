@@ -219,6 +219,7 @@ fn a_cleared_position_that_waits_for_its_gain() {
     w.trade(btc, &cat, &ann, U).unwrap();
     w.refresh(bob.pfl);
     w.send(w.clear_ix(eth, bob.pfl), &[]).unwrap();
+    w.wait(1);
     w.send(w.market_ix(RESOLVE, eth), &[]).unwrap();
     w.send(w.claim_ix(eth, ann.pfl), &[]).unwrap();
     assert_eq!((w.money(&ann), w.markets_of(ann.pfl).len()), (120 * U, 0));
@@ -445,6 +446,7 @@ fn a_dead_price_ends_the_market() {
         w.send(w.clear_ix(btc, o.pfl), &[]).unwrap();
         w.check();
     }
+    w.wait(1);
     w.send(w.market_ix(RESOLVE, btc), &[]).unwrap();
     for o in [&cat, &ann] {
         w.send(w.claim_ix(btc, o.pfl), &[]).unwrap();

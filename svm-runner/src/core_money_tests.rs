@@ -48,6 +48,8 @@ fn an_empty_market_ends() {
     assert_eq!(w.of_market(mkt, "status"), WINDING_DOWN);
     let price = ix_update_oracle(w.core, mkt, admin.pubkey(), PRICE);
     w.refused(price, &[&admin], "no price after the end");
+    w.refused(resolve.clone(), &[], "in the slot of the wind-down");
+    w.wait(1);
     w.send(resolve, &[]).unwrap();
     assert_eq!(w.of_market(mkt, "status"), RESOLVED);
     for (op, who, amount) in [(WITHDRAW_INSURANCE, &insurer, 7 * U), (WITHDRAW_BUFFER, &backer, 5 * U)] {

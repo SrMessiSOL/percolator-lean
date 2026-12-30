@@ -148,6 +148,27 @@ fn insurance_lends_to_a_winner() {
     w.check();
 }
 
+/// Insurance that a gain needs stays. What is above that can leave.
+#[test]
+fn insurance_stays_for_a_gain() {
+    let mut w = World::new();
+    let insurer = Keypair::new();
+    let btc = w.market_with(&Terms { insurance_auth: insurer.pubkey(), ..w.terms() });
+    let (ann, bob) = (w.owner(200 * U), w.owner(200 * U));
+    w.trade(btc, &ann, &bob, 4 * U).unwrap();
+    w.prices_without_keeper(&[(btc, 88 * U)]);
+    w.refresh(bob.pfl); // Ann has not paid: the market owes Bob $48
+    assert_eq!(w.of_market(btc, "totalPosPnl"), 48 * U);
+    w.donate(DEPOSIT_INSURANCE, btc, 200 * U);
+    // half of the insurance can be lent, so $96 stay for the $48
+    let tok = create_tok_acc(&mut w.svm, &w.mint, &insurer.pubkey(), 0);
+    let take = |w: &World, amount| w.pay_ix(WITHDRAW_INSURANCE, btc, insurer.pubkey(), tok, amount);
+    w.refused(take(&w, 104 * U + 1), &[&insurer], "the gain needs it");
+    w.send(take(&w, 104 * U), &[&insurer]).unwrap();
+    w.refused(take(&w, 1), &[&insurer], "the gain needs the rest");
+    w.check();
+}
+
 /// The loser is $80 short and there is no buffer. Both winners get the same share, whoever comes first.
 #[test]
 fn a_shortfall_is_shared() {
@@ -168,6 +189,7 @@ fn a_shortfall_is_shared() {
             w.refresh(o.pfl);
             assert_eq!(w.money(o), 200 * U, "nobody is paid before the end");
         }
+        w.wait(1); // not in the slot of the wind-down
         w.send(w.market_ix(RESOLVE, btc), &[]).unwrap();
         for o in order {
             w.send(w.claim_ix(btc, o.pfl), &[]).unwrap();

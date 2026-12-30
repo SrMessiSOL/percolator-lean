@@ -53,6 +53,7 @@ fn one_market(w: &mut World) {
     w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap(); // $6 short, so the market ends
     w.refresh(bob.pfl);
     w.send(w.clear_ix(btc, bob.pfl), &[]).unwrap();
+    w.wait(1);
     w.send(w.market_ix(RESOLVE, btc), &[]).unwrap();
     w.send(w.claim_ix(btc, bob.pfl), &[]).unwrap();
     let tok = create_tok_acc(&mut w.svm, &w.mint, &key, 0);
@@ -64,6 +65,7 @@ fn one_market(w: &mut World) {
     w.donate(DEPOSIT_BUFFER, old, U);
     w.wait(MAX_STALENESS + 1);
     w.send(w.market_ix(START_WIND_DOWN, old), &[]).unwrap();
+    w.wait(1);
     w.send(w.market_ix(RESOLVE, old), &[]).unwrap();
     for op in [WITHDRAW_INSURANCE, WITHDRAW_BUFFER] {
         w.send(w.pay_ix(op, old, key, tok, U), &[&admin]).unwrap();

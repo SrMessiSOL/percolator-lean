@@ -43,6 +43,7 @@ fn a_closed_market_is_not_used_again() {
     w.wait(MAX_STALENESS + 1);
     for op in [START_WIND_DOWN, RESOLVE] {
         w.send(w.market_ix(op, key.pubkey()), &[]).unwrap();
+        w.wait(1);
     }
     let close = w.close_market_ix(key.pubkey(), w.admin.pubkey());
     let refill = sol_ix(w.payer.pubkey(), key.pubkey(), 10_000_000);
