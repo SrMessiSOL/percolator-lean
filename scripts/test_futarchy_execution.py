@@ -14,6 +14,7 @@ from struct import pack, unpack_from
 
 from solders.compute_budget import set_compute_unit_limit
 from solders.instruction import Instruction
+from solders.message import Message
 from solders.pubkey import Pubkey
 from solders.transaction import Transaction
 from solders.transaction_metadata import FailedTransactionMetadata, TransactionMetadata
@@ -22,12 +23,13 @@ from solders.transaction_status import TransactionErrorInstructionError
 
 if __package__:
     from . import test_fee_auctions as auction
+    from .futarchy_execution import ADD_TARGET, SET_WEIGHT, SET_RATE, VETO, IncentiveChange
 else:
     import test_fee_auctions as auction
+    from futarchy_execution import ADD_TARGET, SET_WEIGHT, SET_RATE, VETO, IncentiveChange
 
 
 PROGRAM, SYSTEM, TOKEN, meta = auction.PROGRAM, auction.SYSTEM, auction.TOKEN, auction.meta
-ADD_TARGET, SET_WEIGHT, SET_RATE, VETO = range(4)
 PASS, FAIL = 1, 2
 PERIOD = 80
 
@@ -65,14 +67,13 @@ class Execution(auction.AuctionBank):
         self.send(Instruction(PROGRAM, pack("<B6Q", 16, 10, 12, initial, 0, 2 * initial, 0), [
             meta(self.pool, "w"), meta(self.dao, "s")]))
 
-    def batch(self, *instructions, reject_second=False):
-        signers = {a.pubkey for ix in instructions for a in ix.accounts if a.is_signer} | {self.payer}
+    def send_message(self, message, *, reject_second=False):
+        keys = message.account_keys
+        signers = keys[:message.header.num_required_signatures]
         if reject_second:
-            keys = {a.pubkey for ix in instructions for a in ix.accounts} - {self.payer}
-            before = {k: self.vm.get_account(k) for k in keys}
+            before = {k: self.vm.get_account(k) for k in keys if k != self.payer}
         self.vm.expire_blockhash()
-        tx = Transaction.new_signed_with_payer(list(instructions), self.payer,
-                                               [self.keys[k] for k in signers], self.vm.latest_blockhash())
+        tx = Transaction([self.keys[k] for k in signers], message, self.vm.latest_blockhash())
         self.assertLessEqual(len(bytes(tx)), 1232)
         result = self.vm.send_transaction(tx)
         if reject_second:
@@ -80,7 +81,7 @@ class Execution(auction.AuctionBank):
             self.assertIsInstance(result.err(), TransactionErrorInstructionError)
             self.assertEqual(result.err().index, 1, result)
             self.assertEqual(result.err().err, Error.InvalidArgument, result)
-            self.assertEqual({k: self.vm.get_account(k) for k in keys}, before)
+            self.assertEqual({k: self.vm.get_account(k) for k in before}, before)
         else:
             self.assertIsInstance(result, TransactionMetadata)
 
@@ -125,7 +126,7 @@ class Execution(auction.AuctionBank):
             meta(self.pool, "w"), meta(decision), meta(self.alice, "s"),
             meta(trader[1][side], "w"), meta(trader[0][side], "w"),
             meta(self.lp), meta(TOKEN), meta(PROGRAM), *assets[1], *assets[0]])
-        self.batch(set_compute_unit_limit(1_400_000), trade)
+        self.send_message(Message([set_compute_unit_limit(1_400_000), trade], self.payer))
         self.assertEqual(self.balance(trader[1][side]), 250)
         self.assertGreater(self.balance(trader[0][side]), 0)
 
@@ -142,7 +143,7 @@ class Execution(auction.AuctionBank):
         winner, loser = (yes, no) if side == PASS else (no, yes)
         self.assertGreater(winner, loser)
         if kind != VETO:
-            self.send(self.apply_ix(kind, proposal), reject=True)  # Sealing alone cannot authorize a change.
+            self.send(self.change(proposal).apply_instruction(self.alice), reject=True)  # Sealing alone cannot authorize a change.
         self.send(settle)
         self.assertEqual(self.data(decision)[4], side)
         self.assertEqual(self.data(proposal)[4:8], bytes([side == PASS, kind, target_kind, side == FAIL]))
@@ -162,16 +163,8 @@ class Execution(auction.AuctionBank):
             self.assertEqual(self.word(records[i], 8), 0)
         return proposal
 
-    def apply_ix(self, kind, proposal):
-        accounts = [meta(self.distributor, "w"), meta(proposal)]
-        if kind != ADD_TARGET:
-            accounts.append(meta(address(self.inc, b"inca", self.distributor, proposal), "w"))
-        accounts += [meta(self.alice, "sw"), meta(SYSTEM)]
-        if kind == ADD_TARGET:
-            accounts += [meta(self.added, "w"), meta(self.buffer)]
-        elif kind == SET_WEIGHT:
-            accounts.append(meta(self.target, "w"))
-        return Instruction(self.inc, bytes([(9, 12, 4)[kind]]), accounts)
+    def change(self, proposal):
+        return IncentiveChange(PROGRAM, self.inc, self.distributor, proposal, self.data(proposal))
 
     def approve(self, kind):
         if kind == ADD_TARGET:
@@ -186,7 +179,7 @@ class Execution(auction.AuctionBank):
             value, target = 7500, self.distributor
         proposal = self.decide(kind, value, target)
         activate = (self.vm.get_clock().slot - self.origin) // self.length + self.delay
-        apply = self.apply_ix(kind, proposal)
+        apply = self.change(proposal).apply_instruction(self.alice)
         self.send(apply)
         self.send(apply, reject=True)
         number = self.word(proposal, 40)
@@ -221,7 +214,7 @@ class Execution(auction.AuctionBank):
         key = self.added if kind == ADD_TARGET else self.target
         self.observe_cap(key, activate - 1, None if kind == ADD_TARGET else 10_000)
         self.observe_cap(key, activate, expected)
-        self.send(self.apply_ix(kind, proposal), reject=True)
+        self.send(self.change(proposal).apply_instruction(self.alice), reject=True)
 
     def test_rate(self):
         self.check_activation(SET_RATE, 7500)
@@ -235,7 +228,7 @@ class Execution(auction.AuctionBank):
     def test_fail_cannot_apply(self):
         before = self.data(self.distributor)
         proposal = self.decide(SET_RATE, 7500, self.distributor, FAIL)
-        apply = self.apply_ix(SET_RATE, proposal)
+        apply = self.change(proposal).apply_instruction(self.alice)
         self.send(apply, reject=True)
         self.assertIsNone(self.vm.get_account(apply.accounts[2].pubkey))
         self.assertEqual(self.data(self.distributor), before)
@@ -252,13 +245,15 @@ class Execution(auction.AuctionBank):
         self.send(revoke, reject=True)
         veto = self.decide(VETO, self.word(proposal, 40), proposal, side)
         cancel = Instruction(PROGRAM, bytes([1]), [meta(veto), meta(proposal, "w")])
+        message = self.change(proposal).veto_message(veto, self.payer, rent_payer=self.alice)
+        self.assertEqual(len(message.instructions), 2)
         boundary = self.origin + activate * self.length
         self.assertLess(self.vm.get_clock().slot, boundary)
         if late or side == FAIL:
             if late:
                 self.vm.warp_to_slot(boundary)
                 # Cancellation must roll back if Incentives refuses an expired veto.
-                self.batch(cancel, revoke, reject_second=True)
+                self.send_message(message, reject_second=True)
             else:
                 self.send(cancel, reject=True)
             self.assertEqual(self.data(proposal)[4], 1)
@@ -269,7 +264,7 @@ class Execution(auction.AuctionBank):
         self.vm.warp_to_slot(boundary - 1)
         if kind == ADD_TARGET:
             refund = self.vm.get_balance(self.alice) + self.vm.get_balance(self.added)
-        self.batch(cancel, revoke)
+        self.send_message(message)
         self.assertEqual(self.data(proposal)[4], 2)
         self.assertEqual((self.data(self.distributor), self.data(self.target)), original)
         if kind == ADD_TARGET:
@@ -277,7 +272,7 @@ class Execution(auction.AuctionBank):
             self.assertEqual(self.vm.get_balance(self.alice), refund)
         self.send(cancel, reject=True)
         self.send(revoke, reject=True)
-        self.send(self.apply_ix(kind, proposal), reject=True)
+        self.send(self.change(proposal).apply_instruction(self.alice), reject=True)
         self.observe_cap(self.target, activate, 10_000)
 
     def test_veto_rate(self):

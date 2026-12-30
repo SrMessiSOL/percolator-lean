@@ -45,6 +45,9 @@ abbrev abandonedOff : UInt64 := 6
 @[noinline] def effectiveGoal (goal : UInt64) (abandoned : UInt8) : UInt64 :=
   if abandoned == 0 then goal else 0
 
+@[noinline] def remainingPnl (id mine pnl : UInt64) (sameDex : Bool) : UInt64 :=
+  if id == mine then (if sameDex then pnl else 0) else 0
+
 open Start in
 /-- Resolution can still release quote at the final positive PnL claim.
     Reward already verifies the original account key, owner, id and DEX.
@@ -52,19 +55,23 @@ open Start in
 @[inline] def noMoreFees (over : Bool) : Query (Fin 10) 1 Bool := do
   let owned ← same (.owner market) (.account core)
   let full := (← size market) == Percolator.Rec.Market.size
-  branch (owned && full)
+  let pending ← branch (owned && full)
     (do
       let id ← word market Percolator.Rec.Market.marketIdOff
       let mine ← word config Rec.Reward.marketIdOff
       let sameDex ← same (.field market Percolator.Rec.Market.dexOff) (.account dex)
       let pnl ← word market Percolator.Rec.Market.totalPosPnlOff
-      return over && (id != mine || !sameDex || pnl == 0))
-    (return over)
+      return remainingPnl id mine pnl sameDex)
+    (return 0)
+  return over && pending == 0
 
 /-- Only use the capacity bound between auctions. No addition of the
     reserve and half-pot can wrap. Equality keeps the entire last round. -/
-@[noinline] def unreachableGoal (done : Bool) (goal matched available : UInt64) : Bool :=
-  done && matched < goal && (available >>> 1) < goal - matched
+@[noinline] def fundingGap (goal matched : UInt64) : UInt64 :=
+  if matched < goal then goal - matched else 0
+
+@[inline] def unreachableGoal (done : Bool) (goal matched available : UInt64) : Bool :=
+  done && (available >>> 1) < fundingGap goal matched
 
 structure Round where
   auction : StartRead

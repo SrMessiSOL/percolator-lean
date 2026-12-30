@@ -150,8 +150,8 @@ class AuctionBank(unittest.TestCase):
         self.source = self.wallet(self.coin, self.alice, initial_coin)
         self.dest = self.wallet(self.quote, self.alice)
 
-    def accrue(self, quantity=2_500_000, *, transfer_leg=False):
-        """A real round trip at 1:1, with 20 bps per opening trader."""
+    def accrue(self, quantity=2_500_000, *, transfer_leg=False, reprice=False):
+        """A round trip with 20 bps per opening trader, optionally with accrued PnL."""
         before = self.word(self.market, 400)
         owners = [self.key() for _ in range(3 if transfer_leg else 2)]
         portfolios = []
@@ -169,11 +169,18 @@ class AuctionBank(unittest.TestCase):
         # With a transfer, a third trader opens the long before flattening with the short.
         trades = [(0, 1), (2, 0), (1, 2)] if transfer_leg else [(0, 1), (1, 0)]
         for pair in trades:
+            if reprice and pair == (2, 0):
+                self.vm.warp_to_slot(self.vm.get_clock().slot + 2)
+                self.send(Instruction(CORE, pack("<BQ", 4, 1_001_000), [
+                    meta(self.market, "w"), meta(self.payer, "s")]))
             self.send(Instruction(CORE, pack("<BBBQQ", 11, 0, 0, quantity, 0), [
                 meta(self.dex), *(meta(portfolios[i], "w") for i in pair),
                 *(meta(owners[i], "s") for i in pair), meta(self.market, "w")]))
         self.assertEqual(self.word(self.market, 352), 0)
-        self.assertEqual(self.word(self.market, 400) - before, len(owners) * ((quantity * 20 + 9999) // 10_000))
+        if not reprice:
+            fee = (quantity * 20 + 9999) // 10_000
+            self.assertEqual(self.word(self.market, 400) - before, len(owners) * fee)
+        return portfolios[0]
 
     def bind_ix(self, goal):
         return Instruction(PROGRAM, pack("<B4Q", BIND, 37, 1, 1, goal), [
@@ -388,6 +395,18 @@ class ClosedAuctions(AuctionBank):
         self.claim(third, 1250)
         self.assertEqual(self.balances(self.cash, self.escrow), (1250, 0))
         self.assertEqual(self.word(self.cfg, 312), 0)
+
+    def test_resolution_waits_for_positive_pnl(self):
+        self.bind(8000)
+        winner = self.accrue(transfer_leg=True, reprice=True)
+        self.resolve()
+        self.assertEqual((self.word(self.market, 376), self.word(self.market, 400)), (2500, 15_005))
+        self.send(self.abandon_ix(), reject=True)
+        self.send(Instruction(CORE, bytes([17, 0]), [meta(self.market, "w"), meta(winner, "w")]))
+        self.assertEqual(self.word(self.market, 376), 0)
+        self.send(self.abandon_ix())
+        self.start(15_005)
+        self.send(self.close_ix)
 
     def test_odd_final_fees_without_inventory(self):
         self.bind(2)
