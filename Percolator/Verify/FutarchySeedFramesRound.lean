@@ -1,14 +1,17 @@
 import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.CallOurs
+import LeanSVM.Verify.DslLedgerExt
+import LeanSVM.Verify.CalleeDeployed
+import Percolator.Verify.FutarchyDeployed
 import Percolator.Verify.FutarchyRewardFrames
 
 /-!
 # Opening a Reward auction through an external Core
 
 The runtime owner rule applies to any other Core program, including
-linked calls. The case where the configured Core key equals the caller
-and the handler requests a nonzero claim remains explicit.
+linked calls. A nonzero claim to the deployed caller itself cannot
+succeed, as it would submit seven accounts to its proposal row.
 -/
 set_option autoImplicit false
 namespace Percolator.Futarchy.GovernanceBridge
@@ -140,5 +143,81 @@ theorem projectRound (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
     exact ⟨by decide, by decide⟩
   · cases stepped
     exact bridge ⟨fun _ _ => ⟨rfl, UInt64.le_refl _⟩, fun _ no yes => absurd yes no⟩
+
+open LeanSVM.Verify.Query LeanSVM.Verify.TxCommitFrame LeanSVM.Verify.DslMultiWrite
+
+/-- A successful claim would pass seven accounts. The deployed program
+    interprets the same byte as Propose, which accepts exactly three. -/
+private theorem noClaimAtSelf {accounts : List (Pubkey × Bool × Bool)} {amount : UInt64}
+    (seven : accounts.length = 7)
+    (nested : CalleeRan pid Timed.dispatch (IxOp.claimReward :: u64ToLeBytes amount) accounts c d) :
+    False := by
+  have arity := calleeArity nested
+  rw [metasOf, List.length_map, seven] at arity
+  exact absurd arity (by decide)
+
+/-- The host implements the actual deployed dispatcher at its own address.
+    No assumption about what a foreign Core does enters this proof. -/
+theorem projectRoundDeployed {linked : List (List UInt8)} {host : VerifyCpiHandler}
+    (bounds : AgaveTxBounds c ms sg ix) (live : Funded pid c)
+    (deployed : Deployed pid Timed.dispatch host linked)
+    (ran : RanWith host Seed.startAuction c ms sg ix pid d calls) :
+    Funded pid d ∧ project pid c = project pid d := by
+  apply projectRound bounds live ran.ranCalling
+  rintro ⟨_, self, selected, read', nonzero⟩
+  exfalso
+  have row : Seed.startAuction = CheckedDispatch.exactly Start.count
+      (Handler.entryPda (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff)
+        Seed.roundHandler Err.invalidArgument) Err.invalidArgument :=
+    funext fun _ => DslEvent.verifiedBody_eq ..
+  obtain ⟨st, post, own, same, stack, now, time, _, _, privileges, lens, rent, _, _, run, _⟩ := ran
+  rw [row] at run
+  have inner := (CheckedDispatch.exactly_ok bounds same run (by decide)).2
+  obtain ⟨count, b, w, is, unique, full, _, _, _, fresh, sp, slot, _, handler, record, parsed, unix⟩ :=
+    Handler.entryPda_checked Seed.roundHandler bounds same stack now inner (by decide)
+  subst b
+  let idx := prefixIndex Start.count count
+  let x := trailingInputs c ms sg ix pid idx Start.count
+  let b := canonical bounds pid
+  let sig := (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff).signer x
+  let g := Seed.roundHandler sig c.slot
+  obtain ⟨a, plan, before, done, _, _, _, read, _, _, _, _, only, memory, _, stepped,
+    _, _, writes, _⟩ :=
+    Handler.ran_parsed g (by dsl_safe Seed.roundHandler sig c.slot)
+      (by dsl_bounded Seed.roundHandler sig c.slot) b count full fresh parsed
+  have matchRead : a = selected := Except.ok.inj (read.symm.trans read')
+  have paid : (a.auction.claim != 0) = true := bne_iff_ne.mpr (matchRead.symm ▸ nonzero)
+  change (if a.auction.claim != 0 then claimCall.toAfterSigned sig a.auction c.slot plan
+      (trailingCursor b idx Start.count) else pure ()) before = .ok () done at stepped
+  rw [ite_eq_left paid] at stepped
+  unfold BoundCpiSpecExt.toAfterSigned at stepped
+  have writable : ∀ i ∈ slotsListN 2 (fun j => idx (g.targets j)), metaIsWritable ms (b.key i) = true := by
+    intro i member
+    obtain ⟨j, rfl⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp member
+    exact writes j
+  have priv : before.callerSlotPrivileges = b.sPre.callerSlotPrivileges := by
+    rw [only]
+    exact record.privileges.trans privileges
+  have length : before.callerSlots = b.sPre.callerSlots := by
+    rw [only]
+    exact record.dataLens.trans lens
+  have clock : before.sysvars = c.sysvars := by
+    rw [only]
+    simp only [SvmState.sysvars, Chain.sysvars, slot, unix, time, record.rent, rent]
+  have caller : before.cpiHandler = host := by rw [only]; exact handler.trans own
+  obtain ⟨mem, inv, mem', shown, accepted, _⟩ :=
+    Handler.answered_of_invoke claimSized (v := a.auction) (new := plan) (slot := c.slot)
+      (signer := some (.checked sig)) (err := claimCall.err) (pid := pid)
+      bounds count unique writable memory (by
+        rw [only, sp]
+        change STACK_MEM_LO.toNat + 16 + 160 + 544 ≤ _ ∧ _
+        exact ⟨by decide, by decide⟩) priv length clock stepped
+  change x.key claimCall.progSlot = pid at self
+  change Presents mem inv (x.key claimCall.progSlot) _ _ _ at shown
+  rw [self] at shown
+  rw [caller] at accepted
+  obtain ⟨_, _, _, _, nested, _⟩ := deployed.2 _ _ _ _ _ _ shown accepted
+  exact noClaimAtSelf (amount := a.auction.claim) (accounts := Handler.calledWith x claimCall a.auction c.slot plan)
+    rfl nested
 
 end Percolator.Futarchy.GovernanceBridge

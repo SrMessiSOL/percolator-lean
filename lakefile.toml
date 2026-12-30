@@ -9,9 +9,3 @@ rev = "8393f43f591e5caf7a0b4e68725d0d231bc7bc44"
 
 [[lean_lib]]
 name = "Percolator"
-
-[[lean_exe]]
-name = "futarchy-read-bounds"
-srcDir = "scripts"
-root = "FutarchyReadBounds"
-supportInterpreter = true

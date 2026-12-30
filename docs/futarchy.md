@@ -189,9 +189,7 @@ Insurance and Incentives builds in `build/` (see
 lake build --wfail Percolator.FutarchyModule Percolator.Verify.ImplCheck.Futarchy \
   Percolator.Futarchy.Proofs.FeeAuction Percolator.Futarchy.Proofs.DispatchArity \
   Percolator.Futarchy.Proofs.DispatchBounds Percolator.Futarchy.Proofs.Shortfall \
-  Percolator.Verify.FutarchyProjection Percolator.Verify.FutarchyFrontBridge \
-  Percolator.Verify.FutarchyReturnIR Percolator.Verify.CpiBoundsResize \
-  Percolator.Verify.CpiBoundsPda
+  Percolator.Verify.FutarchyProjection
 lake build lean-svm:lean-svm
 compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
 lake env "$compiler" build Percolator.FutarchyModule Percolator.Futarchy.Timed.dispatch \
@@ -259,129 +257,10 @@ below where available.
   A replay checks the captured pairs. It cannot establish the completeness
   of an arbitrary exported history or discharge `CpiFrames` universally.
 
-### Checking optimized reads
+### Compiler checks
 
-After building `build/futarchy.so`, run the release check from the repository root.
-
-```sh
-bash scripts/check_futarchy_read_bounds.sh build
-```
-
-The command rebuilds the program with the pinned strict compiler and compares
-every ELF byte. It checks the optimized program produced by that same invocation.
-
-1. [The walk](../Percolator/Verify/FutarchyWalkIR.lean) covers the account
-   count, markers, lengths, padded strides, loop and instruction length.
-   It uses the serialized layout with intact full account headers and
-   instruction framing. It does not cover compact duplicate-account entries.
-2. [The dispatcher](../Percolator/Verify/FutarchyFrontIR.lean) covers the
-   opcode byte, every comparison, empty and unknown instructions, the tagged
-   call selected and both count checks for each helper. The
-   [bridge](../Percolator/Verify/FutarchyFrontBridge.lean) compares all
-   constants with the declared source counts. A successful count check
-   stops at the first body block. [The return proof](../Percolator/Verify/FutarchyReturnIR.lean)
-   checks the dispatcher's continuation for each tagged result and follows
-   both account-count errors through return. Offset, branch, count and
-   return-code mutations must each be rejected.
-3. The release check still searches up to 32 slots and requires the original
-   `checkDataLenBounds` to accept the certificate. `timedMinimumSlots`
-   establishes a two-slot minimum for successful source instructions with
-   opcode 0 as the witness. This does not assume 32 accounts per call or
-   cover malformed inputs.
-
-[The obstruction theorem](../Percolator/Verify/FutarchyPinnedIR.lean)
-uses the pinned checker's cursor invariant. For a valid serialized input
-selecting a helper with CPI, the verified path reaches the tagged call.
-The checker requires a contract there and forbids such a contract for
-that helper. The replay tests opcode 3 as a witness to the dispatcher
-shape. The argument applies at any search depth for certificates covering
-such an input. This explains a limitation of the checker without implying
-that any of these reads is invalid.
-
-### Nested calls and live account lengths
-
-The fork's [additional checker](../Percolator/Verify/CpiBounds.lean) accepts
-ranked contracts for ordinary and tagged helpers that can issue CPI. It
-checks the bodies, drops old length facts and their aliases on return,
-and treats the returned registers as unknown. The compiler pin is unchanged.
-The [soundness proof](../Percolator/Verify/CpiBoundsSound.lean) uses the
-pinned IR semantics. For an accepted certificate, a valid entry state and
-a host respecting reserved account capacities, `sound` gives
-`StmtAccessInBounds` at every reachable cursor, including those in callees.
-This predicate covers the accesses modelled by lean-svm. It does not
-establish bounds for arbitrary host reads of PDA seeds or other buffers.
-
-[Checker tests](../Percolator/Verify/CpiBoundsExamples.lean) reject stale
-lengths, a one-byte overrun, missing contracts and invalid ranks.
-[A nested execution](../Percolator/Verify/CpiBoundsResize.lean) uses a
-resizing host in Lean. The account shrinks from 165 to 100 bytes. The caller
-reloads its size and checks the new bound before the next data load.
-
-For each direct CPI that ends a block, the command separately tries to
-check its continuation from the terminator, with no inherited register
-or length facts. `siteSound` checks the exact block and terminal syscall, then
-uses `afterCpi` to prove the bound after the host returns, given live bounds,
-stack and rodata conditions and a bounded host. Both outgoing edges must be
-checked. The count is by static call site and excludes the call itself and
-the return path in the caller.
-The control adds an unbounded load after the burn in op 29 and must fail.
-
-Twelve sites pass this check. For the other eight the
-[span checker](../Percolator/Verify/CpiBoundsSpans.lean) tracks how many
-bytes remain accessible from each register regardless of account lengths.
-It follows both branches, block parameters, nested calls and scratch
-allocations. Unknown loads yield no pointer facts. The only exception is
-the four pointers read from the transfer argument vector, which require
-separate evidence. Search fuel bounds the checker. Exhaustion rejects.
-
-The [entry contracts](../Percolator/Verify/CpiBoundsLayout.lean) refer to
-specific serialized slot bases, their public keys and the program id. They
-apply to `activate` (block 192), `exchange` (658 and 676), `redeem` (192 and
-207), `merge` (198 and 213) and `split` (198). Each result marked
-`CONDITIONAL` requires the real register addresses at that site, room for
-allocations and the indicated vector entries. `originsOfLayout` relates the
-last two conditions to allocation reachability, counter preservation and
-slot membership. The replay rejects an eight-byte load at header offset
-81 after `split` and checks that erasing the input facts fails. These tests
-do not establish the missing correspondence to the preceding execution.
-
-[The allocation proof](../Percolator/Verify/CpiBoundsAlloc.lean) connects
-the pinned frame and allocation checks to the actual address returned by
-`alloc`. For a reachable allocation with a validated refinement, an initially
-zero counter and counter preservation outside allocations, `arenaSlice`
-proves that an in-range access through this pointer stays below account
-memory. The proof does not treat temporary buffers as frame pointers.
-
-[The PDA checker](../Percolator/Verify/CpiBoundsPda.lean) is an independent
-predicate on actual syscall arguments and memory. It checks the seed table,
-the public key, the program id and result buffers. For a stored bump at data
-offset 4, the live length must be at least five. A search uses four seeds
-and writes the bump into the temporary buffer. `bumpBoundary` exercises
-both paths. `atCall` proves the account bounds for a matching request under
-live bounds. The static inventory of 14 create and five search sites does
-not show that all executions at these sites meet this predicate.
-
-The pinned whole-entry search still loses pointer information between
-`skipAccounts` and `nextCursor`. The new search also needs a whole-entry
-certificate. Remaining obligations include linking uses to their allocated
-buffers, proving counter preservation for this program, checking PDA seed
-reads and covering the remaining handler paths.
-The separate checks above cannot clear the pinned release check.
-
-| Exit | Meaning |
-| --- | --- |
-| 0 | Exact ELF with an accepted bounds certificate and a compatible minimum |
-| 1 | Artifact mismatch, failed structural check, failed control or invocation error |
-| 2 | No accepted certificate. Keep release blocked. |
-
-Build failures also stop the command. A missing certificate is inconclusive
-about the safety of individual reads. The diagnostic walk reports the first
-obligation it cannot discharge. Counts of unmodelled instructions include
-blocks that may be unreachable. Neither can authorize a release. The
-[upstream soundness theorem](https://github.com/aeyakovenko/lean-svm/blob/8393f43f591e5caf7a0b4e68725d0d231bc7bc44/LeanSVM/Compiler/DataLenBoundsSound.lean)
-also requires a valid serialized input and a bounded CPI host.
-
-The fork's test workflow verifies that the same tool accepts the strict
-TestMatcher binary and rejects a mismatched one. It reports the actual
-futarchy result separately. A passing test workflow alone does not clear
-the release check.
+The fork uses the same pinned lean-svm build and `--certify` as Governance,
+Reward and Incentives. `TimedChecksInside` concerns the DSL reading stages.
+Neither check establishes all memory bounds of the compiled program.
+The experimental work on optimized IR is kept separately on
+[research/futarchy-read-bounds](https://github.com/SrMessiSOL/percolator-lean/tree/research/futarchy-read-bounds).
