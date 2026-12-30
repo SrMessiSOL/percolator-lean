@@ -161,6 +161,21 @@ def alteredStride (p : Program) : Program :=
         else b }
     else f }
 
+/-- Change the first later branch and the minimum for the retirement
+    instruction independently. The controls never reach the release VC. -/
+def alteredRoute (p : Program) : Program :=
+  { p with entry := { p.entry with blocks := p.entry.blocks.map fun b =>
+      if b.id == 3 then { b with term := .brCmpImm .ne 10 2 5 #[] 6 #[] }
+      else b } }
+
+def alteredCount (p : Program) : Program :=
+  { p with helpers := p.helpers.map fun f =>
+      if f.labelPrefix == "fn_2_" then
+        { f with blocks := f.blocks.map fun b =>
+            if b.id == 0 then { b with term := .brCmpImm .ult 1 11 1 #[] 2 #[] }
+            else b }
+      else f }
+
 end FutarchyReadBounds
 
 open FutarchyReadBounds
@@ -206,6 +221,11 @@ def main (args : List String) : IO UInt32 := do
             unless Percolator.Futarchy.Optimized.Arity.accepts f route.opcode do
               IO.eprintln s!"Unmatched arity: {route.opcode} {f.name}"
         return 1
+      if Percolator.Futarchy.Optimized.checkRoutes (alteredRoute r.optProg) ||
+          Percolator.Futarchy.Optimized.checkCounts (alteredCount r.optProg) then
+        IO.eprintln "A changed opcode or account count passed the front-end checks"
+        return 1
+      IO.println "REJECTED mutations: dispatcher branch and retirement count"
       if Percolator.Futarchy.Optimized.cpiRoute r.optProg 3 then
         IO.println "CHECKED blocker: opcode 3 selects a CPI helper under the pinned checker"
       IO.println "CHECKED routes: all 30 opcodes and both arity guards in each helper"
