@@ -75,8 +75,9 @@ theorem step_broken : CoreStep lent broken :=
   core_step to_broken (turn_bob lent _ _) rfl (by decide +kernel) (by decide)
 theorem step_cleared : CoreStep broken cleared :=
   core_step to_cleared (turn_ann broken _ _) rfl (by decide +kernel) (by decide)
-theorem step_ended : CoreStep cleared ended :=
-  core_step to_ended (turn_market cleared _) rfl (by decide +kernel) (by decide)
+/-- Core runs once, one slot later. -/
+theorem step_ended : CoreStep slotAfter ended :=
+  core_step to_ended (turn_market slotAfter _) rfl (by decide +kernel) (by decide)
 
 /-- The System program adds a lamport to an account that has nothing to do with this. -/
 def tipped : World := { ended with payer := { ended.payer with lamports := ended.payer.lamports + 1 } }
@@ -181,8 +182,16 @@ theorem both_broken : Both insured broken := let ⟨_, step⟩ := step_broken.an
   both_lent.then step
 theorem both_cleared : Both insured cleared := let ⟨_, step⟩ := step_cleared.any
   both_broken.then step
+theorem slotAfter_accts : (chain slotAfter).accts = (chain cleared).accts := by
+  unfold chain WitnessAuto.mkChain
+  rw [show allAccounts slotAfter = allAccounts cleared from rfl]
+
+/-- A slot passes before the resolve. -/
+theorem both_waited : Both insured slotAfter :=
+  let ⟨_, path⟩ := both_cleared
+  ⟨_, path_append path (.time (c' := chain slotAfter) (by decide +kernel) slotAfter_accts (.nil _))⟩
 theorem both_ended : Both insured ended := let ⟨_, step⟩ := step_ended.any
-  both_cleared.then step
+  both_waited.then step
 
 /-! ### Both pools have shares all the way -/
 
@@ -196,7 +205,10 @@ theorem ins_lent : InsWay cleoPaid lent := by
   exact ⟨_, path_append first rest⟩
 theorem ins_broken : InsWay cleoPaid broken := ins_then ins_lent step_broken
 theorem ins_cleared : InsWay cleoPaid cleared := ins_then ins_broken step_cleared
-theorem ins_ended : InsWay cleoPaid ended := ins_then ins_cleared step_ended
+theorem ins_waited : InsWay cleoPaid slotAfter :=
+  let ⟨_, path⟩ := ins_cleared
+  ⟨_, path_append path (.time (c' := chain slotAfter) (by decide +kernel) slotAfter_accts (.nil _))⟩
+theorem ins_ended : InsWay cleoPaid ended := ins_then ins_waited step_ended
 
 theorem pooled_lent (kind : PoolKind) : Pooled ins dep (chain lent) (poolKey kind) :=
   pooled ins_lent goes_lent.reached kind (by
@@ -204,6 +216,10 @@ theorem pooled_lent (kind : PoolKind) : Pooled ins dep (chain lent) (poolKey kin
     all_goals decide +kernel)
 theorem pooled_cleared (kind : PoolKind) : Pooled ins dep (chain cleared) (poolKey kind) :=
   pooled ins_cleared goes_cleared.reached kind (by
+    cases kind
+    all_goals decide +kernel)
+theorem pooled_waited (kind : PoolKind) : Pooled ins dep (chain slotAfter) (poolKey kind) :=
+  pooled ins_waited (goes_cleared.wait (c := slotAfter) (by decide) rfl).reached kind (by
     cases kind
     all_goals decide +kernel)
 theorem pooled_ended (kind : PoolKind) : Pooled ins dep (chain ended) (poolKey kind) :=
@@ -222,14 +238,14 @@ theorem shown1 : Pooled ins dep (chain insured) insuranceKey ∧ (poolAt (chain 
     by decide +kernel⟩
 
 /-- 2: the resolve, with 4.822 still lent. The value falls by just that. -/
-theorem shown2 : Pooled ins dep (chain cleared) insuranceKey ∧ (poolAt (chain cleared) insuranceKey).poolKind = 0 ∧
-    (∃ runs, Step ins dep (chain cleared) (.other program) runs (chain ended)) ∧
-    Paired dep (chain cleared) insuranceKey ∧ (marketOf (chain cleared) insuranceKey).status ≠ STATUS_RESOLVED ∧
+theorem shown2 : Pooled ins dep (chain slotAfter) insuranceKey ∧ (poolAt (chain slotAfter) insuranceKey).poolKind = 0 ∧
+    (∃ runs, Step ins dep (chain slotAfter) (.other program) runs (chain ended)) ∧
+    Paired dep (chain slotAfter) insuranceKey ∧ (marketOf (chain slotAfter) insuranceKey).status ≠ STATUS_RESOLVED ∧
     (marketOf (chain ended) insuranceKey).status = STATUS_RESOLVED ∧
-    behind dep (chain cleared) insuranceKey = behind dep (chain ended) insuranceKey + 4822000 := by
-  have a : PairedWith dep (poolAt (chain cleared) insuranceKey) insuranceKey (chain cleared) := by decide +kernel
+    behind dep (chain slotAfter) insuranceKey = behind dep (chain ended) insuranceKey + 4822000 := by
+  have a : PairedWith dep (poolAt (chain slotAfter) insuranceKey) insuranceKey (chain slotAfter) := by decide +kernel
   have b : PairedWith dep (poolAt (chain ended) insuranceKey) insuranceKey (chain ended) := by decide +kernel
-  refine ⟨pooled_cleared .insurance, by decide +kernel, step_ended.any, a, by decide +kernel, by decide +kernel, ?_⟩
+  refine ⟨pooled_waited .insurance, by decide +kernel, step_ended.any, a, by decide +kernel, by decide +kernel, ?_⟩
   unfold behind
   rw [backing_insurance a (by decide +kernel), backing_insurance b (by decide +kernel)]
   decide +kernel
@@ -265,7 +281,7 @@ theorem shown5 : Pooled ins dep (chain buffered) bufferKey ∧ (poolAt (chain bu
 theorem shown6 : Pooled ins dep (chain insured) insuranceKey ∧ Paired dep (chain insured) insuranceKey ∧
     (∃ metas sg data calls runs, runs ≠ [] ∧
       Step ins dep (chain insured) (.ours metas sg data calls) runs (chain buffered)) ∧
-    (∃ runs, Step ins dep (chain cleared) (.other program) runs (chain ended)) ∧
+    (∃ runs, Step ins dep (chain slotAfter) (.other program) runs (chain ended)) ∧
     Step ins dep (chain ended) (.other systemProgId) [] (chain tipped) ∧ Both insured ended ∧
     ∀ kind, Paired dep (chain ended) (poolKey kind) := by
   refine ⟨pooled_insured, show PairedWith dep _ _ _ by decide +kernel, ⟨_, _, _, _, _, List.cons_ne_nil _ _,
@@ -293,7 +309,7 @@ example : NoLess dep (chain insured) (chain cleared) insuranceKey :=
   ShareInsurance.insuranceNeverFalls _ _ _ _ _ _ pool kind path paired status
 
 /-- 2 -/
-example : shares (chain ended) insuranceKey ≤ shares (chain cleared) insuranceKey :=
+example : shares (chain ended) insuranceKey ≤ shares (chain slotAfter) insuranceKey :=
   let ⟨pool, kind, ⟨_, step⟩, paired, before, after, _⟩ := shown2
   (ShareLoan.resolvingLosesTheLoan _ _ _ _ _ _ _ pool kind step paired before after).1
 

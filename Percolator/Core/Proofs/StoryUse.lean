@@ -143,11 +143,35 @@ example : DexOf (chain withMarket) program dex :=
 
 /-! ### `Exit` and `Program` -/
 
-example : ∃ calls c', calls ≤ 11 ∧ Exit.Unsigned program (chain old) calls c' ∧ Exit.Released c' program dex market ∧
-    Exit.PaidOut (chain old) c' market [ann, bob, cleo] :=
-  let ⟨dead, holders, young⟩ := shown_exit
-  let ⟨calls, c', few, nobody, released, paid⟩ := MarketEach.nobodyStuckEver _ _ _ _ _ dead holders young
-  ⟨calls, c', few, nobody, released, paid shown_gains.1⟩
+/-- The other market's price is young one slot later too. -/
+theorem shown_young_later : ∀ p ∈ [ann, bob, cleo],
+    Exit.OthersAreYoung { chain old with slot := (chain old).slot + 1 } market p := by
+  intro p member
+  have named : ∃ who : Who, p = who.place := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with h | h | h
+    · exact ⟨.one, h⟩
+    · exact ⟨.two, h⟩
+    · exact ⟨.three, h⟩
+  obtain ⟨who, rfl⟩ := named
+  unfold Exit.OthersAreYoung
+  change ∀ l ∈ positions (chain old) who.place, _
+  rw [old_positions who]
+  intro l mem other _
+  rw [(in_market who).2 l mem other]
+  change Young { chain old with slot := (chain old).slot + 1 } (marketAt (chain old) second)
+  unfold Young
+  decide +kernel
+
+example : ∃ first calls c₀ c', first + calls ≤ 11 ∧ Exit.Unsigned program (chain old) first c₀ ∧
+    Exit.Unsigned program { c₀ with slot := (chain old).slot + 1 } calls c' ∧
+    Exit.Released c' program dex market ∧ Exit.PaidOut (chain old) c' market [ann, bob, cleo] :=
+  let ⟨dead, holders, _⟩ := shown_exit
+  have next : (chain old).slot ≤ (chain old).slot + 1 ∧ (chain old).slot < (chain old).slot + 1 := by
+    decide +kernel
+  let ⟨first, calls, c₀, c', _, few, wound, nobody, released, paid⟩ :=
+    MarketEach.nobodyStuckEver _ _ _ _ _ _ dead holders next.1 (.inl next.2) shown_young_later
+  ⟨first, calls, c₀, c', few, wound, nobody, released, paid shown_gains.1⟩
 example := let ⟨dead, holders, young⟩ := shown_exit
   MarketEach.ownExitEver _ _ _ _ ann dead (holders.2.1 ann List.mem_cons_self) (young ann List.mem_cons_self)
 

@@ -133,7 +133,7 @@ theorem allowed_once : (base once small_once).Allowed := by
 
 theorem ready_buffered : WithdrawRealCore.Ready (base buffered small_buffered) := by
   unfold WithdrawRealCore.Ready
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · unfold IsRecord
     decide +kernel
   · unfold IsRecord
@@ -141,13 +141,16 @@ theorem ready_buffered : WithdrawRealCore.Ready (base buffered small_buffered) :
   all_goals
     first
       | decide +kernel
+      | (refine ⟨fun _ => by decide +kernel, fun _ => by
+           unfold Core.Audit.PotPayout.Countable
+           decide +kernel⟩)
       | (refine ⟨?_, show ed25519IsOffCurve vault = true by decide +kernel, by decide +kernel⟩
          constructor
          all_goals decide +kernel)
 
 theorem ready_once : WithdrawRealCore.Ready (base once small_once) := by
   unfold WithdrawRealCore.Ready
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · unfold IsRecord
     decide +kernel
   · unfold IsRecord
@@ -155,6 +158,9 @@ theorem ready_once : WithdrawRealCore.Ready (base once small_once) := by
   all_goals
     first
       | decide +kernel
+      | (refine ⟨fun _ => by decide +kernel, fun _ => by
+           unfold Core.Audit.PotPayout.Countable
+           decide +kernel⟩)
       | (refine ⟨?_, show ed25519IsOffCurve vault = true by decide +kernel, by decide +kernel⟩
          constructor
          all_goals decide +kernel)
