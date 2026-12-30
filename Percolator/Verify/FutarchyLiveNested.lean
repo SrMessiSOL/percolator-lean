@@ -44,11 +44,10 @@ private theorem claimChoice (split : Bool) (amount : UInt64) {entry : Ptr → So
     rcases member with h | h | h | h | h | h | h | h | h | h |
         h | h | h | h | h | h | h | h | h | h |
         h | h | h | h | h | h | h | h | h | h
-  all_goals first
-    | exact absurd h.1 (by decide)
-    | exact .inl h.2
-    | exact .inr (.inl h.2)
-    | exact .inr (.inr h.2)
+  all_goals try exact absurd h.1 (by decide)
+  · exact .inl h.2
+  · exact .inr (.inl h.2)
+  · exact .inr (.inr h.2)
 
 theorem liveClaimFrame (split : Bool) (amount : UInt64) {rest : List UInt8}
     {accounts : List (Pubkey × Bool × Bool)}
