@@ -1,0 +1,24 @@
+name: Check Conditional integration base
+on:
+  push:
+    branches: [ci/conditional-scope-be20f92b]
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare upstream and the tested governor
+        run: |
+          set -euo pipefail
+          git rev-parse 'HEAD^1^{tree}' 'HEAD^2^{tree}'
+          git diff --stat HEAD^1 HEAD |tail -n 5
+          git diff --no-abbrev --raw c1b057463c99a0c583624079b466bfd9696281b9 HEAD^2
+          git ls-tree HEAD^2 -- Percolator/Conditional scripts/conditional
+          git show HEAD^1:lake-manifest.json |grep '"rev"'
+          git diff --check c1b057463c99a0c583624079b466bfd9696281b9 HEAD^2
