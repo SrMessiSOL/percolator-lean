@@ -10,14 +10,14 @@ import unittest
 if not (Path(__file__).resolve().parents[2] / "build" / "conditional.so").is_file():
     raise unittest.SkipTest("build/conditional.so is required for signed auctions")
 
-from bank import SET_WEIGHT, ConditionalBank, PROGRAM, SYSTEM, TOKEN, PERIOD, address, meta, replace
+from bank import SET_WEIGHT, ConditionalBank, Error, PROGRAM, SYSTEM, TOKEN, PERIOD, address, meta, replace
 
 
 PASS, FAIL, VOID = 1, 2, 3
 
 
-class Market(ConditionalBank):
-    """Clients for B. Prices 1..8 map to instruction ticks 0..7."""
+class Terms(ConditionalBank):
+    """Configure a realm with the actual Incentives clock."""
 
     interval = PERIOD
     exception = 0
@@ -27,9 +27,6 @@ class Market(ConditionalBank):
     def setUp(self):
         super().setUp()
         self.terms = address(PROGRAM, b"BTRM", self.realm)
-        self.configure()
-        self.nonce, self.sponsor = 0, self.key()
-        self.vm.airdrop(self.sponsor, 500_000_000)
 
     def configure_ix(self):
         return self.ix(8, [
@@ -40,6 +37,7 @@ class Market(ConditionalBank):
 
     def configure(self):
         self.send(self.configure_ix())
+        self.assertGreaterEqual(self.delay * self.length, self.period + self.length)
         terms = self.data(self.terms)
         self.assertEqual(terms[:4], b"BTRM")
         self.assertEqual(terms[8:136], b"".join(map(bytes, (
@@ -47,6 +45,43 @@ class Market(ConditionalBank):
         self.assertEqual(unpack_from("<13Q", terms, 136),
                          (self.period, self.interval, self.period // self.interval, 1, 1, self.lot, 1,
                           10_000, self.pot, self.veto_pot, self.exception, self.length, self.delay))
+
+
+class SignedFullDelay(Terms):
+    activation_delay = 4
+
+    def test_all_four_epochs_count_after_458(self):
+        self.assertLess((self.delay - 1) * self.length, self.period + self.length)
+        self.configure()
+
+
+class SignedExactDelay(Terms):
+    activation_delay = 4
+    period = interval = 96
+
+    def test_full_vote_plus_one_epoch_fits_exactly(self):
+        self.assertEqual(self.delay * self.length, self.period + self.length)
+        self.configure()
+
+
+class SignedShortDelay(Terms):
+    activation_delay = 3
+
+    def test_three_epochs_cannot_cover_the_vote_and_margin(self):
+        self.assertLess(self.delay * self.length, self.period + self.length)
+        result = self.send(self.configure_ix(), reject=True)
+        self.assertEqual(result.err().err, Error.InvalidArgument)
+        self.assertIsNone(self.vm.get_account(self.terms))
+
+
+class Market(Terms):
+    """Clients for B. Prices 1..8 map to instruction ticks 0..7."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure()
+        self.nonce, self.sponsor = 0, self.key()
+        self.vm.airdrop(self.sponsor, 500_000_000)
 
     def open_decision_ix(self, proposal):
         watch = self.target if self.data(proposal)[5] == SET_WEIGHT else self.distributor

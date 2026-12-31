@@ -75,6 +75,9 @@ class IncentiveChange:
 class ConditionalBank(unittest.TestCase):
     """Real Core fees and first-epoch COIN issuance through signed transactions."""
 
+    period = PERIOD
+    activation_delay = 5
+
     def change(self, proposal):
         return IncentiveChange(self.inc, self.distributor, proposal, self.data(proposal))
 
@@ -161,7 +164,6 @@ class ConditionalBank(unittest.TestCase):
         self.load_pinned(self.buffer_pools, "buffer_pools.so")
         self.load_pinned(self.inc, "incentives_module.so")
         self.load_pinned(PROGRAM, "conditional.so")
-        self.period = PERIOD
         self.coin, self.quote = self.mint(), self.mint()
         self.cfg = self.create(336)
         self.reward = address(PROGRAM, b"rewm", self.cfg)
@@ -184,7 +186,7 @@ class ConditionalBank(unittest.TestCase):
         self.length, self.origin, self.delay = unpack_from("<3Q", self.data(self.distributor), 128)
         self.genesis = self.origin
         self.assertEqual(self.data(self.distributor)[40:104], bytes(PROGRAM) + bytes(self.realm))
-        self.assertGreaterEqual((self.delay - 1) * self.length, self.period + self.length)
+        self.assertEqual(self.delay, self.activation_delay)
         self.realm_auth = address(PROGRAM, b"govv", self.realm)
         self.realm_vault = self.wallet(self.coin, self.realm_auth)
         self.send(self.ix(6, [meta(self.realm, "sw"), meta(self.coin), meta(self.realm_vault),
@@ -236,7 +238,7 @@ class ConditionalBank(unittest.TestCase):
                               [meta(self.coin, "w"), meta(self.dao, "s")]))
         self.assertEqual(Mint.from_bytes(self.data(self.coin)).mint_authority, auth)
         # The first cross-margin buffer target receives 10k atoms per epoch in these fixtures.
-        schedule = pack("<B6Q", 0, 12_500, 0, 12_500, 32, 5, 2)
+        schedule = pack("<B6Q", 0, 12_500, 0, 12_500, 32, self.activation_delay, 2)
         self.send(Instruction(self.inc, schedule + bytes(PROGRAM) + bytes(self.dao),
                               [meta(cfg, "sw"), meta(self.coin), meta(auth)]))
         target = address(self.inc, b"inct", cfg, self.cross_margin)

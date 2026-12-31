@@ -260,9 +260,10 @@ The [activation window](../Percolator/Conditional/Audit/GovernanceMargin.lean)
 uses the distributor's epoch length and delay. With #458 a change
 scheduled in epoch E starts in E + delay + 1. The distributor proves
 [TimeToVeto](../Percolator/Incentives/Audit/History.lean) independently
-of the governor. The market keeps its existing opening condition,
-`period + epoch ≤ (delay - 1) × epoch`. Even a last-slot scheduling
-leaves the full vote and at least one more epoch. The signed
+of the governor. The market opens only when the full epochs between
+scheduling and activation cover the vote and one further epoch,
+`period + epoch ≤ delay × epoch`. This holds even for an application
+in the last slot of an epoch. The signed
 [delivery cases](../scripts/conditional/test_delivery.py) exercise
 scheduling and cancellation at the two boundaries.
 
