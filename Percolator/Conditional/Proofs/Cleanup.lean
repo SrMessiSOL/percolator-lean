@@ -10,6 +10,7 @@ set_option maxRecDepth 8192
 
 namespace Percolator.Conditional.Proofs.Cleanup
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.CheckedDispatch LeanSVM.Verify.HandlerContract
+open LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.Query
 open Percolator.Conditional.Cleanup
 open Percolator.Conditional.Audit.Cleanup

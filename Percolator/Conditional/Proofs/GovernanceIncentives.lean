@@ -1,5 +1,5 @@
 import Percolator.Conditional.Audit.GovernanceIncentives
-import Percolator.Conditional.Proofs.GovernanceDelivery
+import Percolator.Conditional.Proofs.GovernanceBurn
 import Percolator.Incentives.Proofs.VetoRateWorks
 import Percolator.Incentives.Proofs.VetoWeightEffect
 import Percolator.Incentives.Proofs.VetoAddEffect
@@ -24,7 +24,7 @@ private theorem packet {ix : ByteArray} {op : UInt8} (data : ix.data.toList = [o
   exact ⟨Nat.succ_pos _, rfl⟩
 
 private theorem relay {d : Call} {s : Challenge.State} {r : Close.Result}
-    (direct : Direct d s r) (deployed : Registered d) {op : UInt8} (choice : opcode s = op)
+    (direct : Issued d s r) (deployed : Registered d) {op : UInt8} (choice : opcode s = op)
     (n : Nat) (enough : n ≤ (metasOf (sent d op)).length) :
     ∃ e : Attempt Percolator.Incentives.entry op n, OnChain d e ∧
       (∀ i : Fin n, e.key i =
@@ -33,7 +33,13 @@ private theorem relay {d : Call} {s : Challenge.State} {r : Close.Result}
         (e.committed.acctOrEmpty k).data.size = (e.c.acctOrEmpty k).data.size →
         (e.c.acctOrEmpty k).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
           (d.committed.acctOrEmpty k).data = (e.committed.acctOrEmpty k).data := by
-  have accepted := GovernanceDelivery.acceptance d s r direct deployed.1
+  obtain ⟨source, words, time, accepted⟩ : ∃ (source : Chain) (words : List (Pubkey × HandlerContract.Contract.Words)),
+      source.sysvars = d.c.sysvars ∧ AcceptedAll d.cpi (d.key distributor) [opcode s]
+        (sent d (opcode s)) d.pid words source d.committed := by
+    rcases direct with plain | ⟨combined, frame⟩
+    · exact ⟨d.c, changes d s r, rfl, GovernanceDelivery.acceptance d s r plain deployed.1⟩
+    · obtain ⟨paid, clock, _, delivered⟩ := GovernanceBurn.acceptance d s r combined frame deployed.1
+      exact ⟨paid, [], clock, delivered⟩
   rw [choice] at accepted
   obtain ⟨written, c, after, _, same, clock, ran, holds⟩ :=
     AcceptedAll.ran (entry := Percolator.Incentives.entry) deployed accepted
@@ -45,7 +51,7 @@ private theorem relay {d : Call} {s : Challenge.State} {r : Close.Result}
   have committed : e.committed = commitIx c e.metas signers post := by
     unfold Attempt.committed
     rw [e.result_of_run executed endOK]
-  refine ⟨e, ⟨rfl, clock, data, rfl, post, executed, endOK⟩, fun _ => rfl, ?_⟩
+  refine ⟨e, ⟨rfl, clock.trans time, data, rfl, post, executed, endOK⟩, fun _ => rfl, ?_⟩
   intro k member size small
   rw [committed] at size ⊢
   have sizes : (c.acctOrEmpty k).data.size = (written.acctOrEmpty k).data.size := by
@@ -77,7 +83,7 @@ private theorem copied {d : Call} {op : UInt8} {n : Nat}
   rfl
 
 private theorem rate {d : Call} {s : Challenge.State} {r : Close.Result}
-    (direct : Direct d s r) (deployed : Registered d) (choice : opcode s = 8) :
+    (direct : Issued d s r) (deployed : Registered d) (choice : opcode s = 8) :
     RateCancelled d := by
   obtain ⟨e, chain, keys, write⟩ := relay direct deployed choice VetoRateAcc.count (by
     change 2 ≤ 2
@@ -96,7 +102,7 @@ private theorem rate {d : Call} {s : Challenge.State} {r : Close.Result}
   exact ⟨e, chain, allowed, cfg.trans action.1⟩
 
 private theorem weight {d : Call} {s : Challenge.State} {r : Close.Result}
-    (direct : Direct d s r) (deployed : Registered d) (choice : opcode s = 10) :
+    (direct : Issued d s r) (deployed : Registered d) (choice : opcode s = 10) :
     WeightCancelled d := by
   obtain ⟨e, chain, keys, write⟩ := relay direct deployed choice VetoWeightAcc.count (by
     change 3 ≤ 3
@@ -122,7 +128,7 @@ private theorem weight {d : Call} {s : Challenge.State} {r : Close.Result}
   exact ⟨e, chain, allowed, watchAfter.trans action.1, by rw [cfg]; exact action.2.1⟩
 
 private theorem add {d : Call} {s : Challenge.State} {r : Close.Result}
-    (direct : Direct d s r) (deployed : Registered d) (choice : opcode s = 11) :
+    (direct : Issued d s r) (deployed : Registered d) (choice : opcode s = 11) :
     AdditionCancelled d := by
   obtain ⟨e, chain, keys, write⟩ := relay direct deployed choice VetoAddAcc.count (by
     change 4 ≤ 4

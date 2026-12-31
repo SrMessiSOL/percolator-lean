@@ -20,7 +20,8 @@ private theorem lowerBound (len delay period genesis slot : Nat) (positive : 0 <
     1 < (slot - genesis) / len + delay ∧
     slot + period + len < genesis + ((slot - genesis) / len + delay) * len := by
   have delayed : 1 < delay := by
-    by_contra low
+    apply Classical.byContradiction
+    intro low
     have small : delay - 1 = 0 := by omega
     rw [small, Nat.zero_mul] at margin
     omega

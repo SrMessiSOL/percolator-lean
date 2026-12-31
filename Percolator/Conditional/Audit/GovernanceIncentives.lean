@@ -1,11 +1,12 @@
-import Percolator.Conditional.Audit.GovernanceDelivery
+import Percolator.Conditional.Audit.GovernanceBurn
 import Percolator.Incentives.Audit.Veto
 
 /-! # Cancellation through the deployed Incentives program
 
 Use the SDK's Deployed assumption for the configured distributor.
-A direct cancellation ran the actual Incentives entrypoint on the
-specified accounts. Config and weight records are read back from the
+A cancellation ran the actual Incentives entrypoint on the specified
+accounts. With a preceding burn this uses the SPL frame assumption.
+Config and weight records are read back from the
 outer committed state. Closing a newly added target resizes the account,
 so the target close and rent refund here describe the inner instruction.
 -/
@@ -19,6 +20,9 @@ open Percolator.Incentives
 
 def Registered (d : Call) : Prop :=
   Deployed (d.key distributor) Percolator.Incentives.entry d.cpi d.linked
+
+def Issued (d : Call) (s : Challenge.State) (r : Close.Result) : Prop :=
+  Direct d s r ∨ (GovernanceBurn.Combined d s r ∧ GovernanceBurn.TokenFrame d s r)
 
 def OnChain {op : UInt8} {n : Nat} (d : Call)
     (e : Attempt Percolator.Incentives.entry op n) : Prop :=
@@ -50,7 +54,7 @@ def AdditionCancelled (d : Call) : Prop :=
       e.cfg.before.weightReserve.toNat
 
 def Effect : Prop := ∀ (d : Call) (s : Challenge.State) (r : Close.Result),
-  Direct d s r → Registered d →
+  Issued d s r → Registered d →
     (opcode s = 8 ∧ RateCancelled d) ∨
     (opcode s = 10 ∧ WeightCancelled d) ∨
     (opcode s = 11 ∧ AdditionCancelled d)
