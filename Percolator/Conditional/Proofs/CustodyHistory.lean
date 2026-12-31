@@ -41,106 +41,120 @@ private theorem effect (coin out : Bool) : Effect (opcode coin out) coin out := 
   · exact Custody.withdrawals.2
 
 private theorem preserves {m : Pool} {c : Chain} {coin out : Bool} (d : Call (opcode coin out))
-    (same : ∀ k, d.c.acctOrEmpty k = c.acctOrEmpty k) (here : Here m coin out d) (ok : d.ok)
-    (side : Bool) : gap m c side = gap m d.after side := by
-  obtain ⟨diff, bound, frame, _, amount, paid⟩ := (effect coin out).2 d ok
-  have countOk : d.metas.length = count := by
-    let loose : Attempt dispatch (opcode coin out) 0 :=
-      ⟨d.c, d.pid, d.sg, d.ix, d.metas, d.cpi, d.linked, d.returns, Nat.zero_le _, d.fits,
-        d.opcode, d.policy, d.unlinked⟩
-    exact (effect coin out).1 loose ok
-  have noWallet : m.market.reward ≠ d.key wallet := by
-    rw [← here.reward]
-    exact d.apart_of_distinct countOk diff (by decide)
-  have notPosition : m.market.reward ≠ d.key position := fun h => m.market.separate (h ▸ here.member)
-  have outside : m.market.reward ∉ [d.key position, d.key wallet, d.key vault] := by
-    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.escrow]
-    exact ⟨notPosition, noWallet, (m.distinct coin).symm⟩
-  have budget : free m d.after = free m c := by
-    unfold free
-    rw [d.after_of_onlyChanges ok frame outside, same]
-  have changeOne := one m c d.after (d.key position) here.member (fun k mem ne => by
-    have away : k ∉ [d.key position, d.key wallet, d.key vault] := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.escrow]
-      exact ⟨ne, fun e => here.walletOutside (e ▸ mem), fun e => m.external coin (e ▸ mem)⟩
-    rw [d.after_of_onlyChanges ok frame away, same]) side
-  rw [← same] at changeOne
-  change users m c side + (balance side (trader d).after).toNat =
-    users m d.after side + (balance side (trader d).before).toNat at changeOne
-  unfold gap
-  rw [budget]
-  by_cases matchSide : side = coin
-  · subst side
-    have rent : (d.committed.acctOrEmpty (d.key vault)).lamports =
-        (d.c.acctOrEmpty (d.key vault)).lamports := by
-      cases out
-      · exact paid.moved.destinationBytes.2.2.1 here.ordinary
-      · exact paid.moved.sourceBytes.2.2.1 here.ordinary
-    have before : held m c coin = Units d d.c vault := by
-      unfold held Units
-      rw [same, here.escrow]
-    have after : held m d.after coin = Units d d.committed vault := by
-      unfold held Units
-      rw [← here.escrow, d.after_acct ok (k := d.key vault) (.inl (by rw [rent]; exact bound.funded))]
-    rw [before, after]
-    have backing := paid.backing
-    omega
-  · have different : m.token side ≠ m.token coin := by
+    (same : ∀ k, d.c.acctOrEmpty k = c.acctOrEmpty k) (here : Here m coin out d) (ok : d.ok) :
+    (∀ side, gap m c side = gap m d.after side) ∧ slack m d.after = slack m c := by
+  obtain ⟨_, bound, frame, _, _, paid⟩ := (effect coin out).2 d ok
+  have liability : committed m d.after + (if coin then 0 else (balance coin (trader d).before).toNat) =
+      committed m c + (if coin then 0 else (balance coin (trader d).after).toNat) := by
+    unfold committed
+    rw [← here.reward, ← same]
+    cases coin <;> exact paid.liability
+  have rent : (d.committed.acctOrEmpty (d.key vault)).lamports =
+      (d.c.acctOrEmpty (d.key vault)).lamports := by
+    cases out
+    · exact paid.moved.destinationBytes.2.2.1 here.ordinary
+    · exact paid.moved.sourceBytes.2.2.1 here.ordinary
+  have before : held m c coin = Units d d.c vault := by
+    unfold held Units
+    rw [same, here.escrow]
+  have after : held m d.after coin = Units d d.committed vault := by
+    unfold held Units
+    rw [← here.escrow, d.after_acct ok (k := d.key vault) (.inl (by rw [rent]; exact bound.funded))]
+  have moved := paid.backing
+  rw [← before, ← after] at moved
+  have unchanged (side : Bool) (ne : side ≠ coin) : held m d.after side = held m c side := by
+    have different : m.token side ≠ m.token coin := by
       cases side <;> cases coin
-      · exact absurd rfl matchSide
+      · exact absurd rfl ne
       · exact m.apart
       · exact m.apart.symm
+      · exact absurd rfl ne
+    have away : m.token side ∉ [d.key position, d.key wallet, d.key vault, d.key config] := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.escrow, here.reward]
+      exact ⟨fun h => m.external side (h ▸ here.member), (here.walletSeparate side).symm, different, m.distinct side⟩
+    unfold held
+    rw [d.after_of_onlyChanges ok frame away, same]
+  constructor
+  · intro side
+    have changeOne := one m c d.after (d.key position) here.member (fun k mem ne => by
+      have away : k ∉ [d.key position, d.key wallet, d.key vault, d.key config] := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.escrow, here.reward]
+        exact ⟨ne, fun e => here.walletOutside (e ▸ mem), fun e => m.external coin (e ▸ mem),
+          fun e => m.market.separate (e ▸ mem)⟩
+      rw [d.after_of_onlyChanges ok frame away, same]) side
+    rw [← same] at changeOne
+    change users m c side + (balance side (trader d).after).toNat =
+      users m d.after side + (balance side (trader d).before).toNat at changeOne
+    by_cases matchSide : side = coin
+    · subst side
+      cases coin <;> simp only [gap, Bool.false_eq_true, ↓reduceIte] at liability ⊢ <;> omega
+    · have other : balance side (trader d).after = balance side (trader d).before := by
+        have keeps (n : UInt64) : balance side (update coin (trader d).before n) = balance side (trader d).before := by
+          cases side <;> cases coin
+          · exact absurd rfl matchSide
+          · rfl
+          · rfl
+          · exact absurd rfl matchSide
+        have rules := paid.rule
+        split at rules
+        · rw [rules.2.2.2, keeps]
+        · rw [rules.2.2.2.2, keeps]
+      rw [other] at changeOne
+      have positions := Nat.add_right_cancel changeOne
+      have tokens := unchanged side matchSide
+      cases side <;> cases coin
       · exact absurd rfl matchSide
-    have away : m.token side ∉ [d.key position, d.key wallet, d.key vault] := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.escrow]
-      exact ⟨fun h => m.external side (h ▸ here.member), (here.walletSeparate side).symm, different⟩
-    have unchanged : held m d.after side = held m c side := by
-      unfold held
-      rw [d.after_of_onlyChanges ok frame away, same]
-    have other : balance side (trader d).after = balance side (trader d).before := by
-      have keeps (n : UInt64) : balance side (update coin (trader d).before n) = balance side (trader d).before := by
-        cases side <;> cases coin
-        · exact absurd rfl matchSide
-        · rfl
-        · rfl
-        · exact absurd rfl matchSide
-      have rules := paid.rule
-      split at rules
-      · rw [rules.2.2.2, keeps]
-      · rw [rules.2.2.2.2, keeps]
-    rw [other] at changeOne
-    rw [unchanged, Nat.add_right_cancel changeOne]
+      · simp only [gap, Bool.false_eq_true, ↓reduceIte] at liability ⊢
+        omega
+      · simp only [gap, ↓reduceIte, positions, tokens]
+      · exact absurd rfl matchSide
+  · unfold slack
+    cases coin
+    · simp only [Bool.false_eq_true, ↓reduceIte] at liability
+      omega
+    · have sameCash := unchanged false (by decide)
+      simp only [↓reduceIte] at liability
+      omega
 
 private theorem posted {m : Pool} {c : Chain} (d : Audit.Post.Call)
     (same : ∀ k, d.c.acctOrEmpty k = c.acctOrEmpty k) (here : ForMarket m.market d)
-    (outside : ∀ side, d.ticket.key ≠ m.token side) (ok : d.ok) (side : Bool) :
-    gap m c side = gap m d.after side + ticketFlow side d := by
-  obtain ⟨_, frame, _⟩ := Post.effect d ok
-  have away : m.token side ∉ [d.position.key, d.ticket.key, d.config.key] := by
-    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.config]
-    exact ⟨fun h => m.external side (h ▸ here.trader), (outside side).symm, m.distinct side⟩
-  have unchanged : held m d.after side = held m c side := by
+    (outside : ∀ side, d.ticket.key ≠ m.token side) (ok : d.ok) :
+    (∀ side, gap m c side = gap m d.after side + ticketFlow side d) ∧
+    slack m d.after = slack m c + released d := by
+  obtain ⟨_, frame, _, _, _, _, r, accounting, _, _, configUpdate⟩ := Post.effect d ok
+  have unchanged (side : Bool) : held m d.after side = held m c side := by
+    have away : m.token side ∉ [d.position.key, d.ticket.key, d.config.key] := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.config]
+      exact ⟨fun h => m.external side (h ▸ here.trader), (outside side).symm, m.distinct side⟩
     unfold held
     rw [d.after_of_onlyChanges ok frame away, same]
-  have changeOne := one m c d.after d.position.key here.trader (fun k mem ne => by
-    have other : k ∉ [d.position.key, d.ticket.key, d.config.key] := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.config]
-      exact ⟨ne, fun e => here.other (e ▸ mem), fun e => m.market.separate (e ▸ mem)⟩
-    rw [d.after_of_onlyChanges ok frame other, same]) side
-  rw [← same] at changeOne
-  change users m c side + (balance side d.position.after).toNat =
-    users m d.after side + (balance side d.position.before).toNat at changeOne
-  have old : free m c = d.config.before.rollover.toNat := by
-    unfold free
+  have old : committed m c = d.config.before.pendingClaims.toNat := by
+    unfold committed
     rw [← here.config, ← same]
     rfl
-  have new : free m d.after = d.config.after.rollover.toNat := by
-    unfold free
+  have new : committed m d.after = d.config.after.pendingClaims.toNat := by
+    unfold committed
     rw [← here.config]
     rfl
-  unfold gap ticketFlow
-  rw [old, new, unchanged]
-  split <;> omega
+  constructor
+  · intro side
+    have changeOne := one m c d.after d.position.key here.trader (fun k mem ne => by
+      have other : k ∉ [d.position.key, d.ticket.key, d.config.key] := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.config]
+        exact ⟨ne, fun e => here.other (e ▸ mem), fun e => m.market.separate (e ▸ mem)⟩
+      rw [d.after_of_onlyChanges ok frame other, same]) side
+    rw [← same] at changeOne
+    change users m c side + (balance side d.position.after).toNat =
+      users m d.after side + (balance side d.position.before).toNat at changeOne
+    unfold gap ticketFlow
+    rw [old, new, unchanged]
+    cases side <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+  · have fee : d.config.after.pendingClaims.toNat + r.fee.toNat = d.config.before.pendingClaims.toNat := by
+      rw [configUpdate]
+      exact accounting.2.1
+    unfold slack released
+    rw [old, new, unchanged]
+    omega
 
 private theorem notEmpty {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ok : d.ok)
     {k : Pubkey} (size : (d.after.acctOrEmpty k).data.size = Ticket.size.toNat) :
@@ -219,32 +233,47 @@ private theorem cleanFrame {m : Pool} {c last : Chain} (step : Cleaning m c last
       exact ⟨neBook, isPayer⟩
     rw [d.after_of_onlyChanges ok frame outside]
 
-private theorem cleanGap {m : Pool} {c last : Chain} (step : Cleaning m c last)
-    (side : Bool) : gap m c side = gap m last side := by
-  have account : users m last side = users m c side := by
+private theorem cleanGap {m : Pool} {c last : Chain} (step : Cleaning m c last) :
+    (∀ side, gap m c side = gap m last side) ∧ slack m last = slack m c := by
+  have account (side : Bool) : users m last side = users m c side := by
     unfold users
     refine congrArg List.sum (List.map_congr_left fun k mem => ?_)
     rw [cleanFrame step k (.inl (.inl mem))]
-  have budget : free m last = free m c := by
-    unfold free
+  have budget : committed m last = committed m c := by
+    unfold committed
     rw [cleanFrame step _ (.inl (.inr (.inl rfl)))]
-  have amount : held m last side = held m c side := by
+  have amount (side : Bool) : held m last side = held m c side := by
     unfold held ChainAcct.splAmount
     rw [cleanFrame step _ (.inl (.inr (.inr ⟨side, rfl⟩)))]
-  unfold gap
-  rw [account, budget, amount]
+  constructor
+  · intro side
+    unfold gap
+    rw [account, budget, amount]
+  · unfold slack
+    rw [amount, budget]
 
 theorem conserved : Conserved := by
   intro m c last ds trace side
   induction trace with
   | nil => simp
-  | clean step _ ih => exact (cleanGap step side).trans ih
-  | transfer _ _ d same here ok _ ih => exact (preserves d same here ok side).trans ih
+  | clean step _ ih => exact ((cleanGap step).1 side).trans ih
+  | transfer _ _ d same here ok _ ih => exact ((preserves d same here ok).1 side).trans ih
   | post d same here outside ok _ ih =>
-    rw [posted d same here outside ok side, ih, List.map_cons, List.sum_cons]
+    rw [(posted d same here outside ok).1 side, ih, List.map_cons, List.sum_cons]
+    omega
+
+theorem slackEq : Slack := by
+  intro m c last ds trace
+  induction trace with
+  | nil => simp
+  | clean step _ ih => rw [ih, (cleanGap step).2]
+  | transfer _ _ d same here ok _ ih => rw [ih, (preserves d same here ok).2]
+  | post d same here outside ok _ ih =>
+    rw [ih, (posted d same here outside ok).2, List.map_cons, List.sum_cons]
     omega
 
 #print axioms conserved
+#print axioms slackEq
 
 /-- A record still needed for a future posting must survive. Its size is
     different from both SPL accounts, even if a wallet address is reused. -/
@@ -278,12 +307,12 @@ private theorem fresh {m : Pool} {c last : Chain} {ds : List Audit.Post.Call}
       exact (by decide : (165 : Nat) ≠ Ticket.size.toNat) size
     have src := tokenSize (source out) (paid.moved.sourceBytes.2.1.trans paid.moved.source.2.1)
     have dst := tokenSize (destination out) (paid.moved.destinationBytes.2.1.trans paid.moved.destination.2.1)
-    have outside : k ∉ [d.key position, d.key wallet, d.key vault] := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+    have outside : k ∉ [d.key position, d.key wallet, d.key vault, d.key config] := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, here.reward]
       refine ⟨fun h => apart (h.symm ▸ here.member), ?_⟩
       cases out
-      · exact ⟨src, dst⟩
-      · exact ⟨dst, src⟩
+      · exact ⟨src, dst, other⟩
+      · exact ⟨dst, src, other⟩
     unfold ticketUnused at zero ⊢
     rw [d.after_of_onlyChanges ok changes outside, same] at zero record
     exact ⟨zero, record, apart, other⟩

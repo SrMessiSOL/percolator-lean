@@ -1,5 +1,5 @@
 import Percolator.Conditional.Audit.GovernanceIncentives
-import Percolator.Conditional.Proofs.GovernanceBurn
+import Percolator.Conditional.Proofs.ReachableBurn
 import Percolator.Incentives.Proofs.VetoRateWorks
 import Percolator.Incentives.Proofs.VetoWeightEffect
 import Percolator.Incentives.Proofs.VetoAddEffect
@@ -36,9 +36,10 @@ private theorem relay {d : Call} {s : Challenge.State} {r : Close.Result}
   obtain ⟨source, words, time, accepted⟩ : ∃ (source : Chain) (words : List (Pubkey × HandlerContract.Contract.Words)),
       source.sysvars = d.c.sysvars ∧ AcceptedAll d.cpi (d.key distributor) [opcode s]
         (sent d (opcode s)) d.pid words source d.committed := by
-    rcases direct with plain | ⟨combined, frame⟩
+    rcases direct with plain | combined
     · exact ⟨d.c, changes d s r, rfl, GovernanceDelivery.acceptance d s r plain deployed.1⟩
-    · obtain ⟨_, paid, clock, _, delivered⟩ := GovernanceBurn.acceptance d s r combined frame deployed.1
+    · obtain ⟨_, paid, clock, _, delivered⟩ :=
+        GovernanceBurn.acceptance d s r combined (ReachableBurn.observedFrame combined.2.1) deployed.1
       exact ⟨paid, [], clock, delivered⟩
   rw [choice] at accepted
   obtain ⟨written, c, after, _, same, clock, ran, holds⟩ :=

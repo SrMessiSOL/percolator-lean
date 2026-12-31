@@ -38,14 +38,14 @@ structure Amounts (slot : UInt64) (v : Close.View) (r : Close.Result) : Prop whe
     if total v.prices.no < total v.prices.yes then v.yesBurn else v.noBurn
   held : r.held = if r.outcome = 1 then v.veto else 0
   cap : r.spend.toNat ≤ v.budget.toNat
-  rollover : r.remaining.toNat + r.spend.toNat + r.held.toNat =
-    v.available.toNat + v.budget.toNat + v.veto.toNat
+  balance : r.committed.toNat + v.budget.toNat + v.veto.toNat =
+    v.committed.toNat + r.spend.toNat + r.held.toNat
 
 /-- Words changed in the session, Reward and GVRP proposal. -/
 def changes (d : Call) (v : Close.View) (r : Close.Result) :
     List (Pubkey × HandlerContract.Contract.Words) :=
   [(d.key decision, [(Session.outcomeOff, r.outcome), (Session.vetoHeldOff, r.held)]),
-   (d.key config, [(Percolator.Reward.Rec.Reward.rolloverOff, r.remaining)]),
+   (d.key config, [(Percolator.Reward.Rec.Reward.pendingClaimsOff, r.committed)]),
    (d.key proposal, (Close.publish v r).words)]
 
 /-- With a nonzero burn, the only call is a classic SPL Burn. The escrow

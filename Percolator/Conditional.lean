@@ -1,3 +1,4 @@
+import Percolator.Conditional.Proofs.VetoHistory
 import Percolator.Verify.ImplCheck.Conditional
 import Percolator.Conditional.Proofs.OrderSafety
 import Percolator.Conditional.Proofs.Place
@@ -14,7 +15,6 @@ import Percolator.Conditional.SettlementWrites
 import Percolator.Conditional.Conservation
 import Percolator.Conditional.Proofs.BooksHistoryVeto
 import Percolator.Conditional.Proofs.Backing
-import Percolator.Conditional.Proofs.CollectArrives
 import Percolator.Conditional.Proofs.Numbering
 import Percolator.Conditional.Proofs.BooksHistoryDelivery
 import Percolator.Conditional.Proofs.SettlementHistory
@@ -38,7 +38,6 @@ import Percolator.Conditional.Proofs.CustodyWorks
 import Percolator.Conditional.Proofs.GovernanceVeto
 import Percolator.Conditional.Proofs.Custody
 import Percolator.Conditional.Proofs.Books
-import Percolator.Conditional.Proofs.Collect
 import Percolator.Conditional.Proofs.GovernanceFinish
 import Percolator.Conditional.Proofs.GovernanceStart
 import Percolator.Conditional.Proofs.Shared

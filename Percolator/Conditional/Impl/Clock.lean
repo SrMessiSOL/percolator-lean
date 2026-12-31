@@ -69,7 +69,8 @@ abbrev invalid := Err.invalidAccountData
       Query.branch (kind == ADD_TARGET)
         (do check (← same (GovProposal.q.targetKey target) (IncentiveTarget.q.targetKey watch)) invalid)
         (Query.pure ())
-      return code number (← IncentiveTarget.q.pendingPropId watch) (← IncentiveTarget.q.pendingActivateEpoch watch) applied)
+      return code number (← IncentiveTarget.q.pendingPropId watch)
+        (← IncentiveTarget.q.pendingActivateEpoch watch) applied)
 
 @[noinline] def activation (c : UInt64) : UInt64 := if c > 1 then c else 0
 

@@ -4,7 +4,7 @@
 [Apache License 2.0](LICENSE), “AS IS”, without warranty.
 
 A cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 with
-[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `8393f43f591e5caf7a0b4e68725d0d231bc7bc44`).
+[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `7f545795dafe1424c436162726da5c09634775c0`).
 
 ## What a human has to read
 
@@ -49,10 +49,10 @@ creators and bidders.
 ## Conditional auctions
 
 [Conditional Reward](docs/conditional-reward.md) is a separate entry for new markets.
-It shares the ordinary Reward auctions and delivers decisions to the existing
-Incentives program. Traders supply both sides of the decision books. The
-protocol can buy remaining offers at a price set by those traders. The guide
-lists the exact history assumptions and the two experimental veto policies.
+Its 31 instructions include all six Reward instructions (0–5). Incentives
+can use this program as the governor. Traders supply both sides of the
+decision books. Reward can buy remaining offers at a price set by those
+traders. The guide lists the history assumptions and both veto policies.
 
 ## Programs and bytes
 
@@ -87,6 +87,7 @@ lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 
 # Check module reachability, the lean-svm pin, and doc anchors
 python3 -B scripts/check_orphans.py
+python3 -B scripts/check_lines.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py
 

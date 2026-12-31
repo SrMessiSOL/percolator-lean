@@ -41,7 +41,7 @@ def observed (d : Call) : Orders.Sealed :=
   let p := d.position.before
   ⟨depth b, b.world, d.decision.before.outcome, b.price, b.tick, b.volume, b.burn,
     d.terms.before.lot, d.terms.before.feeRate, t.buy, t.tick, t.lots, t.prior,
-    p.cash, p.stock, p.pending, d.config.before.rollover⟩
+    p.cash, p.stock, p.pending, d.config.before.pendingClaims⟩
 
 def accepted (v : Orders.Sealed) : UInt64 :=
   Depth.pick (Orders.eligible (v.buy == 1) v.tick v.level) v.lots 0
@@ -59,7 +59,7 @@ def Fits (v : Orders.Sealed) (r : Orders.Posted) : Prop :=
   let executable := Depth.pick (v.outcome == v.world + 1) (accepted v) 0
   ∃ notional : UInt64, notional.toNat = (accepted v).toNat * v.price.toNat ∧
   ∃ fee : UInt64, fee.toNat = (notional.toNat * v.rate.toNat + 999999) / 1000000 ∧
-  ∃ rollover : UInt64, rollover.toNat = v.rollover.toNat + fee.toNat ∧
+  ∃ committed : UInt64, committed.toNat + fee.toNat = v.committed.toNat ∧
   ∃ pending : UInt64, pending.toNat + 1 = v.pending.toNat ∧
   ∃ prior : UInt64, prior.toNat = earlier v ∧
   ∃ cap : UInt64, cap.toNat = capacity v ∧
@@ -71,7 +71,7 @@ def Fits (v : Orders.Sealed) (r : Orders.Posted) : Prop :=
   ∃ cash : UInt64, cash.toNat = debited.toNat + (Depth.pick buy 0 payment).toNat ∧
   ∃ sold : UInt64, sold.toNat + (Depth.pick buy 0 coins).toNat = v.stock.toNat ∧
   ∃ stock : UInt64, stock.toNat = sold.toNat + (Depth.pick buy coins 0).toNat ∧
-  (⟨cash, stock, pending, rollover, fill, fee⟩ : Orders.Posted) = r
+  (⟨cash, stock, pending, committed, fill, fee⟩ : Orders.Posted) = r
 
 def Allowed (d : Call) : Prop :=
   d.metas.length = 6 ∧ d.ix.size = 1 ∧ d.Distinct ∧ Records d ∧ Ready d ∧
@@ -84,7 +84,7 @@ def Works : Prop := ∀ d : Call, Allowed d → d.ok
     accepted lots. On the losing book only the fee can change balances. -/
 def Accounting (v : Orders.Sealed) (r : Orders.Posted) : Prop :=
   r.pending.toNat + 1 = v.pending.toNat ∧
-  r.rollover.toNat = v.rollover.toNat + r.fee.toNat ∧
+  r.committed.toNat + r.fee.toNat = v.committed.toNat ∧
   r.fee.toNat = ((accepted v).toNat * v.price.toNat * v.rate.toNat + 999999) / 1000000 ∧
   r.fill.toNat = Nat.min (Depth.pick (v.outcome == v.world + 1) (accepted v) 0).toNat
     (capacity v - earlier v) ∧
@@ -106,7 +106,7 @@ def Effect : Prop := ∀ d : Call, d.ok →
   ∃ r, Accounting (observed d) r ∧
     (Orders.settle (observed d) d.c.slot).eval = .ok r ∧
     d.position.after = { d.position.before with cash := r.cash, stock := r.stock, pending := r.pending } ∧
-    d.config.after = { d.config.before with rollover := r.rollover }
+    d.config.after = { d.config.before with pendingClaims := r.committed }
 
 def Promises : Prop := OnlyIf ∧ Works ∧ Effect
 

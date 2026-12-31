@@ -13,7 +13,9 @@ open LeanSVM LeanSVM.Verify Percolator.Conditional.Audit.Backing
 open Percolator.Conditional.Audit.CustodyHistory Percolator.Conditional.Close.Finish
 
 private theorem caps {m : Pool} {c : Chain} {o : Opening.View} {p : Opening.Plan}
-    (start : Start m c o p) : p.remaining.toNat + p.budget.toNat + p.held.toNat = o.available.toNat := by
+    (start : Start m c o p) :
+    p.committed.toNat = o.committed.toNat + p.budget.toNat + p.held.toNat ∧
+    p.committed.toNat + o.active.toNat ≤ o.balance.toNat := by
   cases start with
   | change d ok _ _ _ seen computed =>
     obtain ⟨_, a, b, reads, plan, accounted, _⟩ := BooksOpen.decisionEffect d ok
@@ -36,13 +38,25 @@ private theorem steady {m : Pool} {a b : Chain} (path : FundingPath m a b) (coin
   | transfers calls =>
     have h := CustodyHistory.conserved m _ _ [] calls coin
     simpa only [List.map_nil, List.sum_nil, Int.add_zero] using h
-  | unchanged vaults wallets rollover =>
+  | unchanged vaults wallets claims =>
     unfold gap
-    rw [vaults, wallets, rollover]
+    rw [vaults, wallets, claims]
   | append _ _ l r => exact l.trans r
 
+private theorem funded {m : Pool} {a b : Chain} (path : FundingPath m a b) :
+    slack m b = slack m a := by
+  induction path with
+  | transfers calls =>
+    have h := CustodyHistory.slackEq m _ _ [] calls
+    rw [List.map_nil, List.sum_nil] at h
+    exact h.trans (Int.add_zero _)
+  | unchanged vaults wallets claims =>
+    unfold slack
+    rw [vaults, claims]
+  | append _ _ l r => exact r.trans l
+
 theorem atPublication : AtPublication := by
-  intro m d v c o p quote stock ok _ _ _ _ initial path away budget veto available
+  intro m d v c o p quote stock ok _ _ _ _ initial path away budget veto observed
   obtain ⟨_, _, a, r, _, _, _, _, wrote, _⟩ := Finish.effect d ok
   have kept : ∀ k, k = m.token false ∨ k ∈ m.market.positions →
       d.committed.acctOrEmpty k = d.c.acctOrEmpty k := by
@@ -67,15 +81,18 @@ theorem atPublication : AtPublication := by
   have cashSame : held m d.committed false = held m d.c false := by
     unfold held
     rw [kept _ (.inl rfl)]
-  have amount := caps initial.start
+  obtain ⟨amount, covered⟩ := caps initial.start
+  have room := funded path
+  unfold slack at room
   have q := steady path false
   have b := steady path true
   have cash := initial.cash
   have coins := initial.coins
-  have rollover := initial.rollover
+  have stored := initial.claims
+  have vault := initial.vault
   simp only [gap, Bool.false_eq_true, ↓reduceIte] at q b
-  rw [cashSame, unchanged, unchanged, budget, veto, available]
-  constructor <;> omega
+  rw [cashSame, unchanged, unchanged, budget, veto, observed]
+  exact ⟨⟨by omega, by omega⟩, by omega⟩
 
 #print axioms atPublication
 end Percolator.Conditional.Proofs.Backing

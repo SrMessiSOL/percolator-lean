@@ -17,8 +17,6 @@ open LeanSVM.Verify.Query
 open Percolator.Conditional.Audit.Post
 open Percolator.Reward.Rec (Reward)
 
-svm_record_theorems Percolator.Reward.Rec.Reward
-
 theorem specs (d : Call) :
     (∀ p ∈ (Orders.postHandler d.c.slot).specs, p.2.Sat d.inputs p.1) ↔ Records d := by
   spec_facts [Orders.postHandler, Book.account, Book.accountOf, Position.account, Position.accountOf,
@@ -37,7 +35,7 @@ theorem reads (d : Call) (v : Orders.Sealed) :
     Book.eval_q.ask5, Book.eval_q.ask6, Book.eval_q.ask7, Book.eval_q.world, Book.eval_q.price,
     Book.eval_q.tick, Book.eval_q.volume, Book.eval_q.burn, Terms.eval_q.lot, Terms.eval_q.feeRate,
     Ticket.eval_q.buy, Ticket.eval_q.tick, Ticket.eval_q.lots, Ticket.eval_q.prior,
-    Position.eval_q.cash, Position.eval_q.stock, Position.eval_q.pending, Reward.eval_q.rollover]
+    Position.eval_q.cash, Position.eval_q.stock, Position.eval_q.pending, Reward.eval_q.pendingClaims]
   constructor
   · rintro ⟨len, a, b, c, e, f, g, h, unused, closed, live, value⟩
     exact ⟨len, ⟨a, b, c, e, f, g, h, unused, closed, live⟩, value⟩
@@ -87,7 +85,7 @@ theorem works : Works := fun d => (succeeds d).mpr
 theorem accounting {v : Orders.Sealed} {r : Orders.Posted} {slot : UInt64}
     (plan : (Orders.settle v slot).eval = .ok r) : Accounting v r := by
   have p := posting plan
-  refine ⟨p.pending, p.rollover, p.fee, p.fill, p.buy, p.sell, fun lost => ?_⟩
+  refine ⟨p.pending, p.liability, p.fee, p.fill, p.buy, p.sell, fun lost => ?_⟩
   have zero : r.fill.toNat = 0 := by
     rw [p.fill]
     simp [executableLots, Depth.pick, lost]
@@ -95,6 +93,23 @@ theorem accounting {v : Orders.Sealed} {r : Orders.Posted} {slot : UInt64}
   by_cases side : v.buy = 1
   · simpa [spent, quantity, zero, UInt64.toNat_inj] using p.buy side
   · simpa [spent, quantity, zero, UInt64.toNat_inj] using p.sell side
+
+theorem markerAfter (d : Call) (ok : d.ok) : byteArrayReadU32 d.ticket.new.data 0 = Ticket.marker := by
+  obtain ⟨_, v, r, read, _, wrote⟩ := OrderSafety.postWrote d ok
+  obtain ⟨_, _, rfl⟩ := (reads d v).mp read
+  obtain ⟨_, _, _, records, _⟩ := (succeeds d).mp ok
+  obtain ⟨_, _, ⟨_, t⟩, _⟩ := records
+  let ps : List Position.Put := [.cash r.cash, .stock r.stock, .pending r.pending]
+  let ts : List Ticket.Put := [.done 1]
+  let cs : List Reward.Put := [.pendingClaims r.committed]
+  change WroteBut d.c d.committed d.pid
+    [(d.position.key, (Position.set ps).words), (d.ticket.key, (Ticket.set ts).words),
+      (d.config.key, (Reward.set cs).words)] [] at wrote
+  have tn := d.newData ok wrote (i := Orders.Post.ticket) (.tail _ (.head _)) List.not_mem_nil t.1 Ticket.readBytes
+  have data : d.ticket.new.data = DslLifecycle.applyWordsBytes d.ticket.old.data (Ticket.set ts).words :=
+    (congrArg ChainAcct.data tn).trans (TypedRecord.afterWrites_eq _ _)
+  rw [data]
+  exact Ticket.set_marker _ ts (Nat.le_of_eq t.2.2.1.symm) t.2.2.2
 
 theorem effect : Effect := by
   intro d ok
@@ -104,7 +119,7 @@ theorem effect : Effect := by
   obtain ⟨_, ⟨_, p⟩, ⟨_, t⟩, _, _, _, c⟩ := records
   let ps : List Position.Put := [.cash r.cash, .stock r.stock, .pending r.pending]
   let ts : List Ticket.Put := [.done 1]
-  let cs : List Reward.Put := [.rollover r.rollover]
+  let cs : List Reward.Put := [.pendingClaims r.committed]
   change WroteBut d.c d.committed d.pid
     [(d.position.key, (Position.set ps).words), (d.ticket.key, (Ticket.set ts).words),
       (d.config.key, (Reward.set cs).words)] [] at wrote

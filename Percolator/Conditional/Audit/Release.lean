@@ -26,20 +26,20 @@ def Observed {op : UInt8} {n : Nat} (d : Attempt dispatch op n)
   (∀ p ∈ h.specs, p.2.Sat d.inputs p.1) ∧ h.read.eval d.inputs = .ok v
 
 def Due (v : Challenge.Hold) (slot : UInt64) : Prop :=
-  v.limit ≤ slot ∧ 0 < v.held ∧ v.free.toNat + v.held.toNat < 2^64
+  v.limit ≤ slot ∧ 0 < v.held ∧ v.held ≤ v.committed
 
 def Allowed {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (h : ReleaseHandler n) : Prop :=
   1 ≤ d.ix.size ∧ ∃ v, Observed d h v ∧ Due v d.c.slot
 
 /-- Exactly two words are assigned. The decision's hold is cleared and
-    Reward's rollover increases by the very same amount in natural units. -/
+    Reward's liability decreases by the very same amount in natural units. -/
 def Returned {op : UInt8} {n : Nat} (d : Attempt dispatch op n)
     (h : ReleaseHandler n) (decision config : Fin n) : Prop :=
   d.calls = [] ∧ ∃ v free, Observed d h v ∧ Due v d.c.slot ∧
-    UInt64.toNat free = v.free.toNat + v.held.toNat ∧
+    UInt64.toNat free + v.held.toNat = v.committed.toNat ∧
     WroteBut d.c d.committed d.pid
       [(d.key decision, [(Session.vetoHeldOff, 0)]),
-       (d.key config, [(Percolator.Reward.Rec.Reward.rolloverOff, free)])] []
+       (d.key config, [(Percolator.Reward.Rec.Reward.pendingClaimsOff, free)])] []
 
 def OnlyIf : Prop :=
   Attempt.Exactly dispatch 23 Challenge.Unused.count ∧

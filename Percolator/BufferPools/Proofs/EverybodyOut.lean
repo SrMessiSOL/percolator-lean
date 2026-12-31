@@ -85,7 +85,7 @@ structure Fit (kind : PoolKind) (poolsDep : Pubkey) (c : Chain) (pool : Pubkey) 
     (receiptAt c l.receipt).lastDepositSlot.toNat + (poolAt c pool).cooldownSlots.toNat ≤ c.slot.toNat
   requested : (poolAt c pool).withdrawDelaySlots ≠ 0 →
     (receiptAt c l.receipt).pendingWithdrawShares = (receiptAt c l.receipt).shares ∧
-    (receiptAt c l.receipt).withdrawUnlockSlot ≤ c.slot
+    (receiptAt c l.receipt).withdrawRequestSlot.toNat + (poolAt c pool).withdrawDelaySlots.toNat ≤ c.slot.toNat
   asks : 0 < l.least.toNat ∧ l.least.toNat ≤ owed kind c pool l.receipt
   apart : ((metasFor c pool l).map (·.key)).Nodup
   receives : let p := poolAt c pool
@@ -226,7 +226,7 @@ theorem facts {d : Withdraw kind} (ready : Ready kind poolsDep c pool (l :: ls))
       unfold Withdraw.waits at waits
       rw [poolR] at waits
       obtain ⟨all, time⟩ := may.requested waits
-      refine ⟨?_, by rw [recR, chain]; exact time⟩
+      refine ⟨?_, by rw [recR, poolR, chain]; exact time⟩
       change d.shares ≤ d.receipt.before.pendingWithdrawShares.toNat
       rw [recR, all, shares]; exact Nat.le_refl _
   have allowed : d.Allowed := ⟨formed, lives, due, asksPos, enough⟩
@@ -392,6 +392,30 @@ theorem countable_less (kind : PoolKind) {a b : Percolator.Rec.Market} (only : O
   · unfold OnlyCashChanges at only
     rw [only]
     exact h
+
+/-- Less money in the bankruptcy buffer of a market whose positions ask nothing of it: they still ask nothing. -/
+theorem asks_nothing_less {m n : Percolator.Rec.Market} (only_ : OnlyCashChanges .bankruptcyBuffer m n)
+    (less : cashIn .bankruptcyBuffer n ≤ cashIn .bankruptcyBuffer m)
+    (was : Percolator.Core.Audit.Positions.bankruptcyBufferAsks m = 0 ∧
+      Percolator.Core.Audit.Positions.openWorth m ≤ Percolator.Core.Audit.Positions.most) :
+    Percolator.Core.Audit.Positions.bankruptcyBufferAsks n = 0 ∧
+      Percolator.Core.Audit.Positions.openWorth n ≤ Percolator.Core.Audit.Positions.most := by
+  unfold OnlyCashChanges at only_
+  change n.bankruptcyBuffer.toNat ≤ m.bankruptcyBuffer.toNat at less
+  rw [only_]
+  refine ⟨?_, was.2⟩
+  have none_ := was.1
+  unfold Percolator.Core.Audit.Positions.bankruptcyBufferAsks at none_ ⊢
+  by_cases held : Percolator.Core.Audit.Positions.Uncleared m
+  · rw [ite_eq_left held] at none_
+    rw [ite_eq_left (show Percolator.Core.Audit.Positions.Uncleared { m with bankruptcyBuffer :=
+        n.bankruptcyBuffer } from held)]
+    change n.bankruptcyBuffer.toNat = 0
+    omega
+  · rw [ite_eq_right held] at none_
+    rw [ite_eq_right (show ¬ Percolator.Core.Audit.Positions.Uncleared { m with bankruptcyBuffer :=
+        n.bankruptcyBuffer } from held)]
+    exact none_
 
 /-- One withdrawal leaves all that the others need, and moves exactly what it pays. -/
 theorem one_leaves {d : Withdraw kind} (ready : Ready kind poolsDep c pool (l :: ls)) (is : IsCall poolsDep c pool l d)
@@ -843,17 +867,10 @@ theorem one_leaves {d : Withdraw kind} (ready : Ready kind poolsDep c pool (l ::
     have only_ := onlyCash
     rw [mktR, ← mktAtThen] at only_
     subst bankruptcyBuffer
-    unfold OnlyCashChanges at only_
-    rw [only_]
-    have same (m : Percolator.Rec.Market) (b : UInt64) :
-        Percolator.Core.Audit.Positions.bankruptcyBufferAsks { m with bankruptcyBuffer := b } =
-          Percolator.Core.Audit.Positions.bankruptcyBufferAsks m ∧
-        Percolator.Core.Audit.Positions.openWorth { m with bankruptcyBuffer := b } =
-          Percolator.Core.Audit.Positions.openWorth m := by
-      simp only [Percolator.Core.Audit.Positions.bankruptcyBufferAsks, Percolator.Core.Audit.Positions.openWorth,
-        and_self]
-    rw [(same _ _).1, (same _ _).2]
-    exact ready.nothing rfl
+    exact asks_nothing_less only_ (by
+      have := cashThen
+      unfold cashAt at this
+      omega) (ready.nothing rfl)
 
 /-! ### What the induction needs besides -/
 

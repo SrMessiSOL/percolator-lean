@@ -9,7 +9,7 @@ The witnesses are successful computations of the DSL plans. A book witness
 connects its depth to the list of tickets in priority order. A posting trace
 can use any permutation of that list, including interleaved books and users.
 The frame for each step states only how the affected position is replaced
-in the aggregate. Free Reward quote is threaded separately.
+in the aggregate. Reward obligations are threaded separately.
 
 This is a proof about a complete ledger transition. It does not assume an
 equality between the initial and final balances. It needs complete books,
@@ -131,18 +131,18 @@ theorem chosen {v : Close.View} {slot deadline : UInt64} {won veto : Bool} {r : 
 structure Ledger where
   cash : Nat
   stock : Nat
-  free : UInt64
+  committed : UInt64
 
 inductive Posts : Ledger → List TicketRow → Ledger → Prop where
   | nil (x : Ledger) : Posts x [] x
   | cons {x y z : Ledger} {t : TicketRow} {rows : List TicketRow}
       (cash : x.cash + t.r.cash.toNat = y.cash + t.v.cash.toNat)
       (stock : x.stock + t.r.stock.toNat = y.stock + t.v.stock.toNat)
-      (start : t.v.rollover = x.free) (finish : t.r.rollover = y.free)
+      (start : t.v.committed = x.committed) (finish : t.r.committed = y.committed)
       (tail : Posts y rows z) : Posts x (t :: rows) z
 
 theorem net {x z : Ledger} {rows : List TicketRow} (steps : Posts x rows z) :
-    (z.cash : Int) + z.free.toNat - ((x.cash : Int) + x.free.toNat) =
+    (z.cash : Int) - z.committed.toNat - ((x.cash : Int) - x.committed.toNat) =
       (rows.map TicketRow.q).sum ∧
     (z.stock : Int) - x.stock = (rows.map TicketRow.c).sum := by
   induction steps with
@@ -153,6 +153,15 @@ theorem net {x z : Ledger} {rows : List TicketRow} (steps : Posts x rows z) :
     simp only [List.map_cons, List.sum_cons]
     constructor <;> omega
 
+theorem obligations {x z : Ledger} {rows : List TicketRow} (steps : Posts x rows z) :
+    z.committed.toNat ≤ x.committed.toNat := by
+  induction steps with
+  | nil => exact Nat.le_refl _
+  | @cons x y z t rows _ _ start finish _ ih =>
+    have h := (Percolator.Conditional.Proofs.posting t.ok).liability
+    rw [start, finish] at h
+    omega
+
 private theorem permSum {a b : List Int} (h : a.Perm b) : a.sum = b.sum := by
   induction h with
   | nil => rfl
@@ -160,15 +169,15 @@ private theorem permSum {a b : List Int} (h : a.Perm b) : a.sum = b.sum := by
   | swap => simp only [List.sum_cons]; omega
   | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
 
-/-- Quote is conserved including fee rollover and unreleased veto funds.
+/-- Quote is conserved including fees released and unreleased veto funds.
     The only net reduction in user COIN is the amount sent to burn. -/
 theorem conserved {v : Close.View} {slot deadline : UInt64} {won veto : Bool} {r : Close.Result}
     {rows actual : List TicketRow} {x z : Ledger}
     (ok : (Close.settle v slot deadline won veto).eval = .ok r)
     (selected : Selected v slot deadline won rows)
-    (same : actual.Perm rows) (steps : Posts x actual z) (start : x.free = r.remaining) :
-    z.cash + z.free.toNat + r.held.toNat =
-      x.cash + v.available.toNat + v.budget.toNat + v.veto.toNat ∧
+    (same : actual.Perm rows) (steps : Posts x actual z) (start : x.committed = r.committed) :
+    z.cash + v.committed.toNat + r.held.toNat =
+      x.cash + z.committed.toNat + v.budget.toNat + v.veto.toNat ∧
     z.stock + r.burn.toNat = x.stock := by
   have pool := (ReserveProofs.accounted ok).balanced
   have h := chosen ok selected
@@ -187,13 +196,13 @@ theorem inFlight {v : Close.View} {slot deadline : UInt64} {won veto : Bool} {r 
     {quoteVault beforeEscrow afterEscrow otherQuote otherCoin : Nat}
     (ok : (Close.settle v slot deadline won veto).eval = .ok r)
     (selected : Selected v slot deadline won rows)
-    (same : (done ++ pending).Perm rows) (steps : Posts x done z) (start : x.free = r.remaining)
-    (cashBacked : quoteVault =
-      x.cash + v.available.toNat + v.budget.toNat + v.veto.toNat + otherQuote)
+    (same : (done ++ pending).Perm rows) (steps : Posts x done z) (start : x.committed = r.committed)
+    (cashBacked : v.committed.toNat =
+      x.cash + v.budget.toNat + v.veto.toNat + otherQuote ∧ v.committed.toNat ≤ quoteVault)
     (coinBacked : beforeEscrow = x.stock + otherCoin)
     (tokenBurn : afterEscrow + r.burn.toNat = beforeEscrow) :
-    (quoteVault : Int) = (z.cash : Int) + z.free.toNat + r.held.toNat + otherQuote +
-        (pending.map TicketRow.q).sum ∧
+    ((z.committed.toNat : Int) = (z.cash : Int) + r.held.toNat + otherQuote +
+        (pending.map TicketRow.q).sum ∧ z.committed.toNat ≤ quoteVault) ∧
     (afterEscrow : Int) = (z.stock : Int) + otherCoin + (pending.map TicketRow.c).sum := by
   have pool := (ReserveProofs.accounted ok).balanced
   obtain ⟨q, c⟩ := chosen ok selected
@@ -201,7 +210,11 @@ theorem inFlight {v : Close.View} {slot deadline : UInt64} {won veto : Bool} {r 
   rw [← permSum (same.map TicketRow.c), List.map_append, List.sum_append] at c
   obtain ⟨quote, coin⟩ := net steps
   rw [start] at quote
-  constructor <;> omega
+  have lower := obligations steps
+  rw [start] at lower
+  have release := (ReserveProofs.accounted ok).released
+  obtain ⟨initial, backed⟩ := cashBacked
+  exact ⟨⟨by omega, by omega⟩, by omega⟩
 
 /-- The token transfer is a boundary assumption. The internal credit or
     debit is derived from the checked plan, for either token. -/

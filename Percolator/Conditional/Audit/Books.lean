@@ -153,7 +153,8 @@ def NextPair (v : CombineView) (slot : UInt64) (r : Totals) : Prop :=
   ∃ passBurn : UInt64, passBurn.toNat = a.passBurn.toNat + passAtoms.toNat ∧
   ∃ failBurn : UInt64, failBurn.toNat = a.failBurn.toNat + failAtoms.toNat ∧
   (⟨accumulate a.passSum p.price v.interval, accumulate a.failSum f.price v.interval,
-    paidPass, paidFail, passBurn, failBurn, Depth.pick (p.volume < v.minimum || f.volume < v.minimum) 1 a.gap, n⟩ : Totals) = r
+    paidPass, paidFail, passBurn, failBurn,
+    Depth.pick (p.volume < v.minimum || f.volume < v.minimum) 1 a.gap, n⟩ : Totals) = r
 
 def Combine.Allowed (d : Combine) : Prop :=
   d.metas.length = 4 ∧ d.Distinct ∧ d.Accounts ∧ d.Ready ∧

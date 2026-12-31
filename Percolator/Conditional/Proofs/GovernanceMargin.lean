@@ -21,50 +21,37 @@ private theorem slots (base elapsed len period genesis slot advance : Nat)
     slot + period + len < genesis + (base + advance) := by omega
 
 private theorem lowerBound (len delay period genesis slot : Nat) (positive : 0 < len)
-    (margin : period + len ≤ (delay - 1) * len) :
-    1 < (slot - genesis) / len + delay ∧
-    slot + period + len < genesis + ((slot - genesis) / len + delay) * len := by
-  have delayed : 1 < delay := by
-    apply Classical.byContradiction
-    intro low
-    have small : delay - 1 = 0 := by omega
-    rw [small, Nat.zero_mul] at margin
-    omega
+    (delayed : 0 < delay) (margin : period + len ≤ delay * len) :
+    1 < (slot - genesis) / len + delay + 1 ∧
+    slot + period + len < genesis + ((slot - genesis) / len + delay + 1) * len := by
   have last := Nat.mod_lt (slot - genesis) positive
   have splitEpoch := Nat.div_add_mod (slot - genesis) len
   rw [Nat.mul_comm len] at splitEpoch
-  rw [Nat.sub_mul, Nat.one_mul] at margin
-  have enough : len ≤ delay * len := by
-    simpa only [Nat.one_mul] using Nat.mul_le_mul_right len (Nat.le_of_lt delayed)
-  have span := Nat.add_le_add_right margin len
-  rw [Nat.sub_add_cancel enough] at span
-  rw [Nat.add_mul]
-  exact ⟨Nat.lt_of_lt_of_le delayed (Nat.le_add_left _ _),
-    slots _ _ _ _ _ _ _ splitEpoch last span⟩
+  refine ⟨Nat.succ_lt_succ (Nat.lt_of_lt_of_le delayed (Nat.le_add_left _ _)), ?_⟩
+  rw [Nat.add_mul, Nat.one_mul, Nat.add_mul, Nat.add_assoc (_ * len) (delay * len) len]
+  exact slots _ _ _ _ _ _ _ splitEpoch last (Nat.add_le_add_right margin len)
 
 private theorem minimum (init : Audit.BooksTerms.Call) (ok : init.ok) :
-    0 < init.terms.after.epoch.toNat ∧
+    0 < init.terms.after.epoch.toNat ∧ 0 < init.terms.after.delay.toNat ∧
     init.terms.after.period.toNat + init.terms.after.epoch.toNat ≤
-      (init.terms.after.delay.toNat - 1) * init.terms.after.epoch.toNat := by
+      init.terms.after.delay.toNat * init.terms.after.epoch.toNat := by
   obtain ⟨_, _, _, _, _, n, good, created⟩ := BooksTerms.effect init ok
   obtain ⟨_, _, ⟨epoch, delay⟩, _, _, _, _, margin, total, available, bound, fits, _⟩ := good
-  have one : (1 : UInt64) ≤ init.params.delay :=
-    UInt64.le_iff_toNat_le.mpr (UInt64.lt_iff_toNat_lt.mp delay)
   have room := UInt64.le_iff_toNat_le.mp fits
-  rw [total, bound, UInt64.toNat_sub_of_le _ _ one] at room
+  rw [total, bound] at room
   rw [created]
-  exact ⟨UInt64.lt_iff_toNat_lt.mp epoch, room⟩
+  exact ⟨UInt64.lt_iff_toNat_lt.mp epoch, UInt64.lt_iff_toNat_lt.mp delay, room⟩
 
 private theorem space {init : Audit.BooksTerms.Call} (ok : init.ok) {c : IncentiveConfig}
     {slot pending : UInt64} (matched : Matched init.terms.after c)
-    (activation : pending.toNat = epochAt c slot + c.activationDelayEpochs.toNat) :
+    (activation : pending.toNat = startAfter c (epochAt c slot)) :
     Room init.terms.after c slot pending := by
-  obtain ⟨positive, margin⟩ := minimum init ok
+  obtain ⟨positive, delayed, margin⟩ := minimum init ok
   unfold Room
   rw [activation]
-  unfold epochAt
+  unfold startAfter epochAt
   rw [matched.1, matched.2]
-  exact lowerBound _ _ _ _ _ positive margin
+  exact lowerBound _ _ _ _ _ positive delayed margin
 
 theorem margin : Margin := by
   intro init ok
@@ -81,7 +68,8 @@ theorem application : Application := by
   intro v slot r c p computed stop delay len
   simp only [Opening.plan, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require,
     exists_unit, beq_iff_eq] at computed
-  obtain ⟨last, _, endAt, span, more, duration, elapsed, deadline, due, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
+  obtain ⟨last, _, endAt, span, more, duration, elapsed, deadline, due,
+    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
     computed
   have durationEq : duration.toNat = span.toNat * v.epoch.toNat := by
     simpa only [show (1 : UInt64).toNat = 1 from rfl, Nat.div_one] using mulDiv_ok elapsed

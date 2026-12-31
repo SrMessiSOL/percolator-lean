@@ -1,5 +1,5 @@
 import Percolator.Conditional.Audit.Release
-import Percolator.Conditional.Proofs.Program
+import Percolator.Conditional.Proofs.Books
 import Percolator.Conditional.ReadProofs
 import Percolator.Reward.Proofs.ScalarFacts
 
@@ -15,22 +15,17 @@ open Percolator.Conditional.Audit.Release
 
 private def amount (v : Challenge.Hold) (slot : UInt64) : Scalar UInt64 := do
   Scalar.require (slot >= v.limit && v.held > 0) Challenge.bad
-  Scalar.add v.free v.held
+  Scalar.sub v.committed v.held
 
 private theorem due_iff (v : Challenge.Hold) (slot free : UInt64) :
-    (amount v slot).eval = .ok free ↔ Due v slot ∧ free.toNat = v.free.toNat + v.held.toNat := by
+    (amount v slot).eval = .ok free ↔ Due v slot ∧ free.toNat + v.held.toNat = v.committed.toNat := by
   simp only [amount, Scalar.eval_ok_bind, Scalar.eval_ok_require, exists_unit,
-    Bool.and_eq_true, decide_eq_true_eq]
+    Bool.and_eq_true, decide_eq_true_eq, Books.sub_ok]
   constructor
-  · rintro ⟨⟨limit, held⟩, added⟩
-    have total := Percolator.Reward.Proofs.Scalar.add_ok added
-    exact ⟨⟨limit, held, total.2⟩, total.1⟩
-  · rintro ⟨⟨limit, held, small⟩, eq⟩
-    refine ⟨⟨limit, held⟩, ?_⟩
-    change (if v.free.toNat + v.held.toNat < 2 ^ 64 then Except.ok (v.free + v.held)
-      else .error Err.arithmeticOverflow) = .ok free
-    rw [ite_eq_left small]
-    exact congrArg Except.ok (UInt64.toNat_inj.mp (by rw [UInt64.toNat_add, Nat.mod_eq_of_lt small, eq]))
+  · rintro ⟨⟨limit, held⟩, eq⟩
+    exact ⟨⟨limit, held, UInt64.le_iff_toNat_le.mpr (by omega)⟩, eq⟩
+  · rintro ⟨⟨limit, held, _⟩, eq⟩
+    exact ⟨⟨limit, held⟩, eq⟩
 
 private theorem meets_iff {n : Nat} {op : UInt8} (d : Attempt dispatch op n)
     (h : ReleaseHandler n) (compute : ∀ v, h.compute v d.c.slot = amount v d.c.slot) :
@@ -40,9 +35,10 @@ private theorem meets_iff {n : Nat} {op : UInt8} (d : Attempt dispatch op n)
     rw [compute] at ok
     exact ⟨long, v, ⟨count, distinct, specs, read⟩, ((due_iff _ _ _).mp ok).1⟩
   · rintro ⟨long, v, ⟨count, distinct, specs, read⟩, due⟩
-    refine ⟨long, count, distinct, specs, v, v.free + v.held, read, ?_⟩
+    refine ⟨long, count, distinct, specs, v, v.committed - v.held, read, ?_⟩
     rw [compute]
-    exact (due_iff _ _ _).mpr ⟨due, by rw [UInt64.toNat_add, Nat.mod_eq_of_lt due.2.2]⟩
+    exact (due_iff _ _ _).mpr ⟨due, by
+      rw [UInt64.toNat_sub_of_le _ _ due.2.2, Nat.sub_add_cancel (UInt64.le_iff_toNat_le.mp due.2.2)]⟩
 
 private theorem unusedSafe (t : UInt64) : (Challenge.unusedHold t).toUpdateN.Safe := by
   dsl_safe Challenge.unusedHold t

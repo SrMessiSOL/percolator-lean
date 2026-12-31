@@ -91,10 +91,14 @@ structure Movement (coin out : Bool) (amount : UInt64) : Prop where
     Units d d.c wallet + (balance coin (trader d).before).toNat
   backing : Units d d.committed vault + (balance coin (trader d).before).toNat =
     Units d d.c vault + (balance coin (trader d).after).toNat
+  configData : (reward d).OnlyDataChanges
+  configUpdate : (reward d).after = { (reward d).before with pendingClaims := (reward d).after.pendingClaims }
+  liability : (reward d).after.pendingClaims.toNat + (if coin then 0 else (trader d).before.cash.toNat) =
+    (reward d).before.pendingClaims.toNat + (if coin then 0 else (trader d).after.cash.toNat)
 
 def Effect (opcode : UInt8) (coin out : Bool) : Prop :=
   Attempt.Exactly dispatch opcode count ∧ ∀ a : Call opcode, a.ok →
-    a.Distinct ∧ Bound a coin ∧ a.OnlyChanges [a.key position, a.key wallet, a.key vault] ∧
+    a.Distinct ∧ Bound a coin ∧ a.OnlyChanges [a.key position, a.key wallet, a.key vault, a.key config] ∧
     (trader a).OnlyDataChanges ∧ ∃ amount, Movement a coin out amount
 
 def Deposits : Prop := Effect 11 false false ∧ Effect 12 true false

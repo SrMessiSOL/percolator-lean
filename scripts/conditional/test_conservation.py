@@ -53,7 +53,7 @@ class SignedConservation(Market):
         self.assertEqual(unpack_from("<2Q", self.data(positions[1]), 120), (3, 2))
         self.seal(d, yes, no)
         self.check_mints(0)
-        self.assertEqual(self.word(self.cfg, 304), 9_800)
+        self.assertEqual(self.free_quote(), 9_800)
         self.send(self.finalize_ix(d, proposal))
         self.assertEqual((self.word(d, 200), self.word(d, 176)), (outcome, held))
         self.assertEqual(self.balances(self.cash, self.escrow), (10_040, 75 - burned))
@@ -64,7 +64,7 @@ class SignedConservation(Market):
         def reconcile():
             self.check_mints(burned)
             paid_fees = sum(fee for i, (_, _, fee) in enumerate(effects) if i not in pending)
-            free = self.word(self.cfg, 304)
+            free = self.free_quote()
             self.assertEqual(free, 10_000 - spend - held + paid_fees)
             for i, (_, _, ticket) in enumerate(tickets):
                 self.assertEqual(self.word(ticket, 104), int(i not in pending))
@@ -76,6 +76,7 @@ class SignedConservation(Market):
             # fees still belong to the position until posting moves them to Reward.
             cash_due = sum(row[0] for row in ledger) + sum(effects[i][0] for i in pending)
             coin_due = sum(row[1] for row in ledger) + sum(effects[i][1] for i in pending)
+            self.assertEqual(self.word(self.cfg, 312), self.word(d, 176) + cash_due)
             self.assertEqual(self.balance(self.cash), free + self.word(d, 176) + cash_due)
             self.assertEqual(self.balance(self.escrow), coin_due)
 
@@ -105,7 +106,7 @@ class SignedConservation(Market):
                 reconcile()
 
         self.assertEqual((*self.balances(self.buyer[2], self.buyer[1],
-                                         self.seller[2], self.seller[1]), self.word(self.cfg, 304)), final)
+                                         self.seller[2], self.seller[1]), self.free_quote()), final)
         self.assertEqual(self.balances(self.cash, self.escrow), (final[-1] + held, 0))
 
 

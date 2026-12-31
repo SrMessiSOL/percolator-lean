@@ -7,7 +7,7 @@ set_option autoImplicit false
 namespace Percolator.Conditional.Audit.Program
 open LeanSVM LeanSVM.Verify
 
-/-- The five Reward instructions, funding and governance, conditional
+/-- The six Reward instructions, governance, conditional
     auctions, and delivery or release of a veto. Keep the list explicit
     so adding an entry changes the statement reviewed here. -/
 def opcodes : List UInt8 :=

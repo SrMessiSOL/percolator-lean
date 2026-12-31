@@ -5,7 +5,7 @@ import Percolator.Incentives.Audit.Veto
 
 Use the SDK's Deployed assumption for the configured distributor.
 A cancellation ran the actual Incentives entrypoint on the specified
-accounts. With a preceding burn this uses the SPL frame assumption.
+accounts. A preceding SPL burn preserves the data needed by the next call.
 Config and weight records are read back from the
 outer committed state. Closing a newly added target resizes the account,
 so the target close and rent refund here describe the inner instruction.
@@ -22,7 +22,7 @@ def Registered (d : Call) : Prop :=
   Deployed (d.key distributor) Percolator.Incentives.entry d.cpi d.linked
 
 def Issued (d : Call) (s : Challenge.State) (r : Close.Result) : Prop :=
-  Direct d s r ∨ (GovernanceBurn.Combined d s r ∧ GovernanceBurn.TokenFrame d s r)
+  Direct d s r ∨ GovernanceBurn.Combined d s r
 
 def OnChain {op : UInt8} {n : Nat} (d : Call)
     (e : Attempt Percolator.Incentives.entry op n) : Prop :=

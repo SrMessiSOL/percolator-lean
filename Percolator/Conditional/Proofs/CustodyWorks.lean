@@ -34,13 +34,18 @@ private theorem sends {op : UInt8} {coin out : Bool}
   · intro s v r p
     cases out <;> rfl
   · intro s p member
-    change p ∈ [(wallet, vault)] at member
-    cases List.mem_singleton.mp member
-    decide
+    change p ∈ [(position, config), (wallet, vault)] at member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> decide
   · cases out <;> decide
   · intro s i
-    change position ≠ _ ∧ position ≠ _ ∧ position ≠ _
-    cases out <;> decide
+    match i with
+    | 0 =>
+      change position ≠ _ ∧ position ≠ _ ∧ position ≠ _
+      cases out <;> decide
+    | 1 =>
+      change config ≠ _ ∧ config ≠ _ ∧ config ≠ _
+      cases out <;> decide
 
 theorem onlyIf : OnlyIf := by
   refine ⟨?_, checks Custody.depositQuoteRow Reads.depositQuoteBounded,

@@ -36,13 +36,14 @@ theorem balances (d : Audit.Finish.Call) (ok : d.ok) :
         Posted m d.committed ds last → Linked ds posted →
         Selected v d.c.slot v.limit (gt v.prices.yes v.prices.no) rows →
         (posted ++ pending).Perm rows →
-        (ledger m d.committed).free = r.remaining →
-        quoteVault = (ledger m d.committed).cash + v.available.toNat + v.budget.toNat +
-          v.veto.toNat + otherQuote →
+        (ledger m d.committed).committed = r.committed →
+        (v.committed.toNat = (ledger m d.committed).cash + v.budget.toNat +
+          v.veto.toNat + otherQuote ∧ v.committed.toNat ≤ quoteVault) →
         (d.c.acctOrEmpty (d.key escrow)).splAmount.toNat = (ledger m d.committed).stock + otherCoin →
         (tickets ds).Nodup ∧
-        (quoteVault : Int) = ((ledger m last).cash : Int) + (ledger m last).free.toNat +
+        (((ledger m last).committed.toNat : Int) = ((ledger m last).cash : Int) +
           r.held.toNat + otherQuote + (pending.map Flow.TicketRow.q).sum ∧
+          (ledger m last).committed.toNat ≤ quoteVault) ∧
         ((d.committed.acctOrEmpty (d.key escrow)).splAmount.toNat : Int) =
           ((ledger m last).stock : Int) + otherCoin + (pending.map Flow.TicketRow.c).sum := by
   obtain ⟨_, _, v, r, read, _, amounts, settled, _, burn⟩ := Finish.effect d ok

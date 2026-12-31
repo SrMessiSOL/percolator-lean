@@ -197,17 +197,21 @@ theorem sameNumber {inc gov : Deployment} {cfg : Pubkey} {number : UInt64} {kind
   · rw [← first.kind, ← second.kind, fields]
   · rw [fields]
 
-theorem proposalUsedOnce : Once := by
-  intro inc gov cfg number c₁ c₁' c₂ c₂' between reached built delta use₁ use₂ path
+/-- The distributor and the joint history can see different numbers of
+    entries when one operation becomes several steps of strangers. -/
+theorem noRepeat {inc gov : Deployment} {cfg : Pubkey} {number : UInt64}
+    {c₁ c₁' c₂ c₂' : Chain} {between through : List TxEntry}
+    (reached : Reached entry inc c₁) (use₁ : Uses inc gov cfg number c₁ c₁')
+    (use₂ : Uses inc gov cfg number c₂ c₂')
+    (incBetween : HistoryPath (EntryStep inc) c₁' between c₂)
+    (govFirst : GovernanceKeeps gov.progId c₁ c₁')
+    (whole : GovernanceKeeps gov.progId c₁ c₂)
+    (govBetween : HistoryPath (GovernedStep inc gov.progId) c₁' through c₂) : False := by
   obtain ⟨_, _, _, _, step₁⟩ := use₁.step
   have one : ∃ e, EntryStep inc c₁ e c₁' := by
     cases step₁ with
     | incentives run _ => exact ⟨_, run⟩
   obtain ⟨_, one⟩ := one
-  have next := afterStep (indexed built) delta
-  obtain ⟨incBetween, govBetween, pers, last⟩ := project path next
-  have govFirst := keeps (fun k was => ⟨(delta.retained _ was).1, sameStep delta k was⟩) next
-  have whole := keeps (extend delta pers) last
   have history := HistoryPath.entry one incBetween
   rcases use₁.used reached.1 reached.2.1 with
     ⟨p₁, _, u₁, rfl, applies₁⟩ | ⟨p₁, _, u₁, rfl, applies₁⟩ |
@@ -221,6 +225,13 @@ theorem proposalUsedOnce : Once := by
     | (subst prop; exact not_twice reached one incBetween applies₁ applies₂ ends)
     | (exact oneTarget_of_keeps inc d₁ d₂ _ reached stepped₁ stepped₂ (names₁ ▸ govFirst)
          (names₁ ▸ govBetween) (of₁.trans of₂.symm) (is₁.trans is₂.symm))
+
+theorem proposalUsedOnce : Once := by
+  intro inc gov cfg number c₁ c₁' c₂ c₂' between reached built delta use₁ use₂ path
+  have next := afterStep (indexed built) delta
+  obtain ⟨incBetween, govBetween, pers, last⟩ := project path next
+  have govFirst := keeps (fun k was => ⟨(delta.retained _ was).1, sameStep delta k was⟩) next
+  exact noRepeat reached use₁ use₂ incBetween govFirst (keeps (extend delta pers) last) govBetween
 
 #print axioms proposalUsedOnce
 

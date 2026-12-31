@@ -11,8 +11,8 @@ hold ordinary tokens, not wrapped SOL. A trace records every successful
 call in this scope. Slots may advance between calls.
 
 A transfer changes the vault and the corresponding position equally.
-Posting a ticket changes the obligations against the vault. In quote
-those obligations include the fees due to Reward.
+A quote transfer also changes Reward's outstanding claims by that amount.
+Posting a ticket releases its quote fee from those claims.
 -/
 set_option autoImplicit false
 
@@ -75,20 +75,32 @@ def users (m : Pool) (c : Chain) (coin : Bool) : Nat :=
   (m.market.positions.map fun k =>
     (Custody.balance coin (Position.readBytes (c.acctOrEmpty k).data)).toNat).sum
 
-def free (m : Pool) (c : Chain) : Nat :=
-  (Percolator.Reward.Rec.Reward.readBytes (c.acctOrEmpty m.market.reward).data).rollover.toNat
+/-- Quote owed to users, outstanding auction claims and held budgets. -/
+def committed (m : Pool) (c : Chain) : Nat :=
+  (Percolator.Reward.Rec.Reward.readBytes (c.acctOrEmpty m.market.reward).data).pendingClaims.toNat
+
+/-- Quote in the vault beyond those obligations, including any active Reward pot. -/
+def slack (m : Pool) (c : Chain) : Int := (held m c false : Int) - committed m c
 
 def gap (m : Pool) (c : Chain) (coin : Bool) : Int :=
-  (held m c coin : Int) - users m c coin - (if coin then 0 else (free m c : Int))
+  ((if coin then held m c true else committed m c) : Int) - (users m c coin : Int)
 
 def ticketFlow (coin : Bool) (d : Post.Call) : Int :=
   ((Custody.balance coin d.position.after).toNat : Int) - (Custody.balance coin d.position.before).toNat +
-    (if coin then 0 else (d.config.after.rollover.toNat : Int) - d.config.before.rollover.toNat)
+    (if coin then 0 else (d.config.before.pendingClaims.toNat : Int) - d.config.after.pendingClaims.toNat)
 
 /-- Deposits and withdrawals cannot create a gap. This equation holds at
     every prefix and accounts for each posted ticket exactly when it runs. -/
 def Conserved : Prop := ∀ (m : Pool) (c last : Chain) (ds : List Post.Call), Trace m c ds last →
   ∀ coin, gap m c coin = gap m last coin + (ds.map (ticketFlow coin)).sum
+
+def released (d : Post.Call) : Nat :=
+  d.config.before.pendingClaims.toNat - d.config.after.pendingClaims.toNat
+
+/-- Transfers and rent refunds preserve the vault's excess over its claims.
+    Only a posted ticket's fee increases it, once for each posting. -/
+def Slack : Prop := ∀ (m : Pool) (c last : Chain) (ds : List Post.Call), Trace m c ds last →
+  slack m last = slack m c + ((ds.map released).sum : Int)
 
 /-- Deposits, withdrawals and rent refunds interleaved between postings
     cannot make a spent receipt available for a second posting. -/

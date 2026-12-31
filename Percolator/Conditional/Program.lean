@@ -5,7 +5,7 @@ import Percolator.Conditional.Impl.Cleanup
 import Percolator.Conditional.Impl.Orders
 import Percolator.Conditional.Impl.Veto
 
-/-! Conditional Reward entry. The first five instructions reuse Reward's
+/-! Conditional Reward entry. The first six instructions reuse Reward's
     entries and accounts. All conditional handlers are declared in Impl.
     The two external PDA checks below run in the handler's after step. -/
 set_option autoImplicit false
@@ -23,12 +23,6 @@ local macro "checkedEntry " n:term:max run:term:max : term =>
   `(fun input => unroll_entry (CheckedDispatch.exactly $n (fun i => $run i) Err.invalidArgument input))
 local macro "creationEntry " n:term:max run:term:max : term =>
   `(fun input => CheckedDispatch.exactly $n (fun i => unroll_entry ($run i)) Err.invalidArgument input)
-
-open Percolator.Reward.Handlers in
-def collect : Ptr → SolanaM Unit :=
-  checkedEntry Start.count
-    (Handler.entryPda (startAuthority.storedBump Start.config Reward.pdaBumpOff)
-      Funding.collectHandler Err.invalidArgument)
 
 def configure : Ptr → SolanaM Unit :=
   creationEntry Funding.Configure.count
@@ -147,7 +141,7 @@ def closeBook : Ptr → SolanaM Unit :=
 open Percolator.Reward.Handlers in
 def rows : CheckedDispatch.OpcodeRows :=
   [(0, handleInitReward), (1, startEpochEntry), (2, handleSubmitBid),
-   (3, settleEpochEntry), (4, claimQuoteEntry), (5, collect), (6, openRealm),
+   (3, settleEpochEntry), (4, claimQuoteEntry), (5, collectEntry), (6, openRealm),
    (7, propose), (8, configure), (9, openDecision),
    (10, openPosition), (11, depositQuote), (12, depositCoin), (13, withdrawQuote),
    (14, withdrawCoin), (15, openBooks), (16, placeOrder), (17, sealBook),

@@ -64,7 +64,7 @@ def funds (c : Chain) (field : Position → UInt64) (k : Pubkey) : Nat :=
 def ledger (m : Market) (c : Chain) : Ledger :=
   ⟨(m.positions.map (funds c Position.cash)).sum,
    (m.positions.map (funds c Position.stock)).sum,
-   (Percolator.Reward.Rec.Reward.readBytes (c.acctOrEmpty m.reward).data).rollover⟩
+   (Percolator.Reward.Rec.Reward.readBytes (c.acctOrEmpty m.reward).data).pendingClaims⟩
 
 private theorem changeOne (m : Market) (c : Chain) (d : Audit.Post.Call)
     (same : ∀ k, d.c.acctOrEmpty k = c.acctOrEmpty k) (here : ForMarket m d) (ok : d.ok)
@@ -130,14 +130,14 @@ theorem posts {m : Market} {c last : Chain} {ds : List Audit.Post.Call}
         rw [result, seen]
         exact a
       · rw [seen]
-        change (Percolator.Reward.Rec.Reward.readBytes (d.c.acctOrEmpty d.config.key).data).rollover =
-          (Percolator.Reward.Rec.Reward.readBytes (c.acctOrEmpty m.reward).data).rollover
+        change (Percolator.Reward.Rec.Reward.readBytes (d.c.acctOrEmpty d.config.key).data).pendingClaims =
+          (Percolator.Reward.Rec.Reward.readBytes (c.acctOrEmpty m.reward).data).pendingClaims
         rw [same, here.config]
       · rw [result]
-        change r.rollover =
-          (Percolator.Reward.Rec.Reward.readBytes (d.after.acctOrEmpty m.reward).data).rollover
+        change r.committed =
+          (Percolator.Reward.Rec.Reward.readBytes (d.after.acctOrEmpty m.reward).data).pendingClaims
         rw [← here.config]
-        exact (congrArg Percolator.Reward.Rec.Reward.rollover config).symm
+        exact (congrArg Percolator.Reward.Rec.Reward.pendingClaims config).symm
 
 #print axioms once
 #print axioms posts

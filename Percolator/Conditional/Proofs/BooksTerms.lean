@@ -66,6 +66,11 @@ private theorem made (d : Call) (ok : d.ok) :
   exact ⟨⟨count, distinct, founded.system, (accounts d).mp specs, linked,
     ⟨n, good⟩, canonical, founded.created.unused⟩, n, good, founded⟩
 
+theorem payerEmpty (d : Call) (ok : d.ok) :
+    0 < missing d.c.rent d.terms Terms.size → d.payer.old.data.size = 0 := by
+  obtain ⟨_, _, _, it⟩ := made d ok
+  exact fun h => it.created.payerEmpty (Nat.lt_of_sub_pos h)
+
 theorem onlyIf : OnlyIf :=
   ⟨Attempt.exactlyOf (inner := Handler.createEntry createTerms configureHandler Err.invalidArgument)
     (tooMany := Err.invalidArgument) (fun d ok => d.ran_routed (Program.routes row) ok),

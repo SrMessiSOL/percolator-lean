@@ -75,6 +75,9 @@ class IncentiveChange:
 class ConditionalBank(unittest.TestCase):
     """Real Core fees and first-epoch COIN issuance through signed transactions."""
 
+    period = PERIOD
+    activation_delay = 5
+
     def change(self, proposal):
         return IncentiveChange(self.inc, self.distributor, proposal, self.data(proposal))
 
@@ -102,6 +105,7 @@ class ConditionalBank(unittest.TestCase):
             self.assertEqual({k: self.vm.get_account(k) for k in touched}, before)
         else:
             self.assertIsInstance(result, TransactionMetadata)
+        return result
 
     def create(self, size, owner=PROGRAM, *, key=None):
         key = key or self.key()
@@ -160,36 +164,39 @@ class ConditionalBank(unittest.TestCase):
         self.load_pinned(self.buffer_pools, "buffer_pools.so")
         self.load_pinned(self.inc, "incentives_module.so")
         self.load_pinned(PROGRAM, "conditional.so")
-        self.period = PERIOD
         self.coin, self.quote = self.mint(), self.mint()
-        self.cfg = self.create(336)
+        self.cfg = self.create(328)
         self.reward = address(PROGRAM, b"rewm", self.cfg)
+        self.claim_authority = address(PROGRAM, b"rewc", self.cfg)
+        self.assertNotEqual(self.reward, self.claim_authority)
         self._market()
         self.cash = self.wallet(self.quote, self.reward)
         self.escrow = self.wallet(self.coin, self.reward)
         self.send(self.ix(0, [
             meta(self.cfg, "sw"), meta(CORE), meta(self.dex), meta(self.market), meta(self.reward),
             meta(self.quote), meta(self.cash), meta(self.coin), meta(self.escrow), meta(TOKEN)],
-            pack("<4Q", self.period, 100, 1_000, 1)))
+            pack("<4Q", max(32, self.period), 100, 1_000, 1)))
         self.assertEqual(self.data(self.cfg)[:4], b"REWM")
         self.assertEqual(self.word(self.cfg, 280), 1_000)
+        self.assertEqual(self.word(self.cfg, 304), 1)
         self.source = self.wallet(self.coin, self.alice)
         self.dest = self.wallet(self.quote, self.alice)
         self.create(88, key=self.dao)
         self.realm = self.dao
         self.assertEqual(self.supply(), 0)
-        self.cross_margin_receipt = self._cross_margin_receipt()
-        self.distributor, self.target = self._first_claim(self.cross_margin_receipt)
-        self.length, self.origin, self.delay = unpack_from("<3Q", self.data(self.distributor), 128)
-        self.genesis = self.origin
-        self.assertEqual(self.data(self.distributor)[40:104], bytes(PROGRAM) + bytes(self.realm))
-        self.assertGreaterEqual((self.delay - 1) * self.length, self.period + self.length)
         self.realm_auth = address(PROGRAM, b"govv", self.realm)
         self.realm_vault = self.wallet(self.coin, self.realm_auth)
         self.send(self.ix(6, [meta(self.realm, "sw"), meta(self.coin), meta(self.realm_vault),
                               meta(self.realm_auth)], pack("<Q", self.period)))
         self.assertEqual(self.data(self.realm)[:4], b"GVRL")
         self.assertEqual(self.word(self.realm, 40), self.period)
+        self.cross_margin_receipt = self._cross_margin_receipt()
+        self.distributor, self.target = self._first_claim(self.cross_margin_receipt)
+        self.length, self.origin, self.delay = unpack_from("<3Q", self.data(self.distributor), 128)
+        self.genesis = self.origin
+        self.assertEqual(self.data(self.distributor)[40:104], bytes(PROGRAM) + bytes(self.realm))
+        self.assertEqual(self.delay, self.activation_delay)
+        self.assertGreaterEqual(self.delay * self.length, 2 * self.period)
         self.accrue()
         self.assertEqual(self.collect(), 10_000)
         self.assertEqual(self.balances(self.source, self.dest, self.cash, self.escrow),
@@ -205,13 +212,14 @@ class ConditionalBank(unittest.TestCase):
         self.cross_margin = address(self.buffer_pools, b"insp", self.market, bytes(8), bytes(8))
         self.bankruptcy_buffer = address(self.buffer_pools, b"bufp", self.market, bytes(8), bytes(8))
         terms = pack("<B10Q", 2, 1000, 500, 50, 20, 75, 10**12, 50, 1, 0, 10_000)
-        terms += bytes(self.reward) + bytes(self.cross_margin) + bytes(self.bankruptcy_buffer) + bytes(self.payer)
+        terms += bytes(self.claim_authority) + bytes(self.cross_margin)
+        terms += bytes(self.bankruptcy_buffer) + bytes(self.payer)
         # Same test value as upstream Terms::new. The market creator chooses this on chain.
         terms += pack("<Q", 0)
         self.assertEqual(len(terms), 217)
         self.send(Instruction(CORE, terms, [
             meta(self.dex, "w"), meta(self.market, "sw"), meta(self.quote), meta(self.payer)]))
-        self.assertEqual(self.data(self.market)[80:112], bytes(self.reward))
+        self.assertEqual(self.data(self.market)[80:112], bytes(self.claim_authority))
 
     def _cross_margin_receipt(self):
         self.send(Instruction(self.buffer_pools, pack("<B2Q", 0, 0, 0), [
@@ -221,12 +229,20 @@ class ConditionalBank(unittest.TestCase):
         funds = self.wallet(self.quote, self.alice, 100_000)
         self.send(Instruction(self.buffer_pools, pack("<B2Q", 1, 100_000, 1), [
             meta(self.cross_margin, "w"), meta(receipt, "sw"), meta(self.alice, "s"),
-            meta(self.dex, "w"), meta(self.market, "w"), meta(funds, "w"), meta(self.quote),
+            meta(self.dex), meta(self.market, "w"), meta(funds, "w"), meta(self.quote),
             meta(self.vault, "w"), meta(TOKEN), meta(CORE)]))
         self.assertEqual(self.data(receipt)[:4], b"INSR")
         self.assertEqual(self.word(receipt, 8), 99_000)
         self.assertEqual(self.word(self.market, 368), 100_000)
         return receipt
+
+    def init_incentives_ix(self, cfg, auth, delay):
+        schedule = pack("<B6Q", 0, 12_500, 0, 12_500, 32, delay, 2)
+        return Instruction(self.inc, schedule + bytes(PROGRAM) + bytes(self.realm),
+                           [meta(cfg, "sw"), meta(self.coin), meta(auth), meta(self.realm)])
+
+    def initialize_incentives(self, cfg, auth):
+        self.send(self.init_incentives_ix(cfg, auth, self.activation_delay))
 
     def _first_claim(self, receipt):
         cfg = self.create(208, self.inc)
@@ -235,9 +251,7 @@ class ConditionalBank(unittest.TestCase):
                               [meta(self.coin, "w"), meta(self.dao, "s")]))
         self.assertEqual(Mint.from_bytes(self.data(self.coin)).mint_authority, auth)
         # The first cross-margin buffer target receives 10k atoms per epoch in these fixtures.
-        schedule = pack("<B6Q", 0, 12_500, 0, 12_500, 32, 5, 2)
-        self.send(Instruction(self.inc, schedule + bytes(PROGRAM) + bytes(self.dao),
-                              [meta(cfg, "sw"), meta(self.coin), meta(auth)]))
+        self.initialize_incentives(cfg, auth)
         target = address(self.inc, b"inct", cfg, self.cross_margin)
         self.send(Instruction(self.inc, pack("<BB32sQB", 5, 1, bytes(self.buffer_pools), 8_000, 1), [
             meta(cfg, "sw"), meta(target, "w"), meta(self.payer, "sw"), meta(SYSTEM), meta(self.cross_margin)]))
@@ -288,41 +302,50 @@ class ConditionalBank(unittest.TestCase):
         fee = (quantity * 20 + 9999) // 10_000
         self.assertEqual(self.word(self.market, 400) - before, len(owners) * fee)
 
-    def _funding_ix(self, op):
-        return self.ix(op, [
-            meta(self.cfg, "w"), meta(self.create(96), "sw"), meta(self.dex, "w"), meta(self.market, "w"),
-            meta(self.reward), meta(self.quote), meta(self.vault, "w"), meta(self.cash, "w"),
-            meta(TOKEN), meta(CORE)])
+    def free_quote(self):
+        """The vault covers both open auction funds and all outstanding claims."""
+        active, _, pending = unpack_from("<3Q", self.data(self.cfg), 296)
+        free = self.balance(self.cash) - active - pending
+        self.assertGreaterEqual(free, 0)
+        return free
+
+    def start_ix(self):
+        return self.ix(1, [
+            meta(self.cfg, "w"), meta(self.create(96), "sw"), meta(self.market),
+            meta(self.claim_authority), meta(self.cash), meta(TOKEN)])
 
     def start(self, expected_pot):
-        ix = self._funding_ix(1)
+        ix = self.start_ix()
         self.epoch = ix.accounts[1].pubkey
-        fees = self.word(self.market, 400)
-        reserves = self.data(self.market)[360:400]
-        vault, cash = self.balances(self.vault, self.cash)
+        market = self.vm.get_account(self.market)
+        funds = self.balances(self.vault, self.cash)
+        free, pending = self.free_quote(), self.word(self.cfg, 312)
         self.send(ix)
-        self.assertEqual(self.balances(self.vault, self.cash), (vault - fees, cash + fees))
-        self.assertEqual(self.data(self.market)[360:400], reserves)
-        self.assertEqual(self.word(self.market, 400), 0)
+        self.assertEqual(self.vm.get_account(self.market), market)
+        self.assertEqual(self.balances(self.vault, self.cash), funds)
         self.assertEqual(self.data(self.cfg)[232:264], bytes(self.epoch))
         self.assertEqual(self.word(self.epoch, 48), expected_pot)
         self.assertEqual(self.word(self.cfg, 296), expected_pot)
+        self.assertEqual(self.word(self.cfg, 312), pending)
+        self.assertEqual(self.free_quote(), free - expected_pot)
 
     def collect_ix(self):
-        # This account is fresh and signs, as for StartEpoch. Only rollover grows.
-        return self._funding_ix(5)
+        return self.ix(5, [
+            meta(self.cfg), meta(self.market, "w"), meta(self.claim_authority), meta(self.dex),
+            meta(self.quote), meta(self.vault, "w"), meta(self.cash, "w"), meta(TOKEN), meta(CORE)])
 
     def collect(self):
         ix = self.collect_ix()
         fees = self.word(self.market, 400)
         reserves = self.data(self.market)[360:400]
         cash, vault = self.balances(self.cash, self.vault)
-        active, free, claims = unpack_from("<3Q", self.data(self.cfg), 296)
+        cfg, free = self.data(self.cfg), self.free_quote()
         self.send(ix)
         self.assertEqual(self.word(self.market, 400), 0)
         self.assertEqual(self.data(self.market)[360:400], reserves)
         self.assertEqual(self.balances(self.cash, self.vault), (cash + fees, vault - fees))
-        self.assertEqual(unpack_from("<3Q", self.data(self.cfg), 296), (active, free + fees, claims))
+        self.assertEqual(self.data(self.cfg), cfg)
+        self.assertEqual(self.free_quote(), free + fees)
         return fees
 
     def user(self, coin=0, quote=0):

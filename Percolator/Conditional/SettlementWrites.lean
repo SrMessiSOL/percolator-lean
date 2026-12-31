@@ -28,8 +28,8 @@ theorem openRollover (now slot : UInt64) (v : Opening.View) (r : Opening.Plan) :
     let h := Opening.decisionHandler now
     let a := Opening.additionHandler now
     h.compute v slot = Opening.plan v slot ∧ a.compute v slot = Opening.plan v slot ∧
-    written h 1 v slot r = (Opening.Decision.config, [(304, r.remaining)]) ∧
-    written a 1 v slot r = (Opening.Addition.config, [(304, r.remaining)]) :=
+    written h 1 v slot r = (Opening.Decision.config, [(312, r.committed)]) ∧
+    written a 1 v slot r = (Opening.Addition.config, [(312, r.committed)]) :=
   ⟨rfl, rfl, rfl, rfl⟩
 
 open Orders.Place in
@@ -47,13 +47,13 @@ theorem place (now slot : UInt64) (v : Orders.Submission) (r : Orders.Reservatio
 
 open Orders.Post in
 /-- Posting changes the two user balances and pending count, consumes
-    exactly this ticket, and credits the fee to Reward's rollover word. -/
+    exactly this ticket, and releases the fee from Reward's obligations. -/
 theorem post (now slot : UInt64) (v : Orders.Sealed) (r : Orders.Posted) :
     let h := Orders.postHandler now
     h.compute v slot = Orders.settle v slot ∧
     written h 0 v slot r = (position, [(72, r.cash), (80, r.stock), (128, r.pending)]) ∧
     written h 1 v slot r = (ticket, [(104, 1)]) ∧
-    written h 2 v slot r = (config, [(304, r.rollover)]) :=
+    written h 2 v slot r = (config, [(312, r.committed)]) :=
   ⟨rfl, rfl, rfl, rfl⟩
 
 section Transfers
@@ -69,8 +69,10 @@ theorem deposits :
     c.compute v slot = transferPlan false v slot ∧
     written q 0 v slot r = (position, [(72, r.balance)]) ∧
     written c 0 v slot r = (position, [(80, r.balance)]) ∧
+    written q 1 v slot r = (config, [(312, r.claims)]) ∧
+    written c 1 v slot r = (config, [(312, r.claims)]) ∧
     q.after v slot r p = deposit.run v r p ∧ c.after v slot r p = deposit.run v r p :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem withdrawals :
     let q := takeQuote sig now
@@ -79,8 +81,10 @@ theorem withdrawals :
     c.compute v slot = transferPlan true v slot ∧
     written q 0 v slot r = (position, [(72, r.balance)]) ∧
     written c 0 v slot r = (position, [(80, r.balance)]) ∧
+    written q 1 v slot r = (config, [(312, r.claims)]) ∧
+    written c 1 v slot r = (config, [(312, r.claims)]) ∧
     q.after v slot r p = withdraw.run v r p ∧ c.after v slot r p = withdraw.run v r p :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- A deposit transfers exactly the plan amount from the user's wallet. -/
 theorem depositCall :
@@ -125,7 +129,7 @@ theorem original :
     let h := Close.handler sig now
     h.compute v slot = Close.settle v slot v.limit (gt v.prices.yes v.prices.no) false ∧
     written h 0 v slot r = (decision, [(200, r.outcome), (176, r.held)]) ∧
-    written h 1 v slot r = (config, [(304, r.remaining)]) ∧
+    written h 1 v slot r = (config, [(312, r.committed)]) ∧
     h.targets 2 = proposal ∧ h.fields 2 v slot r = Close.publish v r :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
@@ -146,7 +150,7 @@ theorem veto :
     let h := Challenge.finish sig now
     h.compute v slot = Close.settle v.market slot v.clock.slotLimit (Challenge.wins v) true ∧
     written h 0 v slot r = (decision, [(200, r.outcome), (176, r.held), (160, v.clock.slotLimit)]) ∧
-    written h 1 v slot r = (config, [(304, r.remaining)]) ∧
+    written h 1 v slot r = (config, [(312, r.committed)]) ∧
     h.targets 2 = proposal ∧ h.fields 2 v slot r = Close.publish v.market r ∧
     h.targets 3 = target ∧ h.fields 3 v slot r =
       GovProposal.set [.word0 PROPOSAL (if r.outcome == 1 then VETOED else PASSED)

@@ -35,15 +35,15 @@ def Observed (d : Call) (s : Challenge.State) (r : Close.Result) : Prop :=
 
 def Verdict (s : Challenge.State) (slot : UInt64) (r : Close.Result) : Prop :=
   r.spend.toNat ≤ s.market.budget.toNat ∧
-  r.remaining.toNat + r.spend.toNat + r.held.toNat =
-    s.market.available.toNat + s.market.budget.toNat + s.market.veto.toNat ∧
+  r.committed.toNat + s.market.budget.toNat + s.market.veto.toNat =
+    s.market.committed.toNat + r.spend.toNat + r.held.toNat ∧
   (OnGrid s → Outcome s slot r)
 
 def changes (d : Call) (s : Challenge.State) (r : Close.Result) :
     List (Pubkey × HandlerContract.Contract.Words) :=
   [(d.key decision, [(Session.outcomeOff, r.outcome), (Session.vetoHeldOff, r.held),
       (Session.deadlineOff, s.clock.slotLimit)]),
-   (d.key config, [(Percolator.Reward.Rec.Reward.rolloverOff, r.remaining)]),
+   (d.key config, [(Percolator.Reward.Rec.Reward.pendingClaimsOff, r.committed)]),
    (d.key proposal, (Close.publish s.market r).words),
    (d.key target, (GovProposal.set [.word0 PROPOSAL (if r.outcome == 1 then VETOED else PASSED)
       s.action s.targetKind 0]).words)]

@@ -21,11 +21,11 @@ private theorem row : ((19 : UInt8), exactly count
   rw [← eq]
   simp [rows]
 
-private theorem signedRow (s : PdaSigner (Fin count)) : ((19 : UInt8), exactly count
+theorem signedRow (s : PdaSigner (Fin count)) : ((19 : UInt8), exactly count
     (Handler.signedEntry gate (checks s) burnCall nonzero Err.invalidArgument) Err.invalidArgument) ∈ rows :=
   row
 
-private theorem safe (s : PdaSigner (Fin count)) (now : UInt64) : (checks s now).toUpdateN.Safe := by
+theorem safe (s : PdaSigner (Fin count)) (now : UInt64) : (checks s now).toUpdateN.Safe := by
   refine (checks s now).safe
     (tSpecs := vec3 (Session.account {writable := true})
       (Percolator.Reward.Rec.Reward.account {writable := true}) (proposalSpec true))
@@ -57,10 +57,10 @@ private theorem safe (s : PdaSigner (Fin count)) (now : UInt64) : (checks s now)
     | 1 => dsl_words
     | 2 => dsl_words
 
-private theorem bounded (s : PdaSigner (Fin count)) (now : UInt64) : (checks s now).toUpdateN.Bounded :=
+theorem bounded (s : PdaSigner (Fin count)) (now : UInt64) : (checks s now).toUpdateN.Bounded :=
   Reads.finishDecisionBounded s now
 
-private theorem sized : Handler.WellSized burnCall := by
+theorem sized : Handler.WellSized burnCall := by
   refine ⟨by decide, fun _ _ _ => ?_, by decide, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
   all_goals
     simp only [burnCall, Close.burnSpec, BoundCpiSpecExt.unsigned]
@@ -101,7 +101,7 @@ private theorem quote_iff (v : Close.View) (slot : UInt64) (r : Close.Result) :
   simp only [Close.settle, Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_pure,
     Query.Scalar.eval_ok_require, Query.exists_unit, added, subtracted, ended] <;> rfl
 
-private theorem read_iff (d : Call) (s : PdaSigner (Fin count)) (v : Close.View) :
+theorem read_iff (d : Call) (s : PdaSigner (Fin count)) (v : Close.View) :
     (checks s d.c.slot).read.eval d.inputs = .ok v ↔ Observed d v := by
   change (do
     let a ← Close.readMarket decision terms config proposal escrow mint token

@@ -1,3 +1,4 @@
+import Percolator.Conditional.Proofs.ReachableStack
 import Percolator.Conditional.Audit.GovernanceVetoWorks
 import Percolator.Conditional.Proofs.GovernanceVeto
 
@@ -246,7 +247,12 @@ theorem works : Works := by
         (Challenge.revoke (opcode s)).toAfter s d.c.slot r p mid = .ok () done
       else mid = done := by
     by_cases send : Challenge.deliver r.outcome s.clock.scheduled = true
-    · obtain ⟨room, done, run⟩ := second send
+    · obtain ⟨done, run⟩ := second send
+      have room : STACK_MEM_LO.toNat + 360 ≤ mid.stackSp.toNat ∧ mid.stackSp.toNat ≤ STACK_MEM_HI.toNat := by
+        split at one
+        · exact ReachableStack.room d s r before mid prepared one
+        · rw [← one, prepared.2.2.2.2.1]
+          decide
       exact ⟨done, by rw [ite_eq_left send]; exact ⟨room, run⟩⟩
     · exact ⟨mid, by rw [ite_eq_right send]⟩
   have synced := continueSynced d s r before mid done prepared full one two

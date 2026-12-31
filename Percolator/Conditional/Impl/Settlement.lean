@@ -26,14 +26,14 @@ structure View where
   (kind targetKind : UInt8)
   (stop limit : UInt64)
   (batches created combined gap : UInt64)
-  (budget veto available : UInt64)
+  (budget veto committed : UInt64)
   (yesCost noCost : UInt64)
   (yesBurn noBurn : UInt64)
 
 structure Result where
   outcome : UInt64
   (spend burn : UInt64)
-  (remaining held : UInt64)
+  (committed held : UInt64)
 
 @[inline] def readMarket {n : Nat} (decision terms config proposal escrow mint token : Fin n) :
     Query (Fin n) 1 View := do
@@ -52,7 +52,8 @@ structure Result where
   return ⟨← pair decision, ← GovProposal.q.actionKind proposal, ← GovProposal.q.targetKind proposal,
     ← Session.q.endSlot decision, ← Session.q.deadline decision, ← Terms.q.batches terms,
     ← Session.q.created decision, ← Session.q.combined decision, ← Session.q.gap decision,
-    ← Session.q.budget decision, ← Session.q.vetoHeld decision, ← word config Percolator.Reward.Rec.Reward.rolloverOff,
+    ← Session.q.budget decision, ← Session.q.vetoHeld decision,
+    ← word config Percolator.Reward.Rec.Reward.pendingClaimsOff,
     ← Session.q.passSpent decision, ← Session.q.failSpent decision,
     ← Session.q.passBurn decision, ← Session.q.failBurn decision⟩
 
@@ -73,8 +74,8 @@ structure Result where
   let held := if veto then Depth.pick late 0 unspent else Depth.pick (outcome == 1) v.veto 0
   let both ← Scalar.add unspent v.veto
   let free ← Scalar.sub both held
-  let remaining ← Scalar.add v.available free
-  return ⟨outcome, cost, burn, remaining, held⟩
+  let committed ← Scalar.sub v.committed free
+  return ⟨outcome, cost, burn, committed, held⟩
 
 @[inline] def writeResult (r : Result) : Writes :=
   Session.set [.outcome r.outcome, .vetoHeld r.held]
@@ -116,7 +117,7 @@ open Finish in
   compute := fun v slot => settle v slot v.limit (gt v.prices.yes v.prices.no) false
   fields := vec3
     (fun _ _ r => writeResult r)
-    (fun _ _ r => Writes.put Percolator.Reward.Rec.Reward.rolloverOff r.remaining .nil)
+    (fun _ _ r => Writes.put Percolator.Reward.Rec.Reward.pendingClaimsOff r.committed .nil)
     (fun v _ r => publish v r)
   after := fun v slot r p => do
     if r.burn != 0 then

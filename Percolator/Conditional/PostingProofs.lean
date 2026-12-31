@@ -69,7 +69,7 @@ def quantity (v : Orders.Sealed) (r : Orders.Posted) : Nat := r.fill.toNat * v.l
 
 structure Posting (v : Orders.Sealed) (r : Orders.Posted) : Prop where
   pending : r.pending.toNat + 1 = v.pending.toNat
-  rollover : r.rollover.toNat = v.rollover.toNat + r.fee.toNat
+  liability : r.committed.toNat + r.fee.toNat = v.committed.toNat
   fee : r.fee.toNat = ((acceptedLots v).toNat * v.price.toNat * v.rate.toNat + 999999) / 1000000
   fill : r.fill.toNat = Nat.min (executableLots v).toNat (availableLots v - earlierLots v)
   capFits : availableLots v < 2 ^ 64
@@ -84,7 +84,7 @@ structure Posting (v : Orders.Sealed) (r : Orders.Posted) : Prop where
 theorem posting {v : Orders.Sealed} {slot : UInt64} {r : Orders.Posted}
     (h : (Orders.settle v slot).eval = .ok r) : Posting v r := by
   simp only [Orders.settle, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
-  obtain ⟨notional, hn, fee, hf, rollover, hr, pending, hp, prior, hb, cap, hc, fill, hi,
+  obtain ⟨notional, hn, fee, hf, committed, hr, pending, hp, prior, hb, cap, hc, fill, hi,
     payment, hm, coins, hq, net, he, debited, hd, cash, ha, sold, hs, stock, ht, rfl⟩ := h
   have notional_eq : notional.toNat = (acceptedLots v).toNat * v.price.toNat := by
     simpa only [acceptedLots, UInt64.reduceToNat, Nat.div_one] using mulDiv_ok hn
@@ -97,7 +97,7 @@ theorem posting {v : Orders.Sealed} {slot : UInt64} {r : Orders.Posted}
   have cash_eq := (add_ok ha).1
   have sold_eq := sub_balance hs
   have stock_eq := (add_ok ht).1
-  refine ⟨sub_balance hp, (add_ok hr).1, ?_, ?_, (add_ok hc).2, (add_ok hb).2, ?_, ?_⟩
+  refine ⟨sub_balance hp, sub_balance hr, ?_, ?_, (add_ok hc).2, (add_ok hb).2, ?_, ?_⟩
   · exact (charge_ok hf).trans (by rw [notional_eq])
   · simpa only [Fills.remaining_exact, (add_ok hc).1, (add_ok hb).1, availableLots,
       earlierLots, executableLots, acceptedLots] using min_balance hi
@@ -146,7 +146,7 @@ theorem deposit {v : Custody.Move.View} {slot : UInt64} {r : Custody.Move.Plan}
   simp only [Bool.false_eq_true, ↓reduceIte] at h
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure, exists_const,
     Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-  obtain ⟨⟨live, timely⟩, positive, total, grown, rfl⟩ := h
+  obtain ⟨⟨live, timely⟩, positive, total, grown, claims, _, rfl⟩ := h
   exact ⟨live, timely, positive, rfl, (add_ok grown).1⟩
 
 theorem withdrawal {v : Custody.Move.View} {slot : UInt64} {r : Custody.Move.Plan}
@@ -155,7 +155,7 @@ theorem withdrawal {v : Custody.Move.View} {slot : UInt64} {r : Custody.Move.Pla
   simp only [↓reduceIte] at h
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure, exists_const,
     Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-  obtain ⟨ready, positive, rfl⟩ := h
+  obtain ⟨ready, positive, claims, _, rfl⟩ := h
   exact ⟨ready, positive, rfl, rfl⟩
 
 #print axioms posting

@@ -33,6 +33,14 @@ private theorem seen (d : Create) (v : Opening) (read : (openHandler d.c.slot).r
   query_ok [openHandler, DslPubkeyQuery.readKey, Session.eval_q.outcome, Session.eval_q.endSlot] at read
   exact ⟨read.1, read.2.1, read.2.2.symm⟩
 
+theorem payerEmpty (d : Create) (ok : d.ok) :
+    0 < missing d.c.rent d.position Position.size → d.payer.old.data.size = 0 := by
+  obtain ⟨met, issued⟩ := d.met_create_routed openHandler (Program.routes row) (safe _)
+    (Reads.openPositionBounded _) nofun ok
+  obtain ⟨v, r, read, computed⟩ := met.reads
+  have it := issued _ _ read computed
+  exact fun h => it.created.payerEmpty (Nat.lt_of_sub_pos h)
+
 theorem created : CreatedPosition := by
   have route := Program.routes row
   refine ⟨Attempt.exactlyOf (inner := Handler.createEntry createPosition openHandler Err.invalidArgument)

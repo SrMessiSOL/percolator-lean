@@ -1,18 +1,15 @@
 import Percolator.Conditional.Impl.Layout
-import Percolator.Reward.Impl.StartEpoch
+import LeanSVM.Verify.DslArith
 import Percolator.Governance.Impl.OpenRealm
 import Percolator.Governance.Impl.Propose
 
-/-! Only Reward's rollover is spendable. A signed Core claim credits that
-    counter. Ordinary Reward and conditional markets share a single PDA.
-    Active pots, trader balances and outstanding claims are never counted. -/
+/-! Opening terms bind the realm to a Reward account and an Incentives distributor.
+    Reward's own Collect instruction sends the accrued fees to the quote vault. -/
 set_option autoImplicit false
 namespace Percolator.Conditional
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslBranch LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMultiWrite
 open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslGenericEntry
-
-open Percolator.Reward.Handlers
 
 /-- Original governance record as read by Incentives. -/
 @[inline] def proposalSpec {ι : Type} (write : Bool) : AccountSpec ι where
@@ -24,24 +21,6 @@ open Percolator.Reward.Handlers
   errTag := Err.invalidAccountData
 
 namespace Funding
-
-open Start in
-@[inline] def collectHandler (sig : PdaSigner (Fin 10)) (now : UInt64) :
-    Handler 1 (Fin 10) 1 StartRead StartPlan where
-  targets := fun _ => config
-  specs := (startEpoch sig now).specs
-  distinct := (startEpoch sig now).distinct
-  errAlias := Err.invalidArgument
-  read := do
-    check ((← ixLen) == 1) Err.invalidInstructionData
-    startRead
-  compute := fun v _ => do
-    Scalar.require (v.claim > 0) Err.invalidArgument
-    let available ← Scalar.add v.rollover v.claim
-    return ⟨0, available, 0, 0, 0⟩
-  fields := fun _ _ _ t => .put Percolator.Reward.Rec.Reward.rolloverOff t.rest .nil
-  after := fun a slot b p => claimCall.toAfterSigned sig a slot b p
-  event := fun a _ b => ⟨5, a.claim, b.rest, 0, 0⟩
 
 accounts Configure := terms, payer, realm, config, inc, distributor, system
 
@@ -69,7 +48,8 @@ open Configure Percolator.GovernanceModule Percolator.Incentives in
   specs := [(terms, {writable := true}), (payer, {signer := true, writable := true}),
     (realm, { realmSpec with signer := true }),
     (config, Percolator.Reward.Rec.Reward.account {signer := true}),
-    (inc, {owner := .account distributor, minSize := IncentiveConfig.size, exactSize := some IncentiveConfig.size, tag := some (0, IncentiveConfig.marker)})]
+    (inc, {owner := .account distributor, minSize := IncentiveConfig.size,
+           exactSize := some IncentiveConfig.size, tag := some (0, IncentiveConfig.marker)})]
   errAlias := Err.invalidArgument
   read := do
     check ((← ixLen) == 73) Err.invalidInstructionData
@@ -91,7 +71,7 @@ open Configure Percolator.GovernanceModule Percolator.Incentives in
     let span ← Scalar.mulDiv v.step 7 1
     let _ ← Scalar.add v.low span
     let margin ← Scalar.add v.period v.epoch
-    let available ← Scalar.mulDiv (v.delay - 1) v.epoch 1
+    let available ← Scalar.mulDiv v.delay v.epoch 1
     Scalar.require (margin <= available) Err.invalidArgument
     let n := v.period / v.interval
     Scalar.require (n > 0 && n * v.interval == v.period) Err.invalidArgument

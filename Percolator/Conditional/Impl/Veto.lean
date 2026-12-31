@@ -139,7 +139,7 @@ open Finish in
   compute := fun v slot => Close.settle v.market slot v.clock.slotLimit (wins v) true
   fields := fun i v _ r => vec4
     (Session.set [.outcome r.outcome, .vetoHeld r.held, .deadline v.clock.slotLimit])
-    (Writes.put Percolator.Reward.Rec.Reward.rolloverOff r.remaining .nil)
+    (Writes.put Percolator.Reward.Rec.Reward.pendingClaimsOff r.committed .nil)
     (Close.publish v.market r)
     (GovProposal.set [.word0 PROPOSAL (if r.outcome == 1 then VETOED else PASSED)
       v.action v.targetKind 0]) i
@@ -156,7 +156,7 @@ accounts Unused := decision, terms, config, target, inc, watch, mark
 accounts Remainder := decision, terms, config, original, target, inc, watch, mark
 
 structure Hold where
-  (held free : UInt64)
+  (held committed : UInt64)
   limit : UInt64
 
 /-- After cancellation the pending fields in Incentives have been erased.
@@ -186,12 +186,13 @@ structure Hold where
       (do
         let clock ← VetoClock.timing terms original target inc watch mark
         return clock.slotLimit)
-    return ⟨← Session.q.vetoHeld decision, ← word config Percolator.Reward.Rec.Reward.rolloverOff, limit⟩
+    return ⟨← Session.q.vetoHeld decision, ← word config Percolator.Reward.Rec.Reward.pendingClaimsOff, limit⟩
   compute := fun v slot => do
     Scalar.require (slot >= v.limit && v.held > 0) bad
-    Scalar.add v.free v.held
-  fields := fun i _ _ free => vec2 (Session.set [.vetoHeld 0]) (Writes.put Percolator.Reward.Rec.Reward.rolloverOff free .nil) i
-  event := fun v _ free => ⟨if child then 25 else 23, v.held, v.limit, free, 0⟩
+    Scalar.sub v.committed v.held
+  fields := fun i _ _ left => vec2 (Session.set [.vetoHeld 0])
+    (Writes.put Percolator.Reward.Rec.Reward.pendingClaimsOff left .nil) i
+  event := fun v _ left => ⟨if child then 25 else 23, v.held, v.limit, left, 0⟩
 
 open Unused in
 @[inline] def unusedHold := release false decision terms config decision target inc watch mark

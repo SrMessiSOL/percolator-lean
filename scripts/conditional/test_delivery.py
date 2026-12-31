@@ -18,7 +18,7 @@ class WindDown(Market):
         self.assertEqual(self.word(self.market, 464), 0)
         self.assertEqual(self.word(self.market, 456), 0)
         self.assertEqual(self.word(self.market, 400), 10_000)
-        self.assertEqual(self.word(self.cfg, 304), 9_800)
+        self.assertEqual(self.free_quote(), 9_800)
         last, age = self.word(self.market, 288), self.word(self.market, 264)
         wind_down = Instruction(CORE, bytes([14]), [meta(self.market, "w")])
         resolve = Instruction(CORE, bytes([16]), [meta(self.market, "w")])
@@ -33,12 +33,12 @@ class WindDown(Market):
         self.assertEqual(self.data(self.market)[4], 2)
         self.assertEqual(self.collect(), 10_000)
         self.assertEqual(unpack_from("<2Q", self.data(decision), 168), (100, 100))
-        self.assertEqual(self.word(self.cfg, 304), 19_800)
+        self.assertEqual(self.free_quote(), 19_800)
         self.assertEqual(self.balance(self.cash), 20_000)
         self.vm.warp_to_slot(self.word(decision, 160))
         self.send(self.finalize_ix(decision, proposal))
         self.assertEqual((self.word(decision, 200), self.word(decision, 176)), (VOID, 0))
-        self.assertEqual(self.word(self.cfg, 304), 20_000)
+        self.assertEqual(self.free_quote(), 20_000)
         self.assertEqual(self.supply(), 10_000)
         self.start(20_000)
         # Redeem every user share. The initial, unowned shares are still
@@ -61,14 +61,16 @@ class EmptyReserves(Market):
     """Use another cross-margin buffer target to earn COIN. The fee market has no deposits."""
 
     def _cross_margin_receipt(self):
-        self.fee_market = self.dex, self.market, self.vault, self.cross_margin, self.bankruptcy_buffer, self.reward
-        self.reward = self.key()
+        self.fee_market = (self.dex, self.market, self.vault, self.cross_margin,
+                           self.bankruptcy_buffer, self.claim_authority)
+        self.claim_authority = self.key()
         self._market()
         return super()._cross_margin_receipt()
 
     def _first_claim(self, receipt):
         distributor = super()._first_claim(receipt)
-        self.dex, self.market, self.vault, self.cross_margin, self.bankruptcy_buffer, self.reward = self.fee_market
+        (self.dex, self.market, self.vault, self.cross_margin,
+         self.bankruptcy_buffer, self.claim_authority) = self.fee_market
         return distributor
 
     def test_closed_market_returns_the_budget_to_an_ordinary_epoch(self):
@@ -90,11 +92,9 @@ class EmptyReserves(Market):
         self.vm.warp_to_slot(max(self.word(d, 160), self.vm.get_clock().slot))
         self.send(self.finalize_ix(d, p))
         self.assertEqual(self.word(d, 200), VOID)
-        self.assertEqual(self.word(self.cfg, 304), 20_000)
-        ix = self._funding_ix(1)
-        self.send(ix)
-        self.assertEqual(self.word(ix.accounts[1].pubkey, 48), 20_000)
-        self.assertEqual(self.word(self.cfg, 304), 0)
+        self.assertEqual(self.free_quote(), 20_000)
+        self.start(20_000)
+        self.assertEqual(self.free_quote(), 0)
         self.assertEqual(self.balance(self.cash), 20_000)
         self.assertFalse(self.vm.get_balance(self.market))
 
@@ -102,25 +102,30 @@ class EmptyReserves(Market):
 class Delivery(Market):
     """Each trace starts with a real approval and two independently reserved caps."""
 
-    def approve(self, kind=SET_RATE, prices=(6, 5)):
+    def approve(self, kind=SET_RATE, prices=(6, 5), *, value=None):
         self.kind = kind
         self.watch = self.target
+        if value is None:
+            value = {SET_RATE: 7_500, SET_WEIGHT: 9_000, ADD_TARGET: 2_000}[kind]
         if kind == ADD_TARGET:
-            self.send(Instruction(self.buffer_pools, pack("<B2Q", 7, 0, 0), [
-                meta(self.bankruptcy_buffer, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
-                meta(self.quote), meta(CORE), meta(SYSTEM)]))
+            # A veto closes only the Incentives record. A fresh proposal can
+            # add the very same BufferPools target again.
+            if not self.vm.get_balance(self.bankruptcy_buffer):
+                self.send(Instruction(self.buffer_pools, pack("<B2Q", 7, 0, 0), [
+                    meta(self.bankruptcy_buffer, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
+                    meta(self.quote), meta(CORE), meta(SYSTEM)]))
             self.added = self.watch = address(self.inc, b"inct", self.distributor, self.bankruptcy_buffer)
-            self.proposal = self.propose(kind, 2_000, self.bankruptcy_buffer)
+            self.proposal = self.propose(kind, value, self.bankruptcy_buffer)
             base = self.open_decision_ix(self.proposal)
             self.send(base, reject=True)
             opening = self.ix(24, [*base.accounts[:4], meta(self.distributor), meta(self.bankruptcy_buffer),
-                                   meta(self.added), meta(self.inc)])
+                                   meta(self.added), meta(self.inc), meta(self.cash), meta(TOKEN)])
             self.send(replace(opening, 6, meta(self.target)), reject=True)
             self.send(opening)
             self.original = opening.accounts[0].pubkey
             self.assertEqual(self.data(self.original)[104:136], bytes(self.added))
         else:
-            self.proposal = self.propose(kind, 9_000 if kind == SET_WEIGHT else 7_500)
+            self.proposal = self.propose(kind, value)
             self.original = self.open_decision(self.proposal)
         self.mark = address(self.inc, b"inca", self.distributor, self.proposal)
         self.apply_ix = self.change(self.proposal).apply_instruction(self.alice)
@@ -128,22 +133,29 @@ class Delivery(Market):
         self.send(self.apply_ix, reject=True)
         self.send(self.finalize_ix(self.original, self.proposal))
         self.assertEqual((self.word(self.original, 200), self.data(self.proposal)[4]), (PASS, 1))
-        self.assertEqual((self.word(self.original, 176), self.word(self.cfg, 304)), (100, 9_900))
+        self.assertEqual(self.word(self.proposal, 112), value)
+        self.assertEqual((self.word(self.original, 176), self.free_quote()), (100, 9_900))
         self.deadline = self.word(self.original, 160)
         self.before = self.data(self.distributor), self.data(self.target)
 
+    def activation_epoch(self, slot):
+        # Incentives #458 leaves the configured number of whole epochs
+        # between the epoch of application and the start of activation.
+        return (slot - self.origin) // self.length + self.delay + 1
+
     def schedule(self):
-        epoch = (self.vm.get_clock().slot - self.origin) // self.length + self.delay
+        epoch = self.activation_epoch(self.vm.get_clock().slot)
         self.send(self.apply_ix)
         self.send(self.apply_ix, reject=True)
         number = self.word(self.proposal, 40)
+        value = self.word(self.proposal, 112)
         if self.kind == SET_RATE:
             self.assertEqual(unpack_from("<5Q", self.data(self.distributor), 160),
-                             (10_000, 7_500, epoch, 1, number))
+                             (10_000, value, epoch, 1, number))
         else:
-            weights = (0, 2_000) if self.kind == ADD_TARGET else (8_000, 9_000)
+            active = 0 if self.kind == ADD_TARGET else 8_000
             self.assertEqual(unpack_from("<4Q", self.data(self.watch), 104),
-                             (*weights, epoch, number))
+                             (active, value, epoch, number))
         self.deadline = self.origin + epoch * self.length
         self.scheduled = self.data(self.distributor), self.data(self.watch)
         self.send(self.revoke_ix(self.proposal), reject=True)
@@ -160,7 +172,7 @@ class Delivery(Market):
         self.send(opening)
         self.assertEqual(self.data(self.session)[72:136], bytes(self.counter) + bytes(self.original))
         self.assertEqual(self.word(self.session, 168), 100)
-        self.assertEqual((self.word(self.original, 176), self.word(self.cfg, 304)), (0, 9_900))
+        self.assertEqual((self.word(self.original, 176), self.free_quote()), (0, 9_900))
         self.send(self.open_veto_ix(self.veto(self.proposal)), reject=True)
         self.send(self.release_ix(self.original), reject=True)
         prefix = self.finalize_ix(self.session, self.counter)
@@ -180,12 +192,12 @@ class Delivery(Market):
 
     def release(self, decision, held=100):
         release = self.release_ix(decision)
-        self.assertEqual((self.word(decision, 176), self.word(self.cfg, 304)), (held, 9_900))
+        self.assertEqual((self.word(decision, 176), self.free_quote()), (held, 9_900))
         self.vm.warp_to_slot(self.deadline - 1)
         self.send(release, reject=True)
         self.vm.warp_to_slot(self.deadline)
         self.send(release)
-        self.assertEqual((self.word(decision, 176), self.word(self.cfg, 304)), (0, 9_900 + held))
+        self.assertEqual((self.word(decision, 176), self.free_quote()), (0, 9_900 + held))
         self.send(release, reject=True)
 
     def resolve(self, outcome):
@@ -221,6 +233,12 @@ class Delivery(Market):
         self.resolve(outcome)
         self.release(self.session)
 
+    def pool_ix(self, target, epoch):
+        pool = address(self.inc, b"incp", target, pack("<Q", epoch))
+        return Instruction(self.inc, pack("<BQ", 1, epoch), [
+            meta(self.distributor, "w"), meta(target, "w"), meta(pool, "w"),
+            meta(self.payer, "sw"), meta(SYSTEM)])
+
 
 class SignedDelivery(Delivery):
     def test_rate_stronger_veto_burns_revoke_residual(self):
@@ -246,10 +264,8 @@ class SignedDelivery(Delivery):
         self.schedule()
         target = self.watch if kind == ADD_TARGET else self.target
         epoch = (self.deadline - self.origin) // self.length
-        pool = address(self.inc, b"incp", target, pack("<Q", epoch))
-        opening = Instruction(self.inc, pack("<BQ", 1, epoch), [
-            meta(self.distributor, "w"), meta(target, "w"), meta(pool, "w"),
-            meta(self.payer, "sw"), meta(SYSTEM)])
+        opening = self.pool_ix(target, epoch)
+        pool = opening.accounts[2].pubkey
         self.vm.warp_to_slot(self.deadline - 1)
         self.send(opening, reject=True)
         self.vm.warp_to_slot(self.deadline)
@@ -260,7 +276,7 @@ class SignedDelivery(Delivery):
         self.send(opening, reject=True)
         self.send(self.apply_ix, reject=True)
         self.send(self.release_ix(self.original))
-        self.assertEqual((self.word(self.original, 176), self.word(self.cfg, 304)), (0, 10_000))
+        self.assertEqual((self.word(self.original, 176), self.free_quote()), (0, 10_000))
         self.send(self.release_ix(self.original), reject=True)
 
     def test_rate_governs_real_epoch_pool(self):
@@ -280,21 +296,22 @@ class SignedDelivery(Delivery):
         self.assertLess(self.deadline, application_deadline)
         self.vm.warp_to_slot(self.deadline)
         epoch = (self.deadline - self.origin) // self.length
-        pool = address(self.inc, b"incp", self.target, pack("<Q", epoch))
-        self.send(Instruction(self.inc, pack("<BQ", 1, epoch), [
-            meta(self.distributor, "w"), meta(self.target, "w"), meta(pool, "w"),
-            meta(self.payer, "sw"), meta(SYSTEM)]))
+        self.send(self.pool_ix(self.target, epoch))
         self.assertEqual(unpack_from("<4Q", self.data(self.target), 104), (9_000, 0, 0, 0))
         self.scheduled = self.data(self.distributor), self.data(self.target)
         self.send(replace(self.deliver, 14, meta(self.key())), reject=True)
         self.resolve(VOID)
         self.withdraw(self.session, buyer, coin=0, quote=10)
         self.withdraw(self.session, seller, coin=3, quote=2)
-        self.assertEqual((self.supply(), self.word(self.cfg, 304)), (10_000, 10_000))
+        self.assertEqual((self.supply(), self.free_quote()), (10_000, 10_000))
 
     def test_weight_revoke_at_last_slot(self):
         self.approve(SET_WEIGHT)
+        now = self.vm.get_clock().slot
+        last = now + self.length - 1 - (now - self.origin) % self.length
+        self.vm.warp_to_slot(last)
         self.schedule()
+        self.assertEqual(self.deadline - (last + 1), self.delay * self.length)
         self.challenge()
         self.paired(self.session, 7, 5)
         self.vm.warp_to_slot(self.deadline - 1)
@@ -351,7 +368,7 @@ class SignedDelivery(Delivery):
         buyer, seller = self.matched_veto((7, 5))
         self.vm.warp_to_slot(self.deadline)
         self.resolve(VOID)
-        self.assertEqual((self.word(self.session, 176), self.word(self.cfg, 304)), (0, 10_000))
+        self.assertEqual((self.word(self.session, 176), self.free_quote()), (0, 10_000))
         self.send(self.release_ix(self.session), reject=True)
         self.withdraw(self.session, buyer, coin=0, quote=10)
         self.withdraw(self.session, seller, coin=3, quote=2)

@@ -22,7 +22,7 @@ open Percolator.Conditional.Audit.Custody
 abbrev check := rewardAuthority.storedBump config Percolator.Reward.Rec.Reward.pdaBumpOff
 
 abbrev MoveHandler (length : UInt64) :=
-  PdaSigner (Fin count) → UInt64 → Handler 1 (Fin count) length View Plan
+  PdaSigner (Fin count) → UInt64 → Handler 2 (Fin count) length View Plan
 
 def Ready (d : Create) : Prop :=
   d.Meets (openHandler d.c.slot) ∧ createPosition.address.matchesPda d.inputs = true

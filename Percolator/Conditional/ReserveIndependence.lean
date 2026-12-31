@@ -1,4 +1,5 @@
 import Percolator.Conditional.ReadProofs
+import Percolator.Reward.Proofs.CollectRun
 import LeanSVM.Verify.Simd0460Bridge
 
 /-!
@@ -53,8 +54,9 @@ end General
 
 /- Every local guarded read uses the very same proof as the dispatcher. -/
 
-theorem collectIndependent (s : PdaSigner (Fin 10)) (t : UInt64) :
-    Independent (Funding.collectHandler s t) := of_bounded _ (Reads.collectBounded s t)
+theorem collectIndependent (t : UInt64) :
+    Independent (Percolator.Reward.Handlers.collect t) :=
+  of_bounded _ (Percolator.Reward.Proofs.Collect.bounded t)
 
 theorem openRealmIndependent (s : PdaSigner (Fin Percolator.GovernanceModule.OpenRealm.count)) (t : UInt64) :
     Independent (Percolator.GovernanceModule.OpenRealm.handler s t) := of_bounded _ (Reads.openRealmBounded s t)

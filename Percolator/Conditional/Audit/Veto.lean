@@ -42,7 +42,7 @@ def Outcome (s : Challenge.State) (slot : UInt64) (r : Close.Result) : Prop :=
     (Valid s slot ∧ Revoke s) ∧ s.clock.scheduled = true) ∧
   (¬ Valid s slot → r.outcome = 3 ∧ r.spend = 0 ∧ r.burn = 0) ∧
   (s.clock.slotLimit ≤ slot → r.held = 0 ∧
-    r.remaining.toNat = s.market.available.toNat + s.market.budget.toNat + s.market.veto.toNat)
+    r.committed.toNat + s.market.budget.toNat + s.market.veto.toNat = s.market.committed.toNat)
 
 def Decision : Prop := ∀ (sig : PdaSigner (Fin Challenge.Finish.count)) (s : Challenge.State)
     (slot : UInt64) (r : Close.Result), OnGrid s →

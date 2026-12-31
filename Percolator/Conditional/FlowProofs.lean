@@ -29,13 +29,13 @@ def TicketRow.q (t : TicketRow) : Int :=
 def TicketRow.c (t : TicketRow) : Int :=
   if t.v.buy = 1 then (quantity t.v t.r : Int) else -(quantity t.v t.r : Int)
 
-/-- A ticket pays its fee to rollover in the same computation. -/
+/-- A ticket frees its fee for Reward in the same computation. -/
 theorem posted (t : TicketRow) :
     (t.r.cash.toNat : Int) - t.v.cash.toNat +
-      ((t.r.rollover.toNat : Int) - t.v.rollover.toNat) = t.q ∧
+      ((t.v.committed.toNat : Int) - t.r.committed.toNat) = t.q ∧
     (t.r.stock.toNat : Int) - t.v.stock.toNat = t.c := by
   have p := posting t.ok
-  have fees := p.rollover
+  have fees := p.liability
   by_cases side : t.v.buy = 1
   · obtain ⟨cash, stock⟩ := p.buy side
     simp only [TicketRow.q, TicketRow.c, side, ↓reduceIte]
@@ -118,7 +118,7 @@ theorem cross {bids asks : List TicketRow} (h : Crossing d level peer burn price
   rw [quote, coin]
   omega
 
-/-- A losing ticket transfers no principal. Its fee still enters rollover
+/-- A losing ticket transfers no principal. Its fee still enters Reward
     by posted, regardless of the order in which tickets are processed. -/
 theorem lose (rows : List TicketRow) (lost : ∀ t ∈ rows, t.v.outcome ≠ t.v.world + 1) :
     (rows.map TicketRow.q).sum = 0 ∧ (rows.map TicketRow.c).sum = 0 := by

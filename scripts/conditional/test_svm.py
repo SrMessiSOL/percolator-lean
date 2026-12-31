@@ -10,14 +10,14 @@ import unittest
 if not (Path(__file__).resolve().parents[2] / "build" / "conditional.so").is_file():
     raise unittest.SkipTest("build/conditional.so is required for signed auctions")
 
-from bank import SET_WEIGHT, ConditionalBank, PROGRAM, SYSTEM, TOKEN, PERIOD, address, meta, replace
+from bank import SET_WEIGHT, ConditionalBank, Error, Instruction, PROGRAM, SYSTEM, TOKEN, PERIOD, address, meta, replace
 
 
 PASS, FAIL, VOID = 1, 2, 3
 
 
-class Market(ConditionalBank):
-    """Clients for B. Prices 1..8 map to instruction ticks 0..7."""
+class Terms(ConditionalBank):
+    """Configure a realm with the actual Incentives clock."""
 
     interval = PERIOD
     exception = 0
@@ -27,9 +27,6 @@ class Market(ConditionalBank):
     def setUp(self):
         super().setUp()
         self.terms = address(PROGRAM, b"BTRM", self.realm)
-        self.configure()
-        self.nonce, self.sponsor = 0, self.key()
-        self.vm.airdrop(self.sponsor, 500_000_000)
 
     def configure_ix(self):
         return self.ix(8, [
@@ -40,6 +37,7 @@ class Market(ConditionalBank):
 
     def configure(self):
         self.send(self.configure_ix())
+        self.assertGreaterEqual(self.delay * self.length, self.period + self.length)
         terms = self.data(self.terms)
         self.assertEqual(terms[:4], b"BTRM")
         self.assertEqual(terms[8:136], b"".join(map(bytes, (
@@ -48,16 +46,71 @@ class Market(ConditionalBank):
                          (self.period, self.interval, self.period // self.interval, 1, 1, self.lot, 1,
                           10_000, self.pot, self.veto_pot, self.exception, self.length, self.delay))
 
+
+class SignedDistributorDelay(Terms):
+    def initialize_incentives(self, cfg, auth):
+        # Use the same live realm for both calls. Only the delay changes.
+        bad = self.init_incentives_ix(cfg, auth, 4)
+        failed = self.send(bad, reject=True)
+        self.assertEqual(failed.err().err, Error.InvalidArgument)
+        super().initialize_incentives(cfg, auth)
+
+    def test_two_votes_need_five_epochs(self):
+        self.assertEqual((self.period, self.length, self.delay), (80, 32, 5))
+        self.assertEqual(2 * self.period, self.delay * self.length)
+        self.configure()
+
+
+class SignedFullDelay(Terms):
+    activation_delay = 2
+    period = interval = 16
+
+    def test_both_complete_epochs_count_after_458(self):
+        self.assertLess((self.delay - 1) * self.length, self.period + self.length)
+        self.configure()
+
+
+class SignedExactDelay(Terms):
+    activation_delay = 2
+    period = interval = 32
+
+    def test_vote_and_epoch_fit_exactly(self):
+        self.assertEqual(self.delay * self.length, self.period + self.length)
+        self.configure()
+
+
+class SignedShortDelay(Terms):
+    activation_delay = 1
+    period = interval = 16
+
+    def test_two_short_votes_fit_but_a_vote_plus_an_epoch_exceeds_the_delay(self):
+        self.assertEqual(self.delay * self.length, 2 * self.period)
+        self.assertLess(self.delay * self.length, self.period + self.length)
+        result = self.send(self.configure_ix(), reject=True)
+        self.assertEqual(result.err().err, Error.InvalidArgument)
+        self.assertIsNone(self.vm.get_account(self.terms))
+
+
+class Market(Terms):
+    """Clients for B. Prices 1..8 map to instruction ticks 0..7."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure()
+        self.nonce, self.sponsor = 0, self.key()
+        self.vm.airdrop(self.sponsor, 500_000_000)
+
     def open_decision_ix(self, proposal):
         watch = self.target if self.data(proposal)[5] == SET_WEIGHT else self.distributor
         mark = address(self.inc, b"inca", self.distributor, proposal)
         return self.ix(9, [meta(self.create(304), "sw"), meta(self.terms),
-                           meta(self.cfg, "w"), meta(proposal, "w"), meta(watch), meta(mark)])
+                           meta(self.cfg, "w"), meta(proposal, "w"), meta(watch), meta(mark),
+                           meta(self.cash), meta(TOKEN)])
 
     def open_decision(self, proposal):
         ix = self.open_decision_ix(proposal)
         decision = ix.accounts[0].pubkey
-        available = self.word(self.cfg, 304)
+        available = self.free_quote()
         start = self.vm.get_clock().slot
         self.send(ix)
         data = self.data(decision)
@@ -66,7 +119,7 @@ class Market(ConditionalBank):
         self.assertEqual(unpack_from("<3Q", data, 136),
                          (self.word(proposal, 40), start, start + self.period))
         reserve = (self.pot + self.veto_pot) * (self.period // self.interval)
-        self.assertEqual(self.word(self.cfg, 304), available - reserve)
+        self.assertEqual(self.free_quote(), available - reserve)
         return decision
 
     def prepare(self, op, operator, payer=None):
@@ -111,7 +164,7 @@ class Market(ConditionalBank):
         wallet, vault, mint = ((coin, self.escrow, self.coin) if op in (12, 14)
                                else (quote, self.cash, self.quote))
         return self.ix(op, [
-            meta(self.position(decision, trader), "w"), meta(decision), meta(self.cfg),
+            meta(self.position(decision, trader), "w"), meta(decision), meta(self.cfg, "w"),
             meta(owner, "s"), meta(wallet, "w"), meta(vault, "w"), meta(mint),
             meta(self.reward), meta(TOKEN)], b"" if amount is None else pack("<Q", amount))
 
@@ -122,19 +175,21 @@ class Market(ConditionalBank):
         raw = self.data(position)
         self.assertEqual(raw[:4], b"BPOS")
         self.assertEqual(raw[8:72], bytes(decision) + bytes(trader[0]))
-        before = self.word(self.cfg, 304)
+        before, pending = self.free_quote(), self.word(self.cfg, 312)
         for op, amount, offset in ((11, quote, 72), (12, coin, 80)):
             if amount:
                 old = self.word(position, offset)
                 self.send(self.move_ix(op, decision, trader, amount))
                 self.assertEqual(self.word(position, offset), old + amount)
-        self.assertEqual(self.word(self.cfg, 304), before)
+        self.assertEqual(self.free_quote(), before)
+        self.assertEqual(self.word(self.cfg, 312), pending + quote)
         return position
 
     def withdraw(self, decision, trader, coin, quote):
         """Withdraw the whole balance of each asset and check single use."""
         position = self.position(decision, trader)
         self.assertEqual(unpack_from("<2Q", self.data(position), 72), (quote, coin))
+        free, pending = self.free_quote(), self.word(self.cfg, 312)
         for op, wallet, amount in ((13, trader[2], quote), (14, trader[1], coin)):
             before = self.balance(wallet)
             ix = self.move_ix(op, decision, trader)
@@ -143,6 +198,8 @@ class Market(ConditionalBank):
             self.send(ix, reject=True)
             self.assertEqual(self.balance(wallet), before + amount)
         self.assertEqual(unpack_from("<2Q", self.data(position), 72), (0, 0))
+        self.assertEqual(self.free_quote(), free)
+        self.assertEqual(self.word(self.cfg, 312), pending - quote)
 
     def order_ix(self, decision, book, trader, buy, price, lots):
         return self.ix(16, [
@@ -283,9 +340,13 @@ class RentRefund(Market):
 class SignedAuctions(Market):
     def test_config_binding_deposits_and_orders(self):
         self.send(self.configure_ix(), reject=True)
-        self.send(self.collect_ix(), reject=True)
+        self.assertEqual(self.collect(), 0)
+        self.send(replace(self.collect_ix(), 2, meta(self.reward)), reject=True)
         p = self.propose()
-        self.send(replace(self.open_decision_ix(p), 2, meta(self.create(336), "w")), reject=True)
+        opening = self.open_decision_ix(p)
+        self.send(replace(opening, 2, meta(self.create(328), "w")), reject=True)
+        self.send(replace(opening, 6, meta(self.dest)), reject=True)
+        self.send(replace(opening, 7, meta(SYSTEM)), reject=True)
         d = self.open_decision(p)
         self.assertEqual(unpack_from("<4Q", self.data(d), 168), (100, 100, 1, 1))
         self.send(self.open_decision_ix(p), reject=True)
@@ -322,10 +383,41 @@ class SignedAuctions(Market):
         # The same five atoms cover either principal. Both fee holds are needed.
         self.order(d, no, trader, True, 5, 1)
         self.assertEqual(unpack_from("<6Q", self.data(pos), 88), (5, 5, 0, 0, 2, 2))
-        self.assertEqual(self.word(self.cfg, 304), 9_600)
+        self.assertEqual(self.free_quote(), 9_600)
         self.vm.warp_to_slot(self.word(d, 152))
         self.send(self.order_ix(d, no, trader, True, 1, 1), reject=True)
         self.send(self.finalize_ix(d, p), reject=True)  # opened pair still unprocessed
+
+    def test_direct_quote_surplus_enters_reward_once_alongside_two_holds_and_a_deposit(self):
+        p = self.propose()
+        d = self.open_decision(p)
+        trader = self.user(quote=117)
+        self.deposit(d, trader, quote=17)
+        self.assertEqual((self.free_quote(), self.word(self.cfg, 312)), (9_800, 217))
+
+        # Send 100 directly by SPL transfer, without a Core fee or a B deposit.
+        self.send(Instruction(TOKEN, pack("<BQ", 3, 100), [
+            meta(trader[2], "w"), meta(self.cash, "w"), meta(trader[0], "s")]))
+        self.assertEqual(self.collect(), 0)
+        self.assertEqual(self.free_quote(), 9_900)
+        self.start(9_900)
+        self.assertEqual(self.collect(), 0)
+        self.assertEqual(self.free_quote(), 0)
+        self.send(self.start_ix(), reject=True)
+        self.send(self.open_decision_ix(self.propose()), reject=True)
+        self.assertEqual(unpack_from("<2Q", self.data(d), 168), (100, 100))
+        self.assertEqual(self.word(self.position(d, trader), 72), 17)
+
+        # Settle an empty ordinary auction. The missing books void the decision.
+        self.vm.warp_to_slot(self.word(self.epoch, 88))
+        self.send(self.ix(3, [meta(self.cfg, "w"), meta(self.epoch, "w"), meta(self.reward),
+                               meta(self.escrow, "w"), meta(self.coin, "w"), meta(TOKEN)]))
+        self.assertEqual((self.free_quote(), self.word(self.cfg, 312)), (9_900, 217))
+        self.vm.warp_to_slot(self.word(d, 160))
+        self.send(self.finalize_ix(d, p))
+        self.assertEqual(self.word(d, 200), VOID)
+        self.withdraw(d, trader, coin=0, quote=17)
+        self.assertEqual((self.balance(self.cash), self.free_quote()), (10_100, 10_100))
 
     def test_pass_fifo_burn_and_reward_carry(self):
         p = self.propose()
@@ -361,21 +453,21 @@ class SignedAuctions(Market):
         self.send(finish, reject=True)
         self.assertEqual((self.word(d, 200), self.data(p)[4], self.word(d, 176)), (PASS, 1, 100))
         self.assertEqual((self.supply(), self.balance(self.escrow)), (9_981, 6))
-        self.assertEqual(self.word(self.cfg, 304), 9_805)
+        self.assertEqual(self.free_quote(), 9_805)
         self.send(self.move_ix(13, d, first), reject=True)
         self.send(self.post_ix(d, no, buyer, orders[0][2]), reject=True)
         self.send(self.post_ix(d, yes, first, orders[0][2]), reject=True)
         # Post in reverse order. The last ticket pays despite no fill. Its
         # predecessor pays ceil(21 * 5 / 100) = 2 despite only 17 fills.
         for order, fee in reversed(list(zip(orders, (1, 1, 2, 1, 1, 1)))):
-            free = self.word(self.cfg, 304)
+            free = self.free_quote()
             post = self.post_ix(d, *order)
             self.send(post)
             self.assertEqual(self.word(order[2], 104), 1)
-            self.assertEqual(self.word(self.cfg, 304), free + fee)
+            self.assertEqual(self.free_quote(), free + fee)
             self.send(post, reject=True)
         # Run ordinary Reward while user proceeds and the veto pot still sit
-        # in its vault. Only rollover including the seven fees may be bid for.
+        # in its vault. Only free funds including the seven fees may be bid for.
         free = 9_812
         self.assertEqual(self.balance(self.cash), 10_120)
         self.start(free)
@@ -388,7 +480,8 @@ class SignedAuctions(Market):
         self.send(self.ix(3, [meta(self.cfg, "w"), meta(self.epoch, "w"), meta(self.reward),
                                meta(self.escrow, "w"), meta(self.coin, "w"), meta(TOKEN)]))
         self.assertEqual((self.supply(), self.balance(self.escrow)), (9_971, 6))
-        self.assertEqual(unpack_from("<3Q", self.data(self.cfg), 296), (0, free // 2, free // 2))
+        self.assertEqual(unpack_from("<3Q", self.data(self.cfg), 296), (0, 1, 308 + free // 2))
+        self.assertEqual(self.free_quote(), free // 2)
         self.withdraw(d, buyer, coin=1, quote=93)
         self.withdraw(d, first, coin=0, quote=23)
         self.withdraw(d, last, coin=5, quote=92)
@@ -398,7 +491,8 @@ class SignedAuctions(Market):
                             meta(self.dest, "w"), meta(self.quote), meta(TOKEN)])
         self.send(claim)
         self.assertEqual(self.balances(self.dest, self.cash), (free // 2, free // 2 + 100))
-        self.assertEqual(self.word(self.cfg, 312), 0)
+        self.assertEqual(self.word(self.cfg, 312), 100)  # still reserved for a veto
+        self.assertEqual(self.free_quote(), free // 2)
         self.assertEqual(self.vm.get_balance(receipt) or 0, 0)
 
     def test_better_limit_precedes_an_earlier_ticket(self):
@@ -425,7 +519,7 @@ class SignedAuctions(Market):
         self.withdraw(d, early, coin=1, quote=100)
         self.withdraw(d, later, coin=0, quote=5)
         self.withdraw(d, buyer, coin=2, quote=2)
-        self.assertEqual((self.supply(), self.word(self.cfg, 304)), (9_981, 9_811))
+        self.assertEqual((self.supply(), self.free_quote()), (9_981, 9_811))
         self.assertEqual(self.balances(self.escrow, self.cash), (0, 9_911))
 
     def test_fail_only_the_winning_world_trades(self):
@@ -444,13 +538,13 @@ class SignedAuctions(Market):
         self.assertEqual(unpack_from("<4Q", self.data(d), 264), (21, 6, 7, 1))
         self.send(self.finalize_ix(d, p))
         self.assertEqual((self.word(d, 200), self.data(p)[4], self.word(d, 176)), (FAIL, 0, 0))
-        self.assertEqual((self.supply(), self.word(self.cfg, 304)), (9_999, 9_994))
+        self.assertEqual((self.supply(), self.free_quote()), (9_999, 9_994))
         for order in orders:
             self.send(self.post_ix(d, *order))
         self.withdraw(d, buyer, coin=1, quote=2)
         self.withdraw(d, seller, coin=6, quote=20)
         # Only four charges. The 8-atom offer was above the clearing price.
-        self.assertEqual(self.word(self.cfg, 304), 9_998)
+        self.assertEqual(self.free_quote(), 9_998)
         self.assertEqual(self.balances(self.cash, self.escrow), (9_998, 0))
 
     def test_missing_depth_voids_both_books(self):
@@ -471,7 +565,7 @@ class SignedAuctions(Market):
         self.withdraw(d, seller, coin=4, quote=2)
         self.withdraw(d, buyer, coin=0, quote=10)
         self.assertEqual(self.balances(self.cash, self.escrow), (10_000, 0))
-        self.assertEqual((self.word(self.cfg, 304), self.supply()), (10_000, 10_000))
+        self.assertEqual((self.free_quote(), self.supply()), (10_000, 10_000))
 
     def test_expired_approval_returns_both_pots(self):
         p = self.propose()
@@ -480,7 +574,7 @@ class SignedAuctions(Market):
         self.vm.warp_to_slot(self.word(d, 160))
         self.send(self.finalize_ix(d, p))
         self.assertEqual((self.word(d, 200), self.data(p)[4], self.word(d, 176)), (VOID, 0, 0))
-        self.assertEqual(self.word(self.cfg, 304), 10_000)
+        self.assertEqual(self.free_quote(), 10_000)
 
 
 class RepeatedBooks(Market):
@@ -506,7 +600,7 @@ class RepeatedBooks(Market):
         # The first cross has a provisional two-lot burn. No balance moves yet.
         self.assertEqual(unpack_from("<4Q", self.data(d), 264), (10, 0, 2, 0))
         self.assertEqual((self.supply(), self.balance(self.escrow)), (10_000, 3))
-        self.assertEqual(self.word(self.cfg, 304), 9_600)
+        self.assertEqual(self.free_quote(), 9_600)
         self.send(self.combine_ix(d, yes, no), reject=True)
         self.send(self.finalize_ix(d, proposal), reject=True)
         self.send(self.post_ix(d, *self.orders[0]), reject=True)
@@ -543,7 +637,7 @@ class RepeatedBooks(Market):
             self.send(self.post_ix(d, *order))
         self.withdraw(d, self.buyer, coin=2, quote=0)
         self.withdraw(d, self.seller, coin=0, quote=27)
-        self.assertEqual(self.word(self.cfg, 304), 9_792)
+        self.assertEqual(self.free_quote(), 9_792)
         self.assertEqual(self.balances(self.cash, self.escrow), (9_992, 0))
 
     def test_empty_last_book_refunds_prior_batches(self):
@@ -560,7 +654,7 @@ class RepeatedBooks(Market):
             self.send(self.post_ix(d, *order), reject=True)
         self.withdraw(d, self.buyer, coin=0, quote=15)
         self.withdraw(d, self.seller, coin=5, quote=4)
-        self.assertEqual((self.supply(), self.word(self.cfg, 304)), (10_000, 10_000))
+        self.assertEqual((self.supply(), self.free_quote()), (10_000, 10_000))
         self.assertEqual(self.balances(self.cash, self.escrow), (10_000, 0))
 
 
@@ -574,7 +668,7 @@ class RoundedReserve(Market):
         # At 1000 ppm these pots reserve 4 and 3 atoms, hence 2 and 1 lots.
         self.assertEqual(unpack_from("<4Q", self.data(d), 168), (3_001, 3_000, 2, 1))
         # Free quote covers another proposal alone, never both budgets.
-        self.assertEqual(self.word(self.cfg, 304), 3_999)
+        self.assertEqual(self.free_quote(), 3_999)
         self.send(self.open_decision_ix(self.propose()), reject=True)
         yes, no = self.open_books(d)
         buyer, seller = self.user(0, 10), self.user(1_800, 49)
@@ -593,7 +687,7 @@ class RoundedReserve(Market):
         self.withdraw(d, buyer, coin=3, quote=3)
         self.withdraw(d, seller, coin=3, quote=3_013)
         self.assertEqual(self.balances(self.escrow, self.cash), (0, 7_043))
-        self.assertEqual(self.word(self.cfg, 304), 4_043)
+        self.assertEqual(self.free_quote(), 4_043)
 
 
 if __name__ == "__main__":

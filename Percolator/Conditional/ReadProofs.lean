@@ -15,15 +15,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslPdaExt
 private theorem unrolled {raw expected : Ptr → SolanaM Unit} (e : raw = expected)
     (h : ChecksInside expected) : ChecksInside raw := e.symm ▸ h
 
-theorem collectBounded (s : PdaSigner (Fin 10)) (t : UInt64) :
-    (Funding.collectHandler s t).toUpdateN.Bounded := by
-  dsl_bounded Funding.collectHandler s t
-
-private theorem collectRow : ChecksInside collect := by
-  refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
-  refine .exactly _ _ (.signed _ _ _ _ fun s t => ?_)
-  exact collectBounded s t
-
 theorem openRealmBounded (s : PdaSigner (Fin Percolator.GovernanceModule.OpenRealm.count)) (t : UInt64) :
     (Percolator.GovernanceModule.OpenRealm.handler s t).toUpdateN.Bounded := by
   dsl_bounded Percolator.GovernanceModule.OpenRealm.handler s t
@@ -357,7 +348,7 @@ theorem allRows : ∀ r ∈ rows, ChecksInside r.2 := by
   · exact Percolator.ChecksInside.Reward.submitBidRow
   · exact Percolator.ChecksInside.Reward.settleEpochRow
   · exact Percolator.ChecksInside.Reward.claimQuoteRow
-  · exact collectRow
+  · exact Percolator.ChecksInside.Reward.collectRow
   · exact openRealmRow
   · exact proposeRow
   · exact configureRow

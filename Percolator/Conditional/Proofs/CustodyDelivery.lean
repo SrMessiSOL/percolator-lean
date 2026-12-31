@@ -76,13 +76,14 @@ theorem balances (d : Audit.Finish.Call) (ok : d.ok) :
         Trace m d.committed ds last → History.Linked ds posted →
         Selected v d.c.slot v.limit (gt v.prices.yes v.prices.no) rows →
         (posted ++ pending).Perm rows →
-        free m d.committed = r.remaining.toNat →
-        held m d.committed false = users m d.committed false + v.available.toNat + v.budget.toNat +
-          v.veto.toNat + otherQuote →
+        committed m d.committed = r.committed.toNat →
+        (v.committed.toNat = users m d.committed false + v.budget.toNat +
+          v.veto.toNat + otherQuote ∧ v.committed.toNat ≤ held m d.committed false) →
         held m d.c true = users m d.committed true + otherCoin →
         (Audit.History.tickets ds).Nodup ∧
-        (held m last false : Int) = (users m last false : Int) + free m last +
+        ((committed m last : Int) = (users m last false : Int) +
           r.held.toNat + otherQuote + (pending.map Flow.TicketRow.q).sum ∧
+          committed m last ≤ held m last false) ∧
         (held m last true : Int) =
           (users m last true : Int) + otherCoin + (pending.map Flow.TicketRow.c).sum := by
   obtain ⟨_, _, v, r, read, _, amounts, settled, _, burn⟩ := Finish.effect d ok
@@ -100,11 +101,20 @@ theorem balances (d : Audit.Finish.Call) (ok : d.ok) :
     unfold held
     rw [coinKey]
     exact burn.balance
-  have pool := amounts.rollover
+  obtain ⟨opened, covered⟩ := cashBacked
+  have pool := amounts.balance
+  have within := amounts.cap
+  have retained : r.held.toNat ≤ v.veto.toNat := by
+    rw [amounts.held]
+    split
+    · exact Nat.le_refl _
+    · exact Nat.zero_le _
+  have enough := CustodyHistory.slackEq m _ _ _ trace
+  unfold slack at enough
   rw [quoteFlows] at quote
   rw [coinFlows] at coin
   simp only [gap, Bool.false_eq_true, ↓reduceIte] at quote coin
-  constructor <;> omega
+  exact ⟨⟨by omega, by omega⟩, by omega⟩
 
 #print axioms balances
 

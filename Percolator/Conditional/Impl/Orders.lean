@@ -125,7 +125,8 @@ open Place in
 @[inline] def placeHandler (_ : UInt64) : Handler 3 (Fin count) 25 Submission Reservation where
   targets := vec3 book position ticket
   specs := [(book, Book.account { writable := true }), (position, Position.account { writable := true }),
-    (ticket, Prepared.accountOf Ticket.size { writable := true }), (decision, Session.account {}), (terms, Terms.account {}),
+    (ticket, Prepared.accountOf Ticket.size { writable := true }),
+    (decision, Session.account {}), (terms, Terms.account {}),
     (user, {signer := true})]
   distinct := [(book, position), (book, ticket), (position, ticket)]
   errAlias := Err.invalidArgument
@@ -147,10 +148,10 @@ structure Sealed where
   (price level volume burn : UInt64)
   (lot rate : UInt64)
   (buy tick lots prior : UInt64)
-  (cash stock pending rollover : UInt64)
+  (cash stock pending committed : UInt64)
 
 structure Posted where
-  (cash stock pending rollover : UInt64)
+  (cash stock pending committed : UInt64)
   (fill fee : UInt64)
 
 open Post in
@@ -172,7 +173,7 @@ open Post in
     ← Terms.q.lot terms, ← Terms.q.feeRate terms,
     ← Ticket.q.buy ticket, ← Ticket.q.tick ticket, ← Ticket.q.lots ticket, ← Ticket.q.prior ticket,
     ← Position.q.cash position, ← Position.q.stock position, ← Position.q.pending position,
-    ← Percolator.Reward.Rec.Reward.q.rollover config⟩
+    ← Percolator.Reward.Rec.Reward.q.pendingClaims config⟩
 
 @[noinline] def eligible (buy : Bool) (index level : UInt64) : Bool :=
   if buy then level <= index else index <= level
@@ -186,7 +187,7 @@ open Post in
   let chargeable := Depth.pick accepts v.lots 0
   let notional ← Scalar.mulDiv chargeable v.price 1
   let fee ← charge notional v.rate
-  let rollover ← Scalar.add v.rollover fee
+  let committed ← Scalar.sub v.committed fee
   let pending ← Scalar.sub v.pending 1
   -- Unfilled eligible and losing orders still pay. Only winners trade.
   let executable := Depth.pick (v.outcome == v.world + 1) chargeable 0
@@ -200,7 +201,7 @@ open Post in
   let cash ← Scalar.add debited (Depth.pick buy 0 payment)
   let sold ← Scalar.sub v.stock (Depth.pick buy 0 quantity)
   let stock ← Scalar.add sold (Depth.pick buy quantity 0)
-  return ⟨cash, stock, pending, rollover, fill, fee⟩
+  return ⟨cash, stock, pending, committed, fill, fee⟩
 
 open Post in
 @[inline] def postHandler (_ : UInt64) : Handler 3 (Fin count) 1 Sealed Posted where
@@ -215,7 +216,7 @@ open Post in
   fields := fun i _ _ t => vec3
     (Position.set [.cash t.cash, .stock t.stock, .pending t.pending])
     (Ticket.set [.done 1])
-    (Percolator.Reward.Rec.Reward.set [.rollover t.rollover]) i
+    (Percolator.Reward.Rec.Reward.set [.pendingClaims t.committed]) i
   event := fun v _ b => ⟨20, v.world, b.fill, b.fee, b.pending⟩
 
 end Orders

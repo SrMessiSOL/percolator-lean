@@ -12,8 +12,8 @@ import Percolator.Conditional.Impl.Layout
 # Conditional auction collateral
 
 A single position at the canonical address for a decision and trader
-backs the orders of both outcomes. Deposits increase only this position.
-They never increase the free quote available to ordinary Reward auctions.
+backs the orders of both outcomes. The quote obligation follows the
+position, leaving ordinary Reward auctions the same free quote.
 
 After resolution, post all orders before withdrawing either asset. A void
 decision authorizes full refunds without posting any of its orders.
@@ -25,7 +25,7 @@ set_option autoImplicit false
 namespace Percolator.Conditional
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslGenericEntry
-open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMultiWrite
+open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslBranch
 
 namespace Custody
 
@@ -70,9 +70,11 @@ structure View where
   (balance requested : UInt64)
   (outcome pending deadline : UInt64)
   (decimals bump : UInt8)
+  coin : Bool
+  claims : UInt64
 
 structure Plan where
-  (amount balance : UInt64)
+  (amount balance claims : UInt64)
 
 @[inline] def rewardAuthority : PdaCheck (Fin count) where
   tag := Percolator.Reward.TAG_REW_AUTH
@@ -103,25 +105,27 @@ structure Plan where
   if payOut then
     Scalar.require (v.outcome == 3 || ((v.outcome == 1 || v.outcome == 2) && v.pending == 0)) badAccount
     Scalar.require (0 < v.balance) Err.invalidArgument
-    return ⟨v.balance, 0⟩
+    let claims ← Scalar.sub v.claims (if v.coin then 0 else v.balance)
+    return ⟨v.balance, 0, claims⟩
   else
     Scalar.require (v.outcome == 0 && slot < v.deadline) badAccount
     Scalar.require (0 < v.requested) Err.invalidArgument
     let total ← Scalar.add v.balance v.requested
-    return ⟨v.requested, total⟩
+    let claims ← Scalar.add v.claims (if v.coin then 0 else v.requested)
+    return ⟨v.requested, total, claims⟩
 
 /-- The opcode fixes the asset, the allowed direction and the balance word.
     The instruction never supplies an outgoing amount or an arbitrary recipient. -/
-@[inline] def handler {l : UInt64} (op : UInt64) (payOut : Bool)
+@[inline] def handler {l : UInt64} (op : UInt64) (coin payOut : Bool)
     (mintOff vaultOff balanceOff : UInt64) (quantity : Query (Fin count) l.toNat UInt64)
-    (sig : PdaSigner (Fin count)) (_ : UInt64) : Handler 1 (Fin count) l View Plan where
-  targets := fun _ => position
+    (sig : PdaSigner (Fin count)) (_ : UInt64) : Handler 2 (Fin count) l View Plan where
+  targets := vec2 position config
   specs := [(position, Position.account { writable := true }), (decision, Session.account {}),
-    (config, Percolator.Reward.Rec.Reward.account {}), (user, { signer := true }),
+    (config, Percolator.Reward.Rec.Reward.account { writable := true }), (user, { signer := true }),
     (wallet, { writable := true, owner := .account token, minSize := 165, exactSize := some 165 }),
     (vault, { writable := true, owner := .account token, minSize := 165, exactSize := some 165 }),
     (mint, { owner := .account token, minSize := 82, exactSize := some 82 })]
-  distinct := [(wallet, vault)]
+  distinct := [(position, config), (wallet, vault)]
   errAlias := Err.invalidArgument
   read := do
     check ((← ixLen) == l) Err.invalidInstructionData
@@ -136,16 +140,23 @@ structure Plan where
     check (← same (.field vault 0) (.account mint)) badAccount
     check (← same (.field vault 32) (.account authority)) badAccount
     return ⟨← word position balanceOff, ← quantity, ← Session.q.outcome decision,
-      ← Position.q.pending position, ← Session.q.endSlot decision, ← byte mint 44, sig.bump⟩
+      ← Position.q.pending position, ← Session.q.endSlot decision, ← byte mint 44, sig.bump,
+      coin, ← word config Percolator.Reward.Rec.Reward.pendingClaimsOff⟩
   compute := transferPlan payOut
-  fields := fun _ _ _ t => Writes.put balanceOff t.balance .nil
+  fields := fun i _ _ t => vec2 (Writes.put balanceOff t.balance .nil)
+    (Writes.put Percolator.Reward.Rec.Reward.pendingClaimsOff t.claims .nil) i
   after := fun v _ t p => if payOut then withdraw.run v t p else deposit.run v t p
   event := fun _ slot t => ⟨op, t.amount, t.balance, slot, 0⟩
 
-@[inline] def putQuote := handler (l := 9) 11 false Percolator.Reward.Rec.Reward.quoteMintOff Percolator.Reward.Rec.Reward.quoteVaultOff Position.cashOff (arg 1)
-@[inline] def putCoin := handler (l := 9) 12 false Percolator.Reward.Rec.Reward.targetMintOff Percolator.Reward.Rec.Reward.targetEscrowOff Position.stockOff (arg 1)
-@[inline] def takeQuote := handler (l := 1) 13 true Percolator.Reward.Rec.Reward.quoteMintOff Percolator.Reward.Rec.Reward.quoteVaultOff Position.cashOff (Query.pure 0)
-@[inline] def takeCoin := handler (l := 1) 14 true Percolator.Reward.Rec.Reward.targetMintOff Percolator.Reward.Rec.Reward.targetEscrowOff Position.stockOff (Query.pure 0)
+open Percolator.Reward.Rec (Reward)
+@[inline] def putQuote := handler (l := 9) 11 false false Reward.quoteMintOff Reward.quoteVaultOff
+  Position.cashOff (arg 1)
+@[inline] def putCoin := handler (l := 9) 12 true false Reward.targetMintOff Reward.targetEscrowOff
+  Position.stockOff (arg 1)
+@[inline] def takeQuote := handler (l := 1) 13 false true Reward.quoteMintOff Reward.quoteVaultOff
+  Position.cashOff (Query.pure 0)
+@[inline] def takeCoin := handler (l := 1) 14 true true Reward.targetMintOff Reward.targetEscrowOff
+  Position.stockOff (Query.pure 0)
 
 end Move
 end Custody

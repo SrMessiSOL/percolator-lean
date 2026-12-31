@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**108 of 108 operations are done.**
+**109 of 109 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -17,24 +17,25 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 24 of 24 | 4,187 | 4,265 |
-| BufferPools | 9 of 9 | 1,001 | 1,198 |
-| Governance | 10 of 10 | 816 | 714 |
-| Incentives | 14 of 14 | 1,725 | 1,210 |
-| Reward | 5 of 5 | 1,124 | 1,235 |
-| OracleAdapter, EwmaOracle | 5 of 5 | 2,057 | 1,284 |
-| PropAmm, LimitBook | 10 of 10 | 2,047 | 1,228 |
-| Conditional | 31 of 31 | 3,557 | 2,182 |
-| **All finished** | | **12,830** | **13,316** |
+| Core | 24 of 24 | 4,196 | 4,344 |
+| BufferPools | 9 of 9 | 998 | 1,199 |
+| Governance | 10 of 10 | 828 | 723 |
+| Incentives | 14 of 14 | 1,752 | 1,392 |
+| Reward | 6 of 6 | 1,189 | 1,332 |
+| OracleAdapter, EwmaOracle | 5 of 5 | 2,029 | 1,295 |
+| PropAmm, LimitBook | 10 of 10 | 2,042 | 1,229 |
+| Conditional | 31 of 31 | 3,617 | 2,217 |
+| **All finished** | | **12,923** | **13,731** |
 
-For comparison, their proofs, which nobody has to read: 196,310 lines.
+For comparison, their proofs, which nobody has to read: 201,495 lines.
 <!-- end lines -->
 
 ## The operations
 
-The [first full round for Conditional](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52876341164)
-checked all 31 handlers. See the [audit guide](docs/conditional-reward.md#verification-scope)
-for the five shared Reward instructions, the 26 additional instructions and the limits of the compiler checks.
+Conditional uses the six Reward handlers directly. The [audit guide](docs/conditional-reward.md#verification-scope)
+covers the other 25 instructions and the limits of the compiler checks. The
+[first full round](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52876341164) predates the separate
+Reward claim address and the move to vault-based accounting.
 
 An operation is **done** when all of this holds:
 
@@ -87,7 +88,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 24 | DepositBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Core 25 | WithdrawBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Core 26 | CloseMarket | yes | - | 058f2d7b | all |
-| Core 27 | CloseEmptied | yes | - | 86970a2e | all |
+| Core 27 | CloseEmptied | yes | - | eaf0f58f | all |
 | BufferPools 0 | InitPool | yes | - | 058f2d7b | all |
 | BufferPools 1 | Deposit | yes | - | 058f2d7b | all |
 | BufferPools 2 | Withdraw | yes | - | 058f2d7b | all |
@@ -126,12 +127,13 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Reward 2 | SubmitBid | yes | - | 058f2d7b | all |
 | Reward 3 | SettleEpoch | yes | - | 058f2d7b | all |
 | Reward 4 | ClaimQuote | yes | - | 058f2d7b | all |
+| Reward 5 | Collect | yes | - | - | all; Works if Core accepts the call |
 | Conditional 0 | InitReward | yes | - | 748a8aab | same result as Reward |
 | Conditional 1 | StartEpoch | yes | - | 748a8aab | same result as Reward |
 | Conditional 2 | SubmitBid | yes | - | 748a8aab | same result as Reward |
 | Conditional 3 | SettleEpoch | yes | - | 748a8aab | same result as Reward |
 | Conditional 4 | ClaimQuote | yes | - | 748a8aab | same result as Reward |
-| Conditional 5 | Collect | yes | - | 748a8aab | all, Works under Collect.Ready |
+| Conditional 5 | Collect | yes | - | - | same result as Reward |
 | Conditional 6 | OpenRealm | yes | - | 748a8aab | all |
 | Conditional 7 | Propose | yes | - | 748a8aab | all |
 | Conditional 8 | Configure | yes | - | 748a8aab | all, Works with payable rent and nonexecutable accounts |

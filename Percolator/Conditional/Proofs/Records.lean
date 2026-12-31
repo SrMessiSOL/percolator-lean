@@ -14,5 +14,6 @@ svm_record_theorems Position
 svm_record_theorems Ticket
 svm_record_theorems Session
 svm_record_theorems Terms
+svm_record_theorems Percolator.Reward.Rec.Reward
 
 end Percolator.Conditional

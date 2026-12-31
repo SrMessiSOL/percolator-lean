@@ -32,19 +32,20 @@ theorem finalBalances : FinalBalances := by
   obtain ⟨v, r, read, amounts, burn, balances⟩ := BooksHistory.vaultBalances d ok
   refine ⟨v, r, read, amounts, burn, ?_⟩
   intro m last ds rows posted quote coin c o p program session reward vault
-    funded path outside budget veto available closed trace same perm
+    funded path outside budget veto observed closed trace same perm
   have allRows : (posted ++ []).Perm rows := by simpa only [List.append_nil] using perm
-  obtain ⟨once, cash, stock⟩ := balances m last ds rows posted [] quote coin
+  obtain ⟨once, ⟨cash, covered⟩, stock⟩ := balances m last ds rows posted [] quote coin
     program session reward vault trace (matchInputs same) closed allRows c o p
-    funded path outside budget veto available
+    funded path outside budget veto observed
   simp only [List.map_nil, List.sum_nil, Int.add_zero] at cash stock
-  exact ⟨once, by omega, by omega⟩
+  exact ⟨once, ⟨by omega, covered⟩, by omega⟩
 
 theorem burnAndCancel : BurnAndCancel := by
-  intro d s r rows active frame registered closed
+  intro d s r rows active registered closed
+  have frame := ReachableBurn.observedFrame active.2.1
   obtain ⟨spent, escrow, supply⟩ := BooksHistory.vetoBalances d s r active frame registered.1 closed
   exact ⟨spent, escrow, supply,
-    GovernanceIncentives.effect d s r (.inr ⟨active, frame⟩) registered⟩
+    GovernanceIncentives.effect d s r (.inr active) registered⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Conditional.Proofs.SettlementHistory."
 

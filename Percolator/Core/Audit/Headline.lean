@@ -1,5 +1,6 @@
 import LeanSVM.Verify.PromiseHistory
 import Percolator.Core.Audit.CreateMarket
+import Percolator.Core.Audit.Cranks
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Program
 import Percolator.OnlyItSigns
@@ -39,9 +40,9 @@ trader runs.
        my gain - (totalPosPnl - realizedPool), or nothing if that is not above 0
    What is not paid stays booked for me (`PortfolioText.GainsPaidOrKept`). Until it is paid it counts as credit for
    opening, up to what its market can pay now, and never for a withdrawal.
-2. ISOLATION. A market pays only out of its own money. When a loser cannot pay, its bankruptcy buffer pays; when that is
-   empty, it winds down. A portfolio with no position in it is not touched, except one that a bankruptcy emptied:
-   anybody may close it and keep its rent (`CloseEmptied`).
+2. ISOLATION. A market pays only out of its own money. When a loser cannot pay, its bankruptcy buffer pays; a bankruptcy
+   ends the market only if its bankruptcy buffer is empty afterwards: then it winds down. A portfolio with no position
+   in it is not touched, except one that a bankruptcy emptied: anybody may close it and keep its rent (`CloseEmptied`).
 NO FREE RIDE. Below its required margin, anybody can take a position over. Once less than one price step is left at
    stake, anybody can close it (`Takeover.Works`, sentence 2, with `CanBeTaken`; `CloseThin.NoFreeRide`).
    A takeover needs a lock that is not full, and too little money and unpaid gain behind it (`CanBeTaken`); money or a
@@ -49,8 +50,9 @@ NO FREE RIDE. Below its required margin, anybody can take a position over. Once 
    of its margin. It also needs somebody with the money for it.
    A close (Op 12) needs no money. It happens only if no money is left free and the position has no unpaid gain. "One
    price step" is the smaller of one price step and the takeover fee, of the position's value. The price is young, and
-   the market would not end with it. The lock goes to the market's bankruptcy buffer and the other side gives up as many
-   contracts, as at a bankruptcy. A lock this small is far below three fifths of the margin, so 1a and 1b stay true.
+   the close does not leave the bankruptcy buffer empty. The lock goes to that bankruptcy buffer and the other side
+   gives up as many contracts, as at a bankruptcy. A lock this small is far below three fifths of the margin, so 1a and
+   1b stay true.
 3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`: the call succeeds
    exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
 4. SAFE POOLS. Only price risk costs a market's capital, no trader's trick. The bankruptcy buffer pays only the part of
@@ -68,6 +70,12 @@ NO FREE RIDE. Below its required margin, anybody can take a position over. Once 
    pay a part. When a market is resolved, every unpaid gain gets the same share of what is in the pool. The pool holds
    what losers and the bankruptcy buffer paid in and no winner has got yet, less what repaid the loan. Cross-margin
    buffer that was not lent is not shared out.
+
+FUNDING HAS A CEILING (4j). Example: a position of $10,000, a funding cap of 0.1%. Over 72,000 slots (8 hours at 400 ms
+a slot) funding costs at most $10, or a little more if the price rises on the way, plus what the market already owed
+when I started. The rule: over any time, funding costs a contract at most the market's cap for that time, on the highest
+price of that time, plus what was owed at the start. The cap is the smaller of the funding cap and `maxMoveBps`. NOT
+COVERED: a market in which a bankruptcy has cut a side.
 
 A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it without its owner's signature, in Op 23. In every
 other call 1a, 1b and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
@@ -466,6 +474,40 @@ positions leave. Negative if that is not enough for its loss. -/
 def ownMoney (c : Chain) (p : Pubkey) (l : Rec.Leg) : Int :=
   (portfolioAt c p).capital.toNat - (((positions c p).map (shortBy c)).sum - shortBy c l : Nat) + l.lockedMm.toNat +
     booked c l
+
+/-- 1 for the long side, -1 for the short side: above 0, what is owed in funding is paid by the longs. -/
+def sideSign (side : UInt8) : Int := if side = SIDE_LONG then 1 else -1
+/-- What funding has taken from one contract of this side, in index units (10,000 are one unit of price), plus a
+    number that stays the same all the market's life: only the change from one time to a later one says something. Below
+    0 it has given. While no side is cut, the index of a side moves with the price and with funding only (`Cranks`,
+    `Price.gain`), so this is the price minus the index. -/
+def fundingTaken (m : Rec.Market) (side : UInt8) : Int :=
+  sideSign side * (K_SCALE.toNat * m.markPrice.toNat : Nat) - (index m side).toNat
+/-- What this side owes at `slot` and has not been charged yet, in premium-slots (`Funding.owedAt`). It is what the
+    price moves of earlier updates left no room for, and the premium of every slot since the last price. -/
+def fundingOwedBy (m : Rec.Market) (side : UInt8) (slot : Nat) : Int := max (sideSign side * Funding.owedAt m slot) 0
+
+/-- **4j. Funding has a ceiling.** Over any history, with whatever trades and however many or few price updates: what
+    funding takes from a contract is at most the highest price of that time, times what was owed at the start plus the
+    largest premium (`Funding.top`: the smaller of the funding cap and `maxMoveBps`) for every slot that passed.
+    `Cranks.Price.perUnit` turns premium-slots times a price into index units.
+    What is owed at the start is paid on top. It is what to look at before opening: all four numbers for it are in the
+    market's account. After a price update whose move left room for all of it, what stays owed is worth less than one
+    index unit per contract. A price update needs the market's price key; where that key is an oracle program of this
+    repository, anybody can send one. After a long time without a price, what is owed can be up to twenty times what the
+    cap charges in 8 hours (`Positions.Limits`).
+    This is about what funding takes through the index. What a position is charged when it is settled is rounded to the
+    smallest units of money, which this sentence does not count.
+    ASSUMED: no side is cut. After a bankruptcy has cut one, a unit on it is charged less at each update (`Cranks`,
+    `Price.exact`), and this sentence says nothing about the market any more. -/
+def FundingUnderTheCap : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry)
+  (highest : Nat) (side : UInt8), Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
+  HistoryPath (fun a e b => EntryStep dep a e b ∧ Uncut (marketAt a k) ∧ (marketAt a k).markPrice.toNat ≤ highest)
+    c es c' →
+  MarketOf c' dep.progId dex k → (marketAt c' k).marketId = (marketAt c k).marketId →
+  (fundingTaken (marketAt c' k) side - fundingTaken (marketAt c k) side) * (Cranks.Price.perUnit : Int) ≤
+    highest * (fundingOwedBy (marketAt c k) side c.slot.toNat +
+      (Funding.top (marketAt c k) * (c'.slot.toNat - c.slot.toNat) : Nat))
 
 /-- **1b.** A call without me succeeds, and my paid money with the results that count covers all my maintenance
     margins. Then each position of mine that holds contracts in an active market is still there

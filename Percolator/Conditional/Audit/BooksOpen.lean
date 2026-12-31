@@ -33,15 +33,17 @@ def Funded (v : View) (slot : UInt64) (r : Plan) : Prop :=
   ∃ budget : UInt64, budget.toNat = v.proposalPot.toNat * v.batches.toNat ∧
   ∃ held : UInt64, held.toNat = v.vetoPot.toNat * v.batches.toNat ∧
   ∃ total : UInt64, total.toNat = budget.toNat + held.toNat ∧
-  ∃ remaining : UInt64, remaining.toNat + total.toNat = v.available.toNat ∧
+  ∃ committed : UInt64, committed.toNat = v.committed.toNat + total.toNat ∧
+  ∃ covered : UInt64, covered.toNat = committed.toNat + v.active.toNat ∧ covered ≤ v.balance ∧
   ∃ proposalLots, VirtualBid v.proposalPot v.rate v.lot proposalLots ∧
   ∃ vetoLots, VirtualBid v.vetoPot v.rate v.lot vetoLots ∧
-    (⟨deadline, budget, held, proposalLots, vetoLots, remaining⟩ : Plan) = r
+    (⟨deadline, budget, held, proposalLots, vetoLots, committed⟩ : Plan) = r
 
 def Accounted (v : View) (r : Plan) : Prop :=
   r.budget.toNat = v.proposalPot.toNat * v.batches.toNat ∧
   r.held.toNat = v.vetoPot.toNat * v.batches.toNat ∧
-  r.remaining.toNat + r.budget.toNat + r.held.toNat = v.available.toNat
+  r.committed.toNat = v.committed.toNat + r.budget.toNat + r.held.toNat ∧
+  r.committed.toNat + v.active.toNat ≤ v.balance.toNat
 
 variable {n : Nat} {op : UInt8} (d : Attempt dispatch op n)
 
@@ -54,7 +56,7 @@ def Opened (decision config proposal : Fin n) (v : View) (r : Plan) : Prop :=
   Accounted v r ∧ WroteBut d.c d.committed d.pid
     [(d.key decision, (initSession v.termsKey v.rewardKey v.proposalKey v.watchKey
       v.number d.c.slot v.endSlot r.deadline r.budget r.held r.virtual r.vetoVirtual).words),
-     (d.key config, [(Reward.rolloverOff, r.remaining)]),
+     (d.key config, [(Reward.pendingClaimsOff, r.committed)]),
      (d.key proposal, (GovProposal.set [.word0 PROPOSAL 0 v.kind v.targetKind 2]).words)] []
 
 def Change.Allowed (d : Change) : Prop :=

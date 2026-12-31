@@ -53,7 +53,7 @@ def Valid (v : Funding.View) (batches : UInt64) : Prop :=
   ∃ span : UInt64, span.toNat = v.step.toNat * 7 ∧
   ∃ high : UInt64, high.toNat = v.low.toNat + span.toNat ∧
   ∃ margin : UInt64, margin.toNat = v.period.toNat + v.epoch.toNat ∧
-  ∃ available : UInt64, available.toNat = (v.delay - 1).toNat * v.epoch.toNat ∧
+  ∃ available : UInt64, available.toNat = v.delay.toNat * v.epoch.toNat ∧
   margin ≤ available ∧ (0 < n ∧ n * v.interval = v.period) ∧ (0 < v.pot ∧ 0 < v.veto) ∧
   ∃ total : UInt64, total.toNat = v.pot.toNat + v.veto.toNat ∧
   ∃ both : UInt64, both.toNat = total.toNat * n.toNat ∧ n = batches

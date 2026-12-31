@@ -36,8 +36,8 @@ def Quote (v : Close.View) (slot : UInt64) (r : Close.Result) : Prop :=
     ∃ unspent : UInt64, unspent.toNat + cost.toNat = v.budget.toNat ∧
     ∃ both : UInt64, both.toNat = unspent.toNat + v.veto.toNat ∧
     ∃ free : UInt64, free.toNat + held.toNat = both.toNat ∧
-    ∃ remaining : UInt64, remaining.toNat = v.available.toNat + free.toNat ∧
-      (⟨outcome, cost, burn, remaining, held⟩ : Close.Result) = r
+    ∃ committed : UInt64, committed.toNat + free.toNat = v.committed.toNat ∧
+      (⟨outcome, cost, burn, committed, held⟩ : Close.Result) = r
 
 def Allowed (d : Call) : Prop :=
   1 ≤ d.ix.size ∧ d.metas.length = count ∧ d.Distinct ∧ gate.matchesPda d.inputs = true ∧
