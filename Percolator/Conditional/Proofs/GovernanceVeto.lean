@@ -48,7 +48,11 @@ theorem stages (sig : PdaSigner (Fin count)) (s : Challenge.State)
       (if Challenge.deliver r.outcome s.clock.scheduled then
         (Challenge.revoke (opcode s)).toAfter s slot r p mid = .ok () done
        else mid = done) := by
-  change (firstStage sig s slot r p >>= fun _ => lastStage s slot r p) before = .ok () done at step
+  have seq : (Challenge.finish sig slot).after s slot r p =
+      (firstStage sig s slot r p >>= fun _ => lastStage s slot r p) := by
+    cases paid : (r.burn != 0) <;>
+      simp only [Challenge.finish, firstStage, lastStage, paid, Bool.false_eq_true, ↓reduceIte] <;> rfl
+  rw [seq] at step
   obtain ⟨⟨⟩, mid, one, two⟩ := (LeanSVM.Verify.bind_ok_iff ..).mp step
   refine ⟨mid, ?_, ?_⟩
   · unfold firstStage at one

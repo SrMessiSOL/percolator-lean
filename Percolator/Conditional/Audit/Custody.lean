@@ -67,6 +67,7 @@ structure Bound (coin : Bool) : Prop where
   escrow : (if coin then (reward d).before.targetEscrow else (reward d).before.quoteVault) = d.key vault
   walletOwner : (d.c.acctOrEmpty (d.key wallet)).splOwner = d.key user
   vaultOwner : (d.c.acctOrEmpty (d.key vault)).splOwner = d.key authority
+  funded : (d.c.acctOrEmpty (d.key vault)).lamports ≠ 0
 
 def Units (c : Chain) (i : Fin count) : Nat := (c.acctOrEmpty (d.key i)).splAmount.toNat
 

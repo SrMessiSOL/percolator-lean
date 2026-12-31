@@ -51,6 +51,7 @@ def view (coin out : Bool) : View :=
 
 private theorem seen {v : View} (coin out : Bool)
     (signed : d.key user ∈ d.sg) (pda : gate.matchesPda d.inputs = true)
+    (funded : (d.c.acctOrEmpty (d.key vault)).lamports ≠ 0)
     (read : (move op coin out (gate.signer d.inputs) d.c.slot).read.eval d.inputs = .ok v) :
     Bound d coin ∧ d.ix.size = (size out).toNat ∧ v = view d coin out := by
   have qty : (quantity out).eval d.inputs = .ok (if out then 0 else byteArrayReadU64 d.ix 1) := by
@@ -58,7 +59,7 @@ private theorem seen {v : View} (coin out : Bool)
   query_ok [move, handler, DslPubkeyQuery.requireKeyEqConst_eval_ok_iff, Position.q.decision, Position.q.user,
     Session.q.reward, Session.eval_q.outcome, Position.eval_q.pending, Session.eval_q.endSlot, qty] at read
   obtain ⟨len, _, market, owner, budget, asset, escrow, _, walletOwner, _, vaultOwner, rfl⟩ := read
-  refine ⟨⟨signed, pda, market, owner, budget, ?_, ?_, walletOwner, vaultOwner⟩, ?_, ?_⟩
+  refine ⟨⟨signed, pda, market, owner, budget, ?_, ?_, walletOwner, vaultOwner, funded⟩, ?_, ?_⟩
   · cases coin <;> exact asset
   · cases coin <;> exact escrow
   · cases out
@@ -124,7 +125,9 @@ theorem delivered (coin out : Bool)
   have record : IsRecord (trader d).old d.pid Position.size Position.marker :=
     ((d.sat_record position (Position.account {writable := true}) (size := Position.size)
       (marker := Position.marker) rfl rfl rfl rfl (by decide)).mp (specs _ (.head _))).2.2
-  obtain ⟨bindings, len, rfl⟩ := seen d coin out signed pda sent.read
+  have funded : (d.c.acctOrEmpty (d.key vault)).lamports ≠ 0 :=
+    (specs _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))).lamports rfl
+  obtain ⟨bindings, len, rfl⟩ := seen d coin out signed pda funded sent.read
   have wrote : WroteBut d.c d.committed d.pid
       [(d.key position, [(offset coin, r.balance)])] [d.key (source out), d.key (destination out)] := by
     cases out <;> exact sent.wrote
