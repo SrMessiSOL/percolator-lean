@@ -199,4 +199,21 @@ theorem tokenFrame (d : Call) (s : Challenge.State) (r : Close.Result)
   · exact outside (.inl onStack)
   · exact outside (.inr ⟨i, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ listed), unique, hit⟩)
 
+/-- The observed writable targets and distinct metas suffice for the burn frame. -/
+theorem observedFrame {d : Call} {s : Challenge.State} {r : Close.Result} (obs : Observed d s r) :
+    TokenFrame d s r := by
+  obtain ⟨n, apart, _, specs, _⟩ := obs
+  have setup : StrictInput.Prefix count d.c d.metas d.sg d.ix d.pid := by
+    refine ⟨d.fits, ?_⟩
+    rw [List.take_of_length_le (Nat.le_of_eq n)]
+    exact apart
+  refine tokenFrame d s r n apart (fun i => setup.full _ i.isLt) ?_
+  intro i at_
+  obtain ⟨j, rfl⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp at_
+  match j with
+  | 0 => exact (specs _ (.head _)).writable rfl
+  | 1 => exact (specs _ (.tail _ (.tail _ (.head _)))).writable rfl
+  | 2 => exact (specs _ (.tail _ (.tail _ (.tail _ (.head _))))).writable rfl
+  | 3 => exact (specs _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))).writable rfl
+
 end Percolator.Conditional.Proofs.ReachableBurn

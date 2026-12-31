@@ -46,11 +46,11 @@ open Percolator.Conditional.Audit.GovernanceIncentives
 
 /-- When a winning veto burns COIN and cancels a scheduled change, the
 same committed call accounts for the winning orders and the cancellation.
-The SPL frame and the identity of the deployed distributor are explicit.
+The configured distributor runs the deployed Incentives entrypoint.
 For a new target, the close and rent refund describe the inner call. -/
 def BurnAndCancel : Prop := ∀ (d : GovernanceVeto.Call) (s : Challenge.State)
     (r : Close.Result) (rows : List Flow.TicketRow),
-  GovernanceBurn.Combined d s r → GovernanceBurn.TokenFrame d s r → Registered d →
+  GovernanceBurn.Combined d s r → Registered d →
   BooksHistory.Closed (Challenge.wins s) (d.key Challenge.Finish.decision) s.market
     d.c.slot s.clock.slotLimit rows →
   (rows.map Flow.TicketRow.q).sum = (r.spend.toNat : Int) ∧

@@ -10,6 +10,19 @@ The Reward target mint, realm mint and Incentives mint must agree.
 This uses free buyback proceeds for conditional auctions. Existing markets
 keep their governance. There is no spot pool or migration.
 
+### Replacing the test governor
+
+The [signed substitution cases](../scripts/conditional/test_governor.py)
+initialize Incentives with this program and its realm, check both account
+owners and exercise the distributor against decisions made by the traders.
+The original Governance program is not loaded in these cases. The tests
+cover scheduling the same rate twice with a fresh proposal, reusing a
+target after cancellation, activation deadlines and the actual epoch
+pools. [Pending additions](../scripts/conditional/test_replacement.py)
+also cover the rule from #492. Until first activation, a new target's
+pending weight cannot be replaced. A timely veto can still cancel it
+and return rent to the recorded payer.
+
 ## First review
 
 | Question | Start here | What to check |
@@ -17,7 +30,8 @@ keep their governance. There is no spot pool or migration.
 | What can run? | [Program](../Percolator/Conditional/Audit/Program.lean) | Only the 31 listed opcodes can succeed. The first five reuse Reward. |
 | Who owns each balance? | [Settlement](../Percolator/Conditional/Audit/SettlementHistory.lean) | Read the premises on funding, matched tickets, outside liabilities and the two calls in a veto. |
 | Which side wins? | [Veto](../Percolator/Conditional/Audit/Veto.lean) | Compare exact ratios and the optional endpoint tie rule. |
-| Can a proposal number be reused? | [Numbering](../Percolator/Conditional/Audit/Numbering.lean) | Check the trace projection and the realm counter assumptions. |
+| Can a number be reused? | [Histories](../Percolator/Conditional/Audit/Reachable.lean) | Inspect the starting chain, proposal identity, allowed status changes and veto target. |
+| Can a vetoed change take effect? | [Vetoes](../Percolator/Conditional/Audit/VetoHistory.lean) | Read the same four Incentives statements with the conditional governor. |
 | When can it execute? | [Margin](../Percolator/Conditional/Audit/GovernanceMargin.lean) | Check the activation window against the distributor clock. |
 | Where does rent go? | [Cleanup](../Percolator/Conditional/Audit/Cleanup.lean) | Check that each ticket or book returns its lamports to its recorded payer. |
 
@@ -209,15 +223,32 @@ funding and matching session fields. [Veto balances](../Percolator/Conditional/P
 relate the winning orders to the final escrow and mint balances across
 both calls.
 
-[Incentives delivery](../Percolator/Conditional/Audit/GovernanceIncentives.lean)
-requires a registered, linked callee. For a burn followed by a veto,
-[the first call](../Percolator/Conditional/Audit/GovernanceBurn.lean)
-must preserve the caller context and the other account data needed by
-the second. [Numbering](../Percolator/Conditional/Audit/Numbering.lean)
-projects a trace onto Incentives steps and governance records. Instruction
-7 supplies the new number. The projection must account for every creation,
-the allowed status changes and the monotonicity of existing realm counters.
-This is a condition on the trace, not a theorem about all possible calls.
+[Governance histories](../Percolator/Conditional/Audit/Reachable.lean)
+start from a deployment with no accounts of its own. The program ID is
+distinct from System and SPL Token. All 31 dispatch rows, outside entries,
+time and the removal of empty accounts are included. Only instruction 7
+can issue a new proposal number. A realm never reuses a number. A
+proposal retains its identity across status changes, and 22 can veto
+only the original named by realm and number. The separate
+[projection](../Percolator/Conditional/Audit/Numbering.lean) also covers
+traces whose individual effects are supplied explicitly.
+
+[Single use](../Percolator/Conditional/Audit/Reachable.lean) and the
+[four veto promises](../Percolator/Conditional/Audit/VetoHistory.lean)
+use the distributor's [joined history](../Percolator/Incentives/Audit/History.lean).
+Each side sees an intervening instruction of the other as one or more
+external steps. The governor's entry and its state predicate change.
+The distributor's activation deadlines, caller obligations and outcomes
+are the same as for the original governor. A veto must arrive in time.
+
+The joined history does not model a nested call as two independent
+transactions. [Instruction 22](../Percolator/Conditional/Audit/GovernanceIncentives.lean)
+covers the actual CPI to a registered, linked Incentives program.
+With a preceding SPL burn, the [frame proof](../Percolator/Conditional/Proofs/ReachableBurn.lean)
+establishes which memory may change and the stack space available for
+the next call. The target close and its rent refund describe the inner
+instruction when account size changes.
+
 The [activation window](../Percolator/Conditional/Audit/GovernanceMargin.lean)
 uses the distributor's epoch length and delay.
 
@@ -283,7 +314,7 @@ the repository root. Use a fresh virtual environment outside the checkout.
 python3 -m venv "$HOME/.venvs/conditional-reward"
 . "$HOME/.venvs/conditional-reward/bin/activate"
 python -m pip install --only-binary=:all: solders==0.29.0
-(cd scripts/conditional && python -B -m unittest -v test_svm test_delivery test_replacement test_conservation)
+(cd scripts/conditional && python -B -m unittest -v test_svm test_delivery test_replacement test_governor test_conservation)
 ```
 
 The [conservation cases](../scripts/conditional/test_conservation.py)

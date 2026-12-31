@@ -3,7 +3,7 @@ import Percolator.Conditional.Audit.GovernanceVeto
 /-! # Calling op 22
 
 The CPI premises are local to the two instructions. If SPL runs, the
-distributor must accept after the burn, with enough stack for its frame.
+distributor must accept after the burn. Stack space follows from the first call.
 If neither runs there is no callback premise. The proof of successful
 completion also establishes transaction-end synchronization.
 -/
@@ -34,8 +34,7 @@ def Ready (d : Call) (s : Challenge.State) (r : Close.Result) : Prop :=
         burnCall.toAfterSigned (gate.signer d.inputs) s d.c.slot r p before = .ok () mid
        else before = mid) ∧
       (Challenge.deliver r.outcome s.clock.scheduled = true →
-        (STACK_MEM_LO.toNat + 360 ≤ mid.stackSp.toNat ∧ mid.stackSp.toNat ≤ STACK_MEM_HI.toNat) ∧
-        ∃ done, (Challenge.revoke (opcode s)).toAfter s d.c.slot r p mid = .ok () done)
+          ∃ done, (Challenge.revoke (opcode s)).toAfter s d.c.slot r p mid = .ok () done)
 
 def Works : Prop := ∀ (d : Call) (s : Challenge.State) (r : Close.Result),
   1 ≤ d.ix.size → gate.bounded d.inputs → Observed d s r → Ready d s r → d.ok

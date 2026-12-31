@@ -41,10 +41,11 @@ theorem finalBalances : FinalBalances := by
   exact ⟨once, by omega, by omega⟩
 
 theorem burnAndCancel : BurnAndCancel := by
-  intro d s r rows active frame registered closed
+  intro d s r rows active registered closed
+  have frame := ReachableBurn.observedFrame active.2.1
   obtain ⟨spent, escrow, supply⟩ := BooksHistory.vetoBalances d s r active frame registered.1 closed
   exact ⟨spent, escrow, supply,
-    GovernanceIncentives.effect d s r (.inr ⟨active, frame⟩) registered⟩
+    GovernanceIncentives.effect d s r (.inr active) registered⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Conditional.Proofs.SettlementHistory."
 

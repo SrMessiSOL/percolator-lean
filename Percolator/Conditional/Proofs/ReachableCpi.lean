@@ -41,7 +41,8 @@ theorem op22 (d : Call) (ok : d.ok) (notSystem : d.pid ≠ systemProgId)
     (ReachableVeto.identifies seen).1).2.2.2
   have externalToken : d.key token ≠ d.pid := fun eq => notToken (eq.symm.trans spl)
   have initialChange := ReachableStatus.before22 d s r seen notSystem links
-  obtain ⟨n, apart, _, _, read, computed⟩ := seen
+  have burnFrame := ReachableBurn.observedFrame seen
+  obtain ⟨n, _, _, _, read, computed⟩ := seen
   obtain ⟨post, run, endOK⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
@@ -59,7 +60,7 @@ theorem op22 (d : Call) (ok : d.ok) (notSystem : d.pid ≠ systemProgId)
   let bundle := canonical (ix := d.ix) (sg := d.sg) d.fits d.pid
   let idx := prefixIndex count d.enough
   obtain ⟨v, new, before, done, _, _, _, read', computed', _, _, _, only, memory, wrote,
-      step, agree, _, writes, _⟩ :=
+      step, agree, _, _, _⟩ :=
     Handler.ran_parsed h (GovernanceVeto.safe sig _) (Reads.finishVetoBounded sig _)
       bundle d.enough full fresh ran
   have eq : v = s := Except.ok.inj (read'.symm.trans read)
@@ -70,10 +71,6 @@ theorem op22 (d : Call) (ok : d.ok) (notSystem : d.pid ≠ systemProgId)
     (trailingCursor bundle idx count) before done step
   let spec := Challenge.revoke (opcode s)
   let initial := slotsListN 4 fun i => idx (h.targets i)
-  have active : ∀ i ∈ initial, metaIsWritable d.metas (bundle.key i) = true := by
-    intro i at_
-    obtain ⟨j, rfl⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp at_
-    exact writes j
   have low : before.stackSp = STACK_MEM_HI - 184 := by rw [only]; exact sp
   have lens : before.callerSlots = bundle.sPre.callerSlots := by rw [only]; exact record.dataLens
   have clock : before.sysvars = d.c.sysvars := by
@@ -107,7 +104,7 @@ theorem op22 (d : Call) (ok : d.ok) (notSystem : d.pid ≠ systemProgId)
       have middle := carry links pre firstFacts
       split at last
       · obtain ⟨kept, room, _, handler', _⟩ :=
-          ReachableBurn.tokenFrame d s r n apart full active before mid prepared first
+          burnFrame before mid prepared first
         let p := trailingCursor bundle idx count
         have invoked : invokeBoundExt burnCall.target burnCall.reserve burnCall.ixReserve (p.slot burnCall.progSlot)
             (burnCall.data s d.c.slot r) (burnCall.entries s d.c.slot r) (some (.checked sig)) p
