@@ -37,9 +37,18 @@ theorem period_kept {gov : Deployment} {c c' : Chain} {es : List TxEntry} {r : P
     repeat' split at now
     all_goals cases now
 
+/-- The only fact about a governor needed below. It keeps the period of an existing realm. -/
+def KeepsPeriod (P : Deployment → Chain → Prop) : Prop :=
+  ∀ {gov : Deployment} {c c' : Chain} {es : List TxEntry} {r : Pubkey},
+    P gov c → HistoryPath (EntryStep gov) c es c' →
+    (c.acctOrEmpty r).owner = gov.progId → (c.acctOrEmpty r).data.size = GovRealm.size.toNat →
+    byteArrayReadU32 (c.acctOrEmpty r).data 0 = GOV_REALM_MAGIC →
+    (realmAt c' r).votingPeriodSlots = (realmAt c r).votingPeriodSlots
+
 /-- After the `Init` of a distributor, at any later time: its delay is at least two voting periods of its realm. -/
-theorem waits_long {inc gov : Deployment} {op : UInt8} {n : Nat} {d₁ : Init} {between : List TxEntry}
-    {d : Attempt entry op n} (later : VetoedLater inc gov d₁ between d) (ok : d₁.ok)
+theorem waits_longFor {P : Deployment → Chain → Prop} (keeps : KeepsPeriod P)
+    {inc gov : Deployment} {op : UInt8} {n : Nat} {d₁ : Init} {between : List TxEntry}
+    {d : Attempt entry op n} (later : VetoedLater inc gov d₁ between d P) (ok : d₁.ok)
     {cfg : Pubkey} (mine : cfg = d₁.cfg.key)
     (names : (configAt d.c cfg).govProgram = gov.progId) :
     2 * (realmAt d.c (configAt d.c cfg).govRealm).votingPeriodSlots.toNat ≤
@@ -62,7 +71,7 @@ theorem waits_long {inc gov : Deployment} {op : UInt8} {n : Nat} {d₁ : Init} {
   obtain ⟨sameProgram, sameRealm, sameDelay, sameLen⟩ := wait
   have arg : byteArrayReadPubkey d₁.ix 49 = gov.progId := program.symm.trans (sameProgram.symm.trans names)
   obtain ⟨_, seen⟩ := step.governanceSees
-  have period := period_kept (r := d₁.realm.key) onChain (path_append seen govPath) (owner.trans arg) size tag
+  have period := keeps (r := d₁.realm.key) onChain (path_append seen govPath) (owner.trans arg) size tag
   rw [sameRealm, sameDelay, sameLen, realm, delay, len, ← key, period]
   exact waits
 
@@ -73,16 +82,22 @@ theorem within_delay {r : GovRealm} {c : IncentiveConfig} {applied slot : UInt64
     WithinDelay c applied slot :=
   ⟨within.1, Nat.le_trans within.2 (Nat.add_le_add_left long _)⟩
 
-theorem twoVotingPeriodsBeforeAChange : TwoVotingPeriodsBeforeAChange := by
+theorem twoVotingPeriodsBeforeAChangeFor {P : Deployment → Chain → Prop} (keeps : KeepsPeriod P) :
+    TwoVotingPeriodsBeforeAChangeFor P := by
   intro inc gov d₁ between period
   refine ⟨fun d started later ok mine names slot within => ?_, fun d started later ok mine names slot within => ?_,
     fun d started later ok mine names slot within => ?_⟩
-  · have long := waits_long later started mine names
+  · have long := waits_longFor keeps later started mine names
     exact timeToVeto.1 d ok slot (within_delay within long)
-  · have long := waits_long later started mine names
+  · have long := waits_longFor keeps later started mine names
     exact timeToVeto.2.1 d ok slot (within_delay within long)
-  · have long := waits_long later started mine names
+  · have long := waits_longFor keeps later started mine names
     exact timeToVeto.2.2 d ok slot (within_delay within long)
+
+theorem twoVotingPeriodsBeforeAChange : TwoVotingPeriodsBeforeAChange :=
+  twoVotingPeriodsBeforeAChangeFor (P := OnChain) (by
+    intro gov c z es r start path owner size tag
+    exact period_kept (r := r) start path owner size tag)
 
 #print axioms twoVotingPeriodsBeforeAChange
 

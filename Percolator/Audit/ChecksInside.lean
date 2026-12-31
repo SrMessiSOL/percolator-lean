@@ -4,6 +4,7 @@ import Percolator.PropAmm
 import Percolator.LimitBook
 import Percolator.BufferPoolsModule
 import Percolator.RewardModule
+import Percolator.Conditional.Program
 import Percolator.GovernanceModule
 import Percolator.IncentivesModule
 import Percolator.OracleAdapter
@@ -36,6 +37,7 @@ def PropAmmChecksInside : Prop := ChecksInside PropAmm.entry
 def LimitBookChecksInside : Prop := ChecksInside LimitBook.entry
 def BufferPoolsChecksInside : Prop := ChecksInside BufferPoolsModule.dispatch
 def RewardChecksInside : Prop := ChecksInside Reward.Handlers.dispatch
+def ConditionalChecksInside : Prop := ChecksInside Conditional.dispatch
 def GovernanceChecksInside : Prop := ChecksInside GovernanceModule.dispatch
 def IncentivesChecksInside : Prop := ChecksInside Incentives.entry
 def OracleAdapterChecksInside : Prop := ChecksInside Oracle.Adapter.dispatch

@@ -1,12 +1,32 @@
-name: Conditional Reward upstream imports
+name: Check Conditional Reward integration
 on:
   push:
     branches: [ci/conditional-integration]
 permissions:
   contents: read
 jobs:
-  imports:
-
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Review counts and imports
+        run: |
+          set -u
+          git diff --check be20f92b596b5ed8779714cc9aa4f4eb62838234
+          git diff --shortstat be20f92b596b5ed8779714cc9aa4f4eb62838234 -- Percolator/Conditional/Impl Percolator/Conditional/Program.lean
+          git diff --shortstat be20f92b596b5ed8779714cc9aa4f4eb62838234 -- Percolator/Conditional/Audit Percolator/Incentives/Audit
+          python3 -B scripts/check_lines.py
+          python3 -B scripts/check_docs.py
+          python3 -B scripts/check_orphans.py
+          python3 -B scripts/ops_table.py --write
+          python3 -B scripts/ops_table.py --lines
+          git diff --stat -- AUDIT.md OPS.md
+          git diff -U0 -- AUDIT.md OPS.md
+          sed -n '/<!-- lines -->/,/<!-- end lines -->/p' OPS.md
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 280
     steps:
@@ -39,69 +59,18 @@ jobs:
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
         with:
           path: .lake/build
-          key: b-project-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional/**', '!Percolator/Conditional.lean') }}
+          key: conditional-current-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional/**', '!Percolator/Conditional.lean') }}
           restore-keys: |
+            conditional-current-
             b-project-v1-
             b-used-1-
             b-partial-
             b-imports-v1-
-      - name: Build the unchanged project imports
-        run: |
-          set -euo pipefail
-          mapfile -t modules < <(awk '$1 == "import" && $2 !~ /^Percolator\.Conditional(\.|$)/ {print $2}' Percolator.lean)
-          test "${#modules[@]}" -gt 0
-          lake build --wfail "${modules[@]}"
-      - name: Cache the project imports
-        if: steps.project.outputs.cache-hit != 'true'
+      - name: Check the complete governor
+        run: lake build --wfail Percolator.Conditional
+      - name: Cache imports for later checks
+        if: always() && !cancelled()
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
         with:
           path: .lake/build
-          key: ${{ steps.project.outputs.cache-primary-key }}
-  compiler:
-
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Install the pinned toolchain
-        working-directory: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
-          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
-          mkdir lean
-          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
-          rm -f lean.tar.zst
-          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
-      - name: Resolve the locked dependency
-        run: |
-          lake env lean --version
-          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 7f545795dafe1424c436162726da5c09634775c0
-      - name: Restore the pinned compiler
-        id: compiler
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/packages/lean-svm/.lake/build
-          key: b-compiler-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Build lean-svm
-        run: lake build lean-svm:lean-svm
-      - name: Cache the compiler without project artifacts
-        if: steps.compiler.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/packages/lean-svm/.lake/build
-          key: b-compiler-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Prepare the common proof imports
-        run: lake build --wfail Percolator.Incentives.Proofs.UsedOnce Percolator.Reward.Proofs.HistoryBlank
-      - name: Cache the dependency build
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/packages/lean-svm/.lake/build
-          key: b-proofs-v2-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Cache the history imports
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/build
-          key: b-used-1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/Incentives/**/*.lean') }}
+          key: conditional-current-${{ github.sha }}

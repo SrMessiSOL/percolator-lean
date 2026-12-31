@@ -27,7 +27,8 @@ Then read [what is assumed about Solana](AUDIT.md#4-what-is-assumed-about-solana
 |---|---|---|
 | What exactly does one operation of Core do? | its promises, then its code: [the table](AUDIT.md#3-core-one-operation-at-a-time) | 100 to 500 |
 | Is something missing in Core's promises? | all promises and all code of Core, same table | 3,800 + 4,000 |
-| Can I trust another program here? | its promises and its code: [the programs](AUDIT.md#1-the-programs) | 900 to 2,500 each |
+| What can I check about conditional auctions? | [First review](docs/conditional-reward.md#first-review), then [each instruction](docs/conditional-reward.md#promises-to-read) | [Conditional totals](OPS.md#what-a-human-has-to-read) |
+| Can I trust another program here? | [The programs](AUDIT.md#1-the-programs) | [counts by program](OPS.md#what-a-human-has-to-read) |
 | Is the model of Solana right? | [lean-svm's own audit guide](https://github.com/aeyakovenko/lean-svm/blob/main/AUDIT.md), once for all programs | see there |
 
 How to read a promise page: a `def … : Prop` without parameters is a promise, with a comment in plain English above it.
@@ -45,12 +46,20 @@ creators and bidders.
 
 ---
 
+## Conditional auctions
+
+[Conditional Reward](docs/conditional-reward.md) is a separate entry for new markets.
+Its 31 instructions include all six Reward instructions (0–5). Incentives
+can use this program as the governor. Traders supply both sides of the
+decision books. Reward can buy remaining offers at a price set by those
+traders. The guide lists the history assumptions and both veto policies.
+
 ## Programs and bytes
 
-The promises are proved about the Lean programs. `scripts/build-and-test.sh` compiles 11 programs with `lean-svm build
+The promises are proved about the Lean programs. `scripts/build-and-test.sh` compiles 12 programs with `lean-svm build
 --certify`: the pinned compiler runs its checks on each compile, as native code, and Lean's kernel checks nothing
-about that one program. They are the 9 programs of [`programs.json`](programs.json), the test program `TestMatcher`
-and `noop.so`. `programs.json` pins the size and SHA-256 of each of the 9, the compile reproduces them, and the script
+about that one program. They are the 10 programs of [`programs.json`](programs.json), the test program `TestMatcher`
+and `noop.so`. `programs.json` pins the size and SHA-256 of each of the 10, the compile reproduces them, and the script
 fails if one differs.
 
 **There is at the moment no theorem in this repository that ties a promise to the bytes.** That is
@@ -82,7 +91,7 @@ python3 -B scripts/check_lines.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py
 
-# Compile and --certify the 11 programs, then run the stories on LiteSVM
+# Compile and --certify the 12 programs, then run the stories on LiteSVM
 ./scripts/build-and-test.sh
 
 # Compare the compiled programs with programs.json

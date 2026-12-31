@@ -243,9 +243,13 @@ def TimeToVeto : Prop :=
   (∀ d : AddTarget, d.ok → ∀ slot, WithinDelay d.cfg.before d.c.slot slot →
     epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat)
 
+/- The governance predicate describes the starting deployment. The instructions, joined histories,
+   timing, and success conditions are the same for each implementation. -/
+
 /-- A proposal that was vetoed is never applied from then on: no rate, weight or new target of it. -/
-def VetoedNeverApplied : Prop := ∀ (inc gov : Deployment) (cfg k : Pubkey) (c c' c'' : Chain) (between : List TxEntry),
-  Reached entry inc c → Percolator.Governance.Audit.OnChain gov c →
+def VetoedNeverAppliedFor (P : Deployment → Chain → Prop) : Prop :=
+  ∀ (inc gov : Deployment) (cfg k : Pubkey) (c c' c'' : Chain) (between : List TxEntry),
+  Reached entry inc c → P gov c →
   IsRecord (c.acctOrEmpty cfg) inc.progId IncentiveConfig.size CONFIG → (configAt c cfg).govProgram = gov.progId →
   Percolator.Governance.Audit.IsProposal c gov.progId k →
   (Percolator.Governance.Audit.proposalAt c k).realm = (configAt c cfg).govRealm →
@@ -256,15 +260,17 @@ def VetoedNeverApplied : Prop := ∀ (inc gov : Deployment) (cfg k : Pubkey) (c 
 
 /-- What each veto sentence starts from: `d₁` applied a proposal on a reached chain where both programs run, anything
 ran after it, and `d` is sent to the same distributor. -/
-def VetoedLater {op op' : UInt8} {n n' : Nat} (inc gov : Deployment) (d₁ : Attempt entry op n)
-    (between : List TxEntry) (d : Attempt entry op' n') : Prop :=
-  Reached entry inc d₁.c ∧ Percolator.Governance.Audit.OnChain gov d₁.c ∧ JoinedRun inc gov d₁ ∧
+def VetoedLater {op op' : UInt8} {n n' : Nat} (inc gov : Deployment)
+    (d₁ : Attempt entry op n) (between : List TxEntry) (d : Attempt entry op' n')
+    (P : Deployment → Chain → Prop := Percolator.Governance.Audit.OnChain) : Prop :=
+  Reached entry inc d₁.c ∧ P gov d₁.c ∧ JoinedRun inc gov d₁ ∧
   HistoryPath (JoinedStep inc gov) d₁.committed between d.c ∧ d.pid = inc.progId
 
 /-- A veto in time stops a new rate. `VetoRate` succeeds, unless the config no longer names the proposal: then an
 earlier `VetoRate` took it out, or a later proposal replaced it, and there is nothing left to stop. -/
-def VetoStopsRate : Prop := ∀ (inc gov : Deployment) (d₁ : ApplyRate) (between : List TxEntry) (d : VetoRate),
-  VetoedLater inc gov d₁ between d → d₁.cfg.before.govProgram = gov.progId →
+def VetoStopsRateFor (P : Deployment → Chain → Prop) : Prop :=
+  ∀ (inc gov : Deployment) (d₁ : ApplyRate) (between : List TxEntry) (d : VetoRate),
+  VetoedLater inc gov d₁ between d P → d₁.cfg.before.govProgram = gov.progId →
   d.cfg.key = d₁.cfg.key → d.prop.key = d₁.prop.key →
   (Percolator.Governance.Audit.proposalAt d.c d.prop.key).passed = 2 →
   epochAt d₁.cfg.before d.c.slot < (configAt d₁.committed d₁.cfg.key).pendingMintActivateEpoch.toNat →
@@ -276,8 +282,9 @@ def VetoStopsRate : Prop := ∀ (inc gov : Deployment) (d₁ : ApplyRate) (betwe
 def targetNow (c : Chain) (k : Pubkey) : IncentiveTarget := IncentiveTarget.readBytes (c.acctOrEmpty k).data
 
 /-- The same for a new weight of a target. -/
-def VetoStopsWeight : Prop := ∀ (inc gov : Deployment) (d₁ : ApplyWeight) (between : List TxEntry) (d : VetoWeight),
-  VetoedLater inc gov d₁ between d → d₁.cfg.before.govProgram = gov.progId →
+def VetoStopsWeightFor (P : Deployment → Chain → Prop) : Prop :=
+  ∀ (inc gov : Deployment) (d₁ : ApplyWeight) (between : List TxEntry) (d : VetoWeight),
+  VetoedLater inc gov d₁ between d P → d₁.cfg.before.govProgram = gov.progId →
   d.cfg.key = d₁.cfg.key → d.prop.key = d₁.prop.key →
   (Percolator.Governance.Audit.proposalAt d.c d.prop.key).passed = 2 →
   d.target.key = d₁.target.key →
@@ -288,8 +295,9 @@ def VetoStopsWeight : Prop := ∀ (inc gov : Deployment) (d₁ : ApplyWeight) (b
 
 /-- A veto in time stops a new target, whatever ran in between: nothing changes the target while its first weight
 waits. The one exception is that it was already closed by `VetoAdd`. The rent goes to the one who paid for it. -/
-def VetoStopsAdd : Prop := ∀ (inc gov : Deployment) (d₁ : AddTarget) (between : List TxEntry) (d : VetoAdd),
-  VetoedLater inc gov d₁ between d → d₁.cfg.before.govProgram = gov.progId →
+def VetoStopsAddFor (P : Deployment → Chain → Prop) : Prop :=
+  ∀ (inc gov : Deployment) (d₁ : AddTarget) (between : List TxEntry) (d : VetoAdd),
+  VetoedLater inc gov d₁ between d P → d₁.cfg.before.govProgram = gov.progId →
   d.cfg.key = d₁.cfg.key → d.prop.key = d₁.prop.key →
   (Percolator.Governance.Audit.proposalAt d.c d.prop.key).passed = 2 →
   d.target.key = d₁.target.key → d.payer.key = d₁.payer.key →
@@ -297,6 +305,15 @@ def VetoStopsAdd : Prop := ∀ (inc gov : Deployment) (d₁ : AddTarget) (betwee
   d.metas.length = 4 → d.ix.size = 1 → d.Distinct → d.cfg.writable → d.target.writable → d.payer.writable →
   d.payer.old.lamports.toNat + d.target.old.lamports.toNat < 2 ^ 64 →
   d.ok ∨ ∃ e ∈ between, VetoesTarget d₁.target.key e
+
+/-- The four sentences for Percolator's Governance. -/
+def VetoedNeverApplied : Prop := VetoedNeverAppliedFor Percolator.Governance.Audit.OnChain
+
+def VetoStopsRate : Prop := VetoStopsRateFor Percolator.Governance.Audit.OnChain
+
+def VetoStopsWeight : Prop := VetoStopsWeightFor Percolator.Governance.Audit.OnChain
+
+def VetoStopsAdd : Prop := VetoStopsAddFor Percolator.Governance.Audit.OnChain
 
 /-! ### Two voting periods
 
@@ -315,17 +332,21 @@ def WithinTwoVotingPeriods (r : Percolator.GovernanceModule.GovRealm) (applied s
 /-- A change of a rate, of a weight or a new target starts at least two voting periods after it was applied: every
 slot from the apply to two voting periods later comes before the start. `d₁` is the successful `Init` that started
 the distributor, and `d` comes after it. -/
-def TwoVotingPeriodsBeforeAChange : Prop := ∀ (inc gov : Deployment) (d₁ : Init) (between : List TxEntry),
+def TwoVotingPeriodsBeforeAChangeFor (P : Deployment → Chain → Prop) : Prop :=
+  ∀ (inc gov : Deployment) (d₁ : Init) (between : List TxEntry),
   let period (c : Chain) (cfg : IncentiveConfig) := Percolator.Governance.Audit.realmAt c cfg.govRealm
-  (∀ d : ApplyRate, d₁.ok → VetoedLater inc gov d₁ between d → d.ok → d.cfg.key = d₁.cfg.key →
+  (∀ d : ApplyRate, d₁.ok → VetoedLater inc gov d₁ between d P → d.ok → d.cfg.key = d₁.cfg.key →
     d.cfg.before.govProgram = gov.progId → ∀ slot, WithinTwoVotingPeriods (period d.c d.cfg.before) d.c.slot slot →
       epochAt d.cfg.before slot < d.cfg.after.pendingMintActivateEpoch.toNat) ∧
-  (∀ d : ApplyWeight, d₁.ok → VetoedLater inc gov d₁ between d → d.ok → d.cfg.key = d₁.cfg.key →
+  (∀ d : ApplyWeight, d₁.ok → VetoedLater inc gov d₁ between d P → d.ok → d.cfg.key = d₁.cfg.key →
     d.cfg.before.govProgram = gov.progId → ∀ slot, WithinTwoVotingPeriods (period d.c d.cfg.before) d.c.slot slot →
       epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat) ∧
-  (∀ d : AddTarget, d₁.ok → VetoedLater inc gov d₁ between d → d.ok → d.cfg.key = d₁.cfg.key →
+  (∀ d : AddTarget, d₁.ok → VetoedLater inc gov d₁ between d P → d.ok → d.cfg.key = d₁.cfg.key →
     d.cfg.before.govProgram = gov.progId → ∀ slot, WithinTwoVotingPeriods (period d.c d.cfg.before) d.c.slot slot →
       epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat)
+
+def TwoVotingPeriodsBeforeAChange : Prop :=
+  TwoVotingPeriodsBeforeAChangeFor Percolator.Governance.Audit.OnChain
 
 /-- No slot of a receipt is rewarded twice by a distributor, also after the checkpoint is closed and opened again:
 the slots that a later submission counts begin where an earlier one ended, or later. -/
