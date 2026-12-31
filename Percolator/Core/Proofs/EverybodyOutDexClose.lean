@@ -242,10 +242,24 @@ theorem one_holder {c : Chain} {pid dex vault p : Pubkey} {markets : List Pubkey
     rcases (over _ (inside l has)).2 with down | resolved
     · exact .inl down
     · exact .inr (.inl resolved)
-  obtain ⟨op, r, which, ok, nobody, atC, atPid, atDex, atP, atKeys⟩ := refresh_call h can
+  obtain ⟨op, r, which, ok, nobody, atC, atPid, atDex, atP, atKeys, needs⟩ := refresh_call h can
   subst atC atPid atDex atP
-  obtain ⟨ready1, move, legs1, money1, paid⟩ :=
-    Proofs.Exit.moved Proofs.Exit.keepsCounts h r which ok rfl rfl rfl rfl atKeys
+  obtain ⟨ready1, move, legs1, money0, paid⟩ :=
+    Proofs.Exit.moved Proofs.Exit.keepsCounts h r which ok rfl rfl rfl rfl atKeys needs
+  have nothing : Audit.Exit.lockAtRisk r.c r.portfolio.key = 0 := by
+    unfold Audit.Exit.lockAtRisk
+    split
+    · rfl
+    rw [List.filter_eq_nil_iff.mpr]
+    · rfl
+    intro l has on
+    simp only [decide_eq_true_eq] at on
+    rcases (over _ (inside l has)).2 with down | resolved
+    · exact absurd (on.1.symm.trans down) (by decide)
+    · exact absurd (on.1.symm.trans resolved) (by decide)
+  have money1 : Headline.money r.c r.portfolio.key ≤
+      Headline.money r.after r.portfolio.key + lossNow r.c r.portfolio.key := by
+    omega
   have kept := Proofs.Exit.moved_kept h r which ok rfl rfl rfl rfl atKeys
   have h1 := h.move ready1 move is
   have inside1 : ∀ l ∈ positions r.after r.portfolio.key, l.market ∈ markets := fun l has => by

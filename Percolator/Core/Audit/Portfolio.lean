@@ -8,7 +8,8 @@ money has paid what my positions in older markets still owed.** Everything below
 
 Both calls settle a WHOLE portfolio. Only a trade settles too, and only the markets that it trades.
 Anybody may call them for anybody, nobody signs.
-If nothing is broke, only the refresh works. If something is broke, only Op 12 works, and it closes exactly that.
+If nothing is broke, the refresh works. If something is broke, only Op 12 works. Op 12 also works when nothing is
+broke and no money is free. It closes the broke positions and the spent ones (a thin lock, `CloseThin`).
 Accounts: dex, portfolio, then all markets of the portfolio in ascending market number, all but the dex writable.
 Data: `[10]` or `[12]`.
 Every sentence assumes a sane DEX (`Sane`). It stays sane, and its vault holds what it owes: `Headline` 0 and 0b. -/
@@ -28,6 +29,18 @@ accounts Accounts := dex, portfolio
 -- One attempted call: any chain, program id, signers and data. After the dex and the portfolio come the markets.
 svm_call Call (op : UInt8) accounts Accounts entry Core.program opcode op
   records dex : Rec.Dex, portfolio : Rec.Portfolio passed markets : Rec.Market
+
+/-- The smaller of the takeover fee and one price step, of the value of the position. -/
+def leastOf (m : Rec.Market) (l : Rec.Leg) : Nat :=
+  contractsUp l m * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat / BPS_DEN.toNat
+/-- The market stays active when the position goes and `lock` moves to the buffer: the buffer is not empty afterwards,
+    and no side is cut too far. -/
+def StaysWithout (m : Rec.Market) (l : Rec.Leg) (lock : Nat) : Prop :=
+  let long := l.side = SIDE_LONG
+  let own := if long then m.rawBasisLong.toNat else m.rawBasisShort.toNat
+  let other := if long then m.rawBasisShort.toNat else m.rawBasisLong.toNat
+  let had := if long then m.oiLong.toNat else m.oiShort.toNat
+  m.buffer.toNat + lock ≠ 0 ∧ (had ≠ 0 → ¬ CutTooFar (had - contracts l m) (own - l.rawBasis.toNat) other)
 
 namespace Call
 variable {op : UInt8} (r : Call op)
@@ -70,6 +83,25 @@ def lacks (l : Rec.Leg) : Nat := mm l (r.m l) - r.kept l
 
 /-- A flat position whose gain is paid now. Nothing is left of it. -/
 def Done (l : Rec.Leg) : Prop := l.side = SIDE_FLAT ∧ r.gain l = r.paid l
+
+/-! **Thin**: nothing stays at stake. No money is free, nothing of the position's loss is unpaid (the free money may
+    have paid what its lock could not), the position has no unpaid gain, and what is left of the lock is empty, or
+    less than both the fee of taking the whole position over and one price step of it (`CloseThin`). -/
+
+/-- The smaller of the takeover fee and one price step, of the value of the position. -/
+def least (l : Rec.Leg) : Nat := leastOf (r.m l) l
+def Thin (l : Rec.Leg) : Prop :=
+  l.side ≠ SIDE_FLAT ∧ r.missing l = 0 ∧ r.gain l = r.paid l ∧ (r.kept l = 0 ∨ r.kept l < r.least l) ∧
+  (r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l)
+/-- The market stays active when the position goes (`StaysWithout`). -/
+def MarketStays (l : Rec.Leg) : Prop := StaysWithout (r.m l) l (r.kept l)
+/-- Op 12 closes it although nothing is missing. -/
+def Spent (l : Rec.Leg) : Prop := r.isClose ∧ r.Thin l ∧ r.MarketStays l
+open Classical in
+/-- What Op 12 takes from a spent position: what was left of its lock. -/
+noncomputable def forfeit (l : Rec.Leg) : Nat := if r.Spent l then r.kept l else 0
+/-- The positions that Op 12 closes. -/
+def Goes (l : Rec.Leg) : Prop := r.isClose ∧ r.Broke l ∨ r.Spent l
 
 /-- A call that succeeded, in a sane DEX. -/
 def Happened : Prop := r.ok ∧ Sane r.c r.pid r.dex.key
@@ -117,12 +149,13 @@ def WholePortfolio : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.i
 def UpToDateAfterwards : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
   UpToDate r.after r.portfolio.key
 
-/-- 3. My money changes by exactly what the prices did already, plus the losses that I could not pay. Rounding is
-    against me, by less than 0.000001 for each position. -/
+/-- 3. My money changes by exactly what the prices did already, plus the losses that I could not pay. Only Op 12 takes
+    more: what was left of the lock of a spent position. That is empty, or less than one price step of the position
+    (sentence 11). Rounding is against me, by less than 0.000001 for each position. -/
 def BooksOnlyTheResults : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
   let worth (h : Rec.Portfolio) (ls : List Rec.Leg) : Int :=
     h.capital.toNat + h.totalLockedMm.toNat + sum (·.posPnl.toNat) ls
-  worth r.h' r.mine' = worth r.h r.mine + (r.mine.map r.result).sum + sum r.missing r.mine
+  worth r.h' r.mine' + sum r.forfeit r.mine = worth r.h r.mine + (r.mine.map r.result).sum + sum r.missing r.mine
 
 /-- 4. Money locked for one position never pays for another. After its own loss each position keeps its lock, except
     what its margin no longer needs. If free money is left when all debts are paid, it fills the locks up to the
@@ -141,9 +174,11 @@ def GainsPaidOrKept : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.
   ∀ l' ∈ r.mine', ∃ l ∈ r.mine, l.marketId = l'.marketId ∧ l'.posPnl.toNat = r.gain l - r.paid l
 
 /-- 6. The rest of my portfolio stays: owner, dex and matcher. It is still a portfolio of this DEX, and the markets are
-    still its markets. -/
+    still its markets. Op 12 marks it as bankrupt (`CloseEmptied`); the refresh leaves the mark. -/
 def HeaderStays : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  OnlySums r.h r.h' ∧ PortfolioOf r.after r.pid r.dex.key r.portfolio.key ∧
+  OnlySums r.h { r.h' with bankrupt := r.h.bankrupt } ∧
+  ((∃ l ∈ r.mine, r.Goes l) → r.h'.bankrupt = 1) ∧ ((∀ l ∈ r.mine, ¬ r.Goes l) → r.h'.bankrupt = r.h.bankrupt) ∧
+  PortfolioOf r.after r.pid r.dex.key r.portfolio.key ∧
   ∀ m ∈ r.markets, MarketOf r.after r.pid r.dex.key m.key
 
 /-- 7. No other account changes, not even the dex: no tokens move, and nobody is paid for the call. The accounts
@@ -164,17 +199,20 @@ def MarketMoney : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isCl
   m'.realizedPool.toNat = pool - r.paid l ∧
   m'.insurance.toNat + lent = m.insurance.toNat + givenBack ∧
   m'.insFronted.toNat + givenBack = m.insFronted.toNat + lent ∧
-  m'.buffer.toNat + fromBuffer = m.buffer.toNat ∧
+  (¬ r.Spent l → m'.buffer.toNat + fromBuffer = m.buffer.toNat) ∧
+  -- what is left of a thin lock goes to the buffer
+  (r.Spent l → m'.buffer.toNat = m.buffer.toNat + r.kept l) ∧
   m'.totalPosPnl.toNat + l.posPnl.toNat = m.totalPosPnl.toNat + (r.gain l - r.paid l)
 
-/-- 9. A position that is not broke stays, in both calls: its market, its side and its units. Only its money, its
-    margins and its settled index change. In its market only money moves, so prices, rules, contracts and status stay.
+/-- 9. A position that is not broke and not spent stays, in both calls: its market, its side and its units. Only
+    its money, its margins and its settled index change. In its market only money moves, so prices, rules,
+    contracts and status stay.
     Only a flat position whose gain is paid now disappears. No position is new. -/
 def PositionsStay : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  (∀ l ∈ r.mine, ¬ r.Broke l → OnlyMoneyMoved (r.m l) (marketAt r.after l.market) ∧
+  (∀ l ∈ r.mine, ¬ r.Broke l → ¬ r.Spent l → OnlyMoneyMoved (r.m l) (marketAt r.after l.market) ∧
     (¬ r.Done l → ∃ l' ∈ r.mine', l' = { l with entryK := l'.entryK, posPnl := l'.posPnl, lockedMm := l'.lockedMm,
                                                 cachedMm := l'.cachedMm, cachedIm := l'.cachedIm })) ∧
-  ∀ l' ∈ r.mine', ∃ l ∈ r.mine, l.marketId = l'.marketId ∧ ¬ r.Broke l ∧ ¬ r.Done l
+  ∀ l' ∈ r.mine', ∃ l ∈ r.mine, l.marketId = l'.marketId ∧ ¬ r.Broke l ∧ ¬ r.Done l ∧ ¬ r.Spent l
 
 /-! ### Refresh -/
 
@@ -183,8 +221,9 @@ def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.H
 
 /-! ### Closing broke positions (Op 12) -/
 
-/-- 11. Op 12 closes exactly the broke positions, all of them in one call. It is refused if none is broke. Of a closed
-    position nothing is left, and I have no free money left either.
+/-- 11. Op 12 closes exactly the broke positions and the spent ones, all of them in one call. It is refused if money is
+    left free. Of a closed position nothing is left, and I have no free money left either. With nothing free and nothing
+    broke or thin it succeeds and does what a refresh does.
     So a position becomes bad debt only if its unpaid gain, its own locked money and my free money cannot pay its loss,
     after my free money has paid what my positions in older markets still owed.
     WARNING: because older markets come first, whoever holds positions in an old and a new market can leave
@@ -192,14 +231,15 @@ def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.H
     WARNING: a hedge can lose one side while my worth is positive, if the gain is not paid yet. Anybody may refresh the
     losers of the winning market first, or I keep free money for the loss. A takeover can take the losing side even
     earlier: a position below three fifths of its margin does not count gains elsewhere. -/
-def ClosesExactlyTheBroke : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
-  (∃ l ∈ r.mine, r.Broke l) ∧ r.h'.capital.toNat = 0 ∧
-  ∀ l ∈ r.mine, r.Broke l → (∀ l' ∈ r.mine', l'.marketId ≠ l.marketId) ∧ r.gain l = 0 ∧ r.left l = 0
+def ClosesExactlyWhatGoes : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
+  r.free ≤ sum r.debt r.mine ∧ r.h'.capital.toNat = 0 ∧
+  (∀ l ∈ r.mine, ¬ r.Done l → (r.Goes l ↔ ∀ l' ∈ r.mine', l'.marketId ≠ l.marketId)) ∧
+  ∀ l ∈ r.mine, r.Broke l → r.gain l = 0 ∧ r.left l = 0
 
 /-- 12. However large the losses of closed positions are, a healthy position keeps its lock, less its own loss and what
     its margin no longer needs. (Sentence 9: its units and its market stay too.) -/
 def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
-  ∀ l ∈ r.mine, ¬ r.Broke l → ¬ r.Done l →
+  ∀ l ∈ r.mine, ¬ r.Broke l → ¬ r.Done l → ¬ r.Spent l →
   ∃ l' ∈ r.mine', l'.marketId = l.marketId ∧
     l'.lockedMm.toNat = min (l.lockedMm.toNat - r.loss l) (mm l (r.m l))
 
@@ -213,7 +253,7 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     WARNING: if the closed position held every contract of its side, the holders of the other side are out too. Their
     units are worth nothing, and the market takes no new position until every one of them is cleared (`ClearPosition`,
     anybody may). -/
-def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Broke l →
+def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Goes l →
   let m := r.m l; let m' := marketAt r.after l.market; let long := l.side = SIDE_LONG
   let own := if long then m'.rawBasisLong else m'.rawBasisShort
   let other := if long then m'.rawBasisShort else m'.rawBasisLong

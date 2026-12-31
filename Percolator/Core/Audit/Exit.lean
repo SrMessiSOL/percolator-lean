@@ -53,6 +53,28 @@ has now: winding down stops it. -/
     of that position and then from free money. The refresh settles every market, so losses in other markets are in it;
     money locked for one position never pays for another (`Portfolio.LocksAreSeparate`). -/
 def lossNow (c : Chain) (p : Pubkey) : Nat := ((positions c p).map fun l => (-(Headline.booked c l)).toNat).sum
+instance (c : Chain) (m : Rec.Market) : Decidable (Young c m) := by
+  unfold Young
+  infer_instance
+
+/-! Op 12 closes a thin position, and its lock goes to the bankruptcy buffer of its market (`CloseThin`). It does so
+only if the portfolio has no free money left. So a broke trader also loses what is left of the locks of thin positions,
+each less than one price step. Anybody's Op 12 could take them already before.
+What Op 12 really takes is less than one price step of what the position is worth at that moment (`Portfolio`,
+sentence 3). The bound here counts its value before any cut, because rounding at other people's closes can raise my
+contracts a little. -/
+
+/-- The most that this can cost `p`. Nothing, if the free money covers what each loss exceeds its lock by: then `p` is
+    not broke, and the way out needs no Op 12. Else, for each position in an active market with a young price, the
+    smaller of the takeover fee and one price step of its value, counted before any cut. -/
+def lockAtRisk (c : Chain) (p : Pubkey) : Nat :=
+  if ((positions c p).map fun l => (-(Headline.booked c l)).toNat - l.lockedMm.toNat).sum ≤
+      (portfolioAt c p).capital.toNat then 0
+  else (((positions c p).filter fun l =>
+      (marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market)).map fun l =>
+    let m := marketAt c l.market
+    l.rawBasis.toNat * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat /
+      BPS_DEN.toNat).sum
 /-- What `p` gains in this market: the unpaid gain with the result at the last price booked. -/
 def gainNow (c : Chain) (mkt p : Pubkey) : Nat :=
   (((positions c p).filter (·.market = mkt)).map fun l => (Headline.booked c l).toNat).sum
@@ -80,23 +102,24 @@ def Released (c : Chain) (pid dex mkt : Pubkey) : Prop :=
   MarketOf c pid dex mkt ∧ (marketAt c mkt).status = STATUS_RESOLVED ∧
   ∀ p, PortfolioOf c pid dex p → ∀ l ∈ positions c p, l.market ≠ mkt
 
-/-- Each holder has at least what they had, less `lossNow`, plus their gain at the market's payout ratio. The ratio is
-what the market has left when it is resolved over all that it owes then (`owedThen`), at most 1. It has left at least
-what its pool holds now: so a lower bound of the payout is known before the first call. -/
-def PaidOut (c c' : Chain) (mkt : Pubkey) (holders : List Pubkey) : Prop :=
+/-- Each holder has at least what they had, less `lossNow` and `also`, plus their gain at the market's payout ratio. The
+ratio is what the market has left when it is resolved over all that it owes then (`owedThen`), at most 1. It has left at
+least what its pool holds now: so a lower bound of the payout is known before the first call. -/
+def PaidOut (c c' : Chain) (mkt : Pubkey) (holders : List Pubkey) (also : Pubkey → Nat) : Prop :=
   let m := marketAt c' mkt
   m.resolvedDen.toNat = owedThen c mkt holders ∧
   min (marketAt c mkt).realizedPool.toNat (owedThen c mkt holders) ≤ m.resolvedNum.toNat ∧
   m.resolvedNum ≤ m.resolvedDen ∧ ∀ p ∈ holders,
     Headline.money c p + gainNow c mkt p * m.resolvedNum.toNat / m.resolvedDen.toNat ≤
-      Headline.money c' p + lossNow c p
+      Headline.money c' p + lossNow c p + also p
 
 /-! ### The promises -/
 
 /-- **Nobody's money gets stuck, and this much of it is theirs.** At most `2 + 3 * holders.length` calls release a dead
 market: at most one now, which starts the wind-down, and the rest in any slot `later`. `later` may be this slot if the
 wind-down started before it. They need no trader's help: a trader can hand their position over in between, which adds a
-portfolio; nobody can open one. (A market without a price has no position.) -/
+portfolio; nobody can open one. (A market without a price has no position.)
+A holder who is broke is closed by Op 12, which can cost up to `lockAtRisk` besides the losses. -/
 def NobodyStuckEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey)
     (later : UInt64),
   DeadMarket dep c dex mkt → Holders c dep.progId dex mkt holders →
@@ -104,18 +127,19 @@ def NobodyStuckEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubk
   (∀ p ∈ holders, OthersAreYoung { c with slot := later } mkt p) →
   ∃ first calls c₀ c', first ≤ 1 ∧ first + calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c first c₀ ∧
     Unsigned dep.progId { c₀ with slot := later } calls c' ∧ Released c' dep.progId dex mkt ∧
-    (NoGainCut c mkt holders → PaidOut c c' mkt holders)
+    (NoGainCut c mkt holders → PaidOut c c' mkt holders (lockAtRisk c))
 
 /-- **My own way out** does not depend on anybody else: at most 3 calls close my position in the dead market and free
-its lock (wind down, then refresh, or Op 12 if I am broke, then close). My money falls by no more than `lossNow`, and
-my gain there stays booked for me, to be claimed once the market is resolved.
-WARNING: if I am broke, the middle call is Op 12. It closes every broke position, in other markets too, and leaves me
-no free money. -/
+its lock (wind down, then refresh, or Op 12 if I am broke, then close). My money falls by no more than `lossNow` and
+`lockAtRisk`, the second only if I am broke. My gain there stays booked for me, to be claimed once the market is
+resolved.
+WARNING: if I am broke, the middle call is Op 12. It closes every broke position and every thin one, in other markets
+too, and leaves me no free money. -/
 def OwnExitEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt p : Pubkey),
   DeadMarket dep c dex mkt → PortfolioOf c dep.progId dex p → OthersAreYoung c mkt p →
   ∃ calls c', calls ≤ 3 ∧ Unsigned dep.progId c calls c' ∧
     (∀ l ∈ positions c' p, l.market = mkt → l.side = SIDE_FLAT ∧ l.lockedMm = 0) ∧
-    Headline.money c p ≤ Headline.money c' p + lossNow c p ∧
+    Headline.money c p ≤ Headline.money c' p + lossNow c p + lockAtRisk c p ∧
     (NoGainCut c mkt [p] → gainKept c' mkt p = gainNow c mkt p)
 
 /-! ### A market that ran out of contracts -/
@@ -140,7 +164,7 @@ def WindsDown (c : Chain) (mkt : Pubkey) : Prop :=
 /-- **A market without contracts opens again.** While units are left with no contract behind them, no trade can open a
 position there. At most two calls per holder, in one slot, signed by nobody, clear these units, and positions can be
 opened again; or a loss on the way empties the buffer and the market winds down. No holder's money falls by more than
-`lossNow`; unpaid gains are not spoken of here.
+`lossNow` and, if they are broke, `lockAtRisk`; unpaid gains are not spoken of here.
 ASSUMED: nobody but the program can sign for the vault, it holds fewer than 2^64 - 1 tokens, no account is larger than
 Solana allows, and the price of this market and of the holders' other active markets is young.
 WARNING: a holder who is broke is closed by Op 12, in other markets too, and that can wind those down. -/
@@ -153,7 +177,7 @@ def MarketOpensAgain : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pub
   UnitHolders c dep.progId dex mkt holders → (∀ p ∈ holders, OthersAreYoung c mkt p) →
   ∃ calls c', calls ≤ 2 * holders.length ∧ Unsigned dep.progId c calls c' ∧
     (Reopened c' mkt ∨ WindsDown c' mkt) ∧
-    ∀ p ∈ holders, Headline.money c p ≤ Headline.money c' p + lossNow c p
+    ∀ p ∈ holders, Headline.money c p ≤ Headline.money c' p + lossNow c p + lockAtRisk c p
 
 /-! ### Everybody takes their money out -/
 
@@ -205,7 +229,8 @@ structure CanReceive (c : Chain) (dex p to : Pubkey) : Prop where
 /-- **Everybody can take their money out at the same time.** Whatever anybody did before: take any portfolios of one
 DEX without an open position, in any order. If each owner signs one withdrawal of all their free money, every one of
 them succeeds, also the last. Each account gets exactly the free money of those who named it, the vault pays exactly
-that, no free and no locked money is left in these portfolios, and no other account changes.
+that, no free and no locked money is left in these portfolios, and no other account changes. A withdrawal also takes
+off the mark of a bankruptcy (`CloseEmptied`); who makes no call keeps it.
 Who has no free money needs no call, and nothing is asked of the account that they name.
 ASSUMED: only the program signs for the vault; `TokenInOrder`; `CanReceive`; and each account has room for the sum that
 it gets. (On Solana it always has: all tokens of a mint together are a 64 bit number.) -/
@@ -218,7 +243,8 @@ def EverybodyCanLeave : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey
     (∀ l ∈ asking c leavers, tokens c' l.2 = tokens c l.2 + paidTo c (asking c leavers) l.2) ∧
     tokens c' (vaultOf c dex) + (leavers.map fun l => free c l.1).sum = tokens c (vaultOf c dex) ∧
     (∀ l ∈ leavers, Headline.money c' l.1 = 0 ∧ positions c' l.1 = positions c l.1 ∧
-      portfolioAt c' l.1 = { portfolioAt c l.1 with capital := 0 }) ∧
+      portfolioAt c' l.1 = { portfolioAt c l.1 with
+        capital := 0, bankrupt := if free c l.1 = 0 then (portfolioAt c l.1).bankrupt else 0 }) ∧
     ∀ k, k ∉ leavers.map (·.1) → k ∉ (asking c leavers).map (·.2) → k ≠ vaultOf c dex →
       c'.acctOrEmpty k = c.acctOrEmpty k
 
@@ -243,7 +269,7 @@ def EverybodyLeavesADeadMarket : Prop := ∀ (dep : Deployment) (c : Chain) (dex
   let leavers := holders.map fun p => (p, into p)
   ∃ first calls c₀ c₁ c', first ≤ 1 ∧ first + calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c first c₀ ∧
     Unsigned dep.progId { c₀ with slot := later } calls c₁ ∧ Released c₁ dep.progId dex mkt ∧
-    (NoGainCut c mkt holders → PaidOut c c₁ mkt holders) ∧
+    (NoGainCut c mkt holders → PaidOut c c₁ mkt holders fun _ => 0) ∧
     Leave dep.progId dex c₁ (asking c₁ leavers) c' ∧ c'.slot = later ∧
     ∀ p ∈ holders, positions c' p = [] ∧ Headline.money c' p = 0 ∧ free c₁ p = Headline.money c₁ p ∧
       tokens c' (into p) = tokens c (into p) + paidTo c₁ leavers (into p)

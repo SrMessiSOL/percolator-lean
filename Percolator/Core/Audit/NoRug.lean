@@ -5,6 +5,9 @@ import Percolator.Core.Audit.WithdrawCollateral
 /-! # No rug
 
 While a position is open, nobody can withdraw the money it needs. What that does not cover is at the top of `Headline`.
+A position whose lock has become thin can be closed by anybody, and what is left of the lock goes to the bankruptcy
+buffer (`CloseThin`): after such a loss this is not a withdrawal of money the position needs, but it takes it from
+the owner.
 
 When you open a position, you have the full initial margin for it, in paid money plus gains that your market can pay now
 (`MoreNeedsAll`, `Audit/Trade.lean`; `Headline` 1c). Afterwards four things hold, over any number of calls.
@@ -19,8 +22,9 @@ gone. (`LockStays`. A position that is made smaller: sentence 4c, for each call.
 **3. The money behind your gain.** What the market has for your gain, it still has later, or it has paid it to you, or
 your own loss has taken the gain. The same for several traders together: one amount of money never stands behind two
 gains. (`GainsStayBacked`, until the market is resolved.) What "paid" and "lost" count is read from the positions; that
-a gain goes nowhere else says each operation's page: `PortfolioText.GainsPaidOrKept` and `ClosesExactlyTheBroke`
-(Ops 10, 12), `BothGainsOrNone` (trades), a takeover and a clearing leave every unpaid gain (Ops 15, 13).
+a gain goes nowhere else says each operation's page: `PortfolioText.GainsPaidOrKept` and
+`ClosesExactlyWhatGoes` (Ops 10, 12), `BothGainsOrNone` (trades), a takeover and a clearing leave every
+unpaid gain (Ops 15, 13).
 
 **4. The buffer.** What your market's buffer holds, up to what the open positions ask of it (`bufferAsks`, on the page
 `Audit/Positions.lean`), falls only when a broke position is closed (by how much: `Headline` 4a), or as the positions

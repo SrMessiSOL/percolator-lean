@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.TradeSignedRow
 import Percolator.Core.Proofs.TradeWithMatcherRow
@@ -78,6 +79,14 @@ theorem closePortfolio : InsurersOpStep IxOp.closeAccount :=
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
     exact .committed ok (.of_kept (closePortfolio_kept call ok) sane is)
 
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied : InsurersOpStep IxOp.closeEmptied :=
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    exact .committed ok (.of_kept (closeEmptied_kept call ok) sane is)
+
 theorem deposit (kind : Audit.PayIn.Goal) :
     InsurersOpStep kind.op :=
   of_handler Percolator.Core.itself fun d ok dex k sane is => by
@@ -154,11 +163,13 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
       ∀ a ∈ r.markets, (marketAt r.c a.key).dex = r.dex.key := by
     rcases which with h | h
     · cases h
-      obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
+      obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts (cap := (·.c)) (mk := fun _ next => next)
+          Impl.PortfolioProgram.refresh.wellFormed r
         (Proofs.PortfolioRan.refresh_ran ok)
       exact ⟨f.pfl, fun a m => (f.market a m).1.2.2.2⟩
     · cases h
-      obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.closeBroken.wellFormed r
+      obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts (cap := fun _ => 0) (mk :=
+          Percolator.Core.Proofs.PortfolioAttempt.markIf (·.c != 0)) Impl.PortfolioProgram.closeBroken.wellFormed r
         (Proofs.PortfolioRan.close_ran ok)
       exact ⟨f.pfl, fun a m => (f.market a m).1.2.2.2⟩
   refine .of_keys (d := r) (r.portfolio.key :: r.markets.map (·.key)) only fun m => ?_
@@ -205,7 +216,8 @@ theorem clear : InsurersOpStep IxOp.clearDeadLeg :=
 theorem insurersOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, InsurersOpStep op := by
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
-  rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+  rcases listed with rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact initDex
@@ -225,6 +237,7 @@ theorem insurersOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Insur
     | exact resolve
     | exact claim
     | exact closePortfolio
+    | exact closeEmptied
     | exact potPayout .reward
     | exact matcher
     | exact TradeWithMatcherAttempts.laterRows.insurers
