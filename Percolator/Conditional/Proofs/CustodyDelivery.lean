@@ -5,7 +5,7 @@ import Percolator.Conditional.Proofs.Finish
 /-!
 # Physical backing through publication and mixed collateral and posting histories
 
-Actual successful transfers can occur anywhere in a posting trace. Which
+Successful transfers and rent refunds can occur anywhere in a posting trace. Which
 receipts belong to the books is an input from the placement and sealing
 history. A posted row is linked by its inputs and clock. Its outputs, the
 amount burned and the changes to both vaults are derived.
@@ -29,6 +29,7 @@ private theorem flows {m : Pool} {c last : Chain} {ds : List Audit.Post.Call}
     · exact ⟨rfl, rfl⟩
     · simp [History.Linked] at link
   | transfer _ _ _ _ _ _ _ ih => exact ih link
+  | clean _ _ ih => exact ih link
   | post d _ _ _ ok _ ih =>
     cases posted with
     | nil => simp [History.Linked] at link

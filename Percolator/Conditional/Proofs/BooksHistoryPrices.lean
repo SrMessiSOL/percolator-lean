@@ -73,10 +73,7 @@ theorem bidOrder (d : Depth) {level : UInt64} (inside : level < 8)
     simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
     exact h
   have b7 : bucket d true 7 = d.bid7 := rfl
-  have a7 : (ahead d true 7).toNat = 0 := by
-    have h := exactSum 0 0 0 0 0 0 0 0 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
-    exact h
+  have a7 : (ahead d true 7).toNat = 0 := rfl
   rcases eight inside with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals
     simp (config := { decide := true }) [order, ordered, volume, atTick, Orders.eligible,
@@ -97,10 +94,7 @@ theorem askOrder (d : Depth) {level : UInt64} (inside : level < 8)
   have v6 : supply d 6 = d.ask0.toNat + d.ask1.toNat + d.ask2.toNat + d.ask3.toNat + d.ask4.toNat + d.ask5.toNat + d.ask6.toNat := rfl
   have v7 : supply d 7 = d.ask0.toNat + d.ask1.toNat + d.ask2.toNat + d.ask3.toNat + d.ask4.toNat + d.ask5.toNat + d.ask6.toNat + d.ask7.toNat := rfl
   have b0 : bucket d false 0 = d.ask0 := rfl
-  have a0 : (ahead d false 0).toNat = 0 := by
-    have h := exactSum 0 0 0 0 0 0 0 0 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
-    exact h
+  have a0 : (ahead d false 0).toNat = 0 := rfl
   have b1 : bucket d false 1 = d.ask1 := rfl
   have a1 : (ahead d false 1).toNat = d.ask0.toNat := by
     have h := exactSum d.ask0 0 0 0 0 0 0 0 (by simp only [UInt64.reduceToNat] <;> omega)

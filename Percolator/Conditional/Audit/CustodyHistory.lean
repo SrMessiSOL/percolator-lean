@@ -1,5 +1,6 @@
 import Percolator.Conditional.Audit.Custody
 import Percolator.Conditional.Audit.History
+import Percolator.Conditional.Audit.Cleanup
 
 /-!
 # Two vaults, one decision and interleaved collateral and posting calls
@@ -39,8 +40,27 @@ structure Here (m : Pool) (coin out : Bool) (d : Custody.Call (opcode coin out))
   escrow : d.key vault = m.token coin
   ordinary : (d.c.acctOrEmpty (d.key vault)).splIsNative = 0
 
+/-- The records and two vaults whose token balances this trace follows. -/
+def Tracked (m : Pool) (k : Pubkey) : Prop :=
+  k ∈ m.market.positions ∨ k = m.market.reward ∨ ∃ side, k = m.token side
+
+/-- Keep a closing record separate from token obligations. No restriction
+    is needed on the account receiving the refund in lamports. -/
+inductive Cleaning (m : Pool) : Chain → Chain → Prop where
+  | ticket {c : Chain} (d : Cleanup.Receipt)
+      (same : ∀ k, d.c.acctOrEmpty k = c.acctOrEmpty k)
+      (program : d.pid = m.market.program) (session : d.decision.key = m.market.session)
+      (receipt : ¬ Tracked m d.ticket.key) (book : ¬ Tracked m d.book.key)
+      (ok : d.ok) : Cleaning m c d.after
+  | book {c : Chain} (d : Cleanup.Ledger)
+      (same : ∀ k, d.c.acctOrEmpty k = c.acctOrEmpty k)
+      (program : d.pid = m.market.program) (session : d.decision.key = m.market.session)
+      (book : ¬ Tracked m d.book.key) (ok : d.ok) : Cleaning m c d.after
+
 inductive Trace (m : Pool) : Chain → List Post.Call → Chain → Prop where
   | nil (c : Chain) : Trace m c [] c
+  | clean {c next last : Chain} {ds : List Post.Call}
+      (step : Cleaning m c next) (tail : Trace m next ds last) : Trace m c ds last
   | transfer {c last : Chain} {ds : List Post.Call} (coin out : Bool) (d : Custody.Call (opcode coin out))
       (same : ∀ k, d.c.acctOrEmpty k = c.acctOrEmpty k) (here : Here m coin out d)
       (ok : d.ok) (tail : Trace m d.after ds last) : Trace m c ds last
@@ -70,8 +90,8 @@ def ticketFlow (coin : Bool) (d : Post.Call) : Int :=
 def Conserved : Prop := ∀ (m : Pool) (c last : Chain) (ds : List Post.Call), Trace m c ds last →
   ∀ coin, gap m c coin = gap m last coin + (ds.map (ticketFlow coin)).sum
 
-/-- A deposit or withdrawal interleaved between postings cannot make a
-    spent receipt available for a second posting. -/
+/-- Deposits, withdrawals and rent refunds interleaved between postings
+    cannot make a spent receipt available for a second posting. -/
 def NoReplay : Prop := ∀ (m : Pool) (c last : Chain) (ds : List Post.Call), Trace m c ds last →
   (tickets ds).Nodup ∧ ∀ k ∈ tickets ds, ticketUnused c k
 

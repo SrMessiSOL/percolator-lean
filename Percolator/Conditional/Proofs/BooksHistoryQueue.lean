@@ -63,7 +63,7 @@ private theorem group {rows : List TicketRow} {n : Nat}
   | @next rows n old t tick prefixLots ih =>
     obtain ⟨side, amount⟩ := ih fun x hx => binds x (List.mem_append_left _ hx)
     have h := binds t (List.mem_append_right _ List.mem_cons_self)
-    rw [List.map_append, List.map_singleton]
+    rw [List.map_append, List.map_cons, List.map_nil]
     refine ⟨join side ?_, ?_⟩
     · rw [Fills.BookSide]
       refine ⟨fun ok => ?_, trivial⟩

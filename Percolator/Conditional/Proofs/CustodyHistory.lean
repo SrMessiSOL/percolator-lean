@@ -1,6 +1,7 @@
 import Percolator.Conditional.Audit.CustodyHistory
 import Percolator.Conditional.Proofs.Custody
 import Percolator.Conditional.Proofs.Post
+import Percolator.Conditional.Proofs.Cleanup
 
 /-! Aggregate only the accounts in this decision. Account frames come
     from the accepted calls, including the SPL changes of the vaults. -/
@@ -141,10 +142,101 @@ private theorem posted {m : Pool} {c : Chain} (d : Audit.Post.Call)
   rw [old, new, unchanged]
   split <;> omega
 
+private theorem notEmpty {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ok : d.ok)
+    {k : Pubkey} (size : (d.after.acctOrEmpty k).data.size = Ticket.size.toNat) :
+    d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
+  have either : d.after.accts k = none ∨ d.after.accts k = d.committed.accts k := by
+    rw [d.after_eq ok]
+    cases get : d.committed.accts k with
+    | none => exact .inl (by simp only [removeEmptied, get])
+    | some a =>
+      simp only [removeEmptied, get]
+      split
+      · exact .inl rfl
+      · exact .inr rfl
+  rcases either with gone | same
+  · unfold Chain.acctOrEmpty at size
+    rw [gone] at size
+    exact ((by decide : (0 : Nat) ≠ Ticket.size.toNat) size).elim
+  · unfold Chain.acctOrEmpty
+    rw [same]
+
+/-- A rent refund changes only the balance in lamports at the receiving
+    address. A closed record has no data. A book whose lots decreased
+    still has the size of a book. Neither can be a future receipt. -/
+private theorem cleanFrame {m : Pool} {c last : Chain} (step : Cleaning m c last)
+    (k : Pubkey) (kept : Tracked m k ∨ (last.acctOrEmpty k).data.size = Ticket.size.toNat) :
+    (last.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
+  cases step with
+  | ticket d same _ _ notReceipt notBook ok =>
+    obtain ⟨_, closed, _, payer, frame, book, _⟩ := Cleanup.ticketEffect d ok
+    have bookRecord := (Cleanup.promises.1.2.2.1 d ok).2.2.1.2.1.2
+    have neTicket : k ≠ d.ticket.key := by
+      intro eq
+      subst k
+      rcases kept with tracked | size
+      · exact notReceipt tracked
+      rw [notEmpty d ok size] at size
+      have empty : (d.committed.acctOrEmpty d.ticket.key).data.size = 0 := closed.2.1
+      rw [empty] at size
+      exact (by decide : (0 : Nat) ≠ Ticket.size.toNat) size
+    have neBook : k ≠ d.book.key := by
+      intro eq
+      subst k
+      rcases kept with tracked | size
+      · exact notBook tracked
+      have bytes : (d.after.acctOrEmpty d.book.key).data.size = Book.size.toNat :=
+        book.2.2.trans bookRecord.2.2.1
+      rw [bytes] at size
+      exact (by decide : Book.size.toNat ≠ Ticket.size.toNat) size
+    rw [← same]
+    by_cases isPayer : k = d.payer.key
+    · subst k
+      exact congrArg ChainAcct.data payer
+    have outside : k ∉ [d.ticket.key, d.book.key, d.payer.key] := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+      exact ⟨neTicket, neBook, isPayer⟩
+    rw [d.after_of_onlyChanges ok frame outside]
+  | book d same _ _ notBook ok =>
+    obtain ⟨_, closed, _, payer, frame⟩ := Cleanup.bookEffect d ok
+    have neBook : k ≠ d.book.key := by
+      intro eq
+      subst k
+      rcases kept with tracked | size
+      · exact notBook tracked
+      rw [notEmpty d ok size] at size
+      have empty : (d.committed.acctOrEmpty d.book.key).data.size = 0 := closed.2.1
+      rw [empty] at size
+      exact (by decide : (0 : Nat) ≠ Ticket.size.toNat) size
+    rw [← same]
+    by_cases isPayer : k = d.payer.key
+    · subst k
+      exact congrArg ChainAcct.data payer
+    have outside : k ∉ [d.book.key, d.payer.key] := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+      exact ⟨neBook, isPayer⟩
+    rw [d.after_of_onlyChanges ok frame outside]
+
+private theorem cleanGap {m : Pool} {c last : Chain} (step : Cleaning m c last)
+    (side : Bool) : gap m c side = gap m last side := by
+  have account : users m last side = users m c side := by
+    unfold users
+    refine congrArg List.sum (List.map_congr_left fun k mem => ?_)
+    rw [cleanFrame step k (.inl (.inl mem))]
+  have budget : free m last = free m c := by
+    unfold free
+    rw [cleanFrame step _ (.inl (.inr (.inl rfl)))]
+  have amount : held m last side = held m c side := by
+    unfold held ChainAcct.splAmount
+    rw [cleanFrame step _ (.inl (.inr (.inr ⟨side, rfl⟩)))]
+  unfold gap
+  rw [account, budget, amount]
+
 theorem conserved : Conserved := by
   intro m c last ds trace side
   induction trace with
   | nil => simp
+  | clean step _ ih => exact (cleanGap step side).trans ih
   | transfer _ _ d same here ok _ ih => exact (preserves d same here ok side).trans ih
   | post d same here outside ok _ ih =>
     rw [posted d same here outside ok side, ih, List.map_cons, List.sum_cons]
@@ -157,18 +249,26 @@ theorem conserved : Conserved := by
 private theorem fresh {m : Pool} {c last : Chain} {ds : List Audit.Post.Call}
     (trace : Trace m c ds last) :
     (tickets ds).Nodup ∧ ∀ k ∈ tickets ds, ticketUnused c k ∧
-      IsRecord (c.acctOrEmpty k) m.market.program Ticket.size Ticket.marker ∧
+      (c.acctOrEmpty k).data.size = Ticket.size.toNat ∧
       k ∉ m.market.positions ∧ k ≠ m.market.reward := by
   induction trace with
   | nil => simp [tickets]
+  | clean step _ ih =>
+    refine ⟨ih.1, ?_⟩
+    intro k mem
+    obtain ⟨zero, size, apart, other⟩ := ih.2 k mem
+    have kept := cleanFrame step k (.inr size)
+    unfold ticketUnused at zero ⊢
+    rw [kept] at zero size
+    exact ⟨zero, size, apart, other⟩
   | @transfer c last ds coin out d same here ok _ ih =>
     obtain ⟨_, _, changes, _, _, paid⟩ := (effect coin out).2 d ok
     refine ⟨ih.1, ?_⟩
     intro k mem
     obtain ⟨zero, record, apart, other⟩ := ih.2 k mem
     have size : (d.committed.acctOrEmpty k).data.size = Ticket.size.toNat := by
-      rw [← d.after_survivor ok record.1]
-      exact record.2.2.1
+      rw [← notEmpty d ok record]
+      exact record
     have tokenSize (i : Fin count) (h : (d.committed.acctOrEmpty (d.key i)).data.size = 165) :
         k ≠ d.key i := by
       intro eq
@@ -206,8 +306,8 @@ private theorem fresh {m : Pool} {c last : Chain} {ds : List Audit.Post.Call}
       · unfold ticketUnused
         rw [← same]
         exact before
-      · rw [← same, ← here.program]
-        exact records.2.2.1.2
+      · rw [← same]
+        exact records.2.2.1.2.2.2.1
     · obtain ⟨zero, record, apart, other⟩ := ih.2 _ member
       have different : k ≠ d.ticket.key := fun h => cannot (h ▸ member)
       have outside : k ∉ [d.position.key, d.ticket.key, d.config.key] := by

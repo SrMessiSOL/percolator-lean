@@ -41,10 +41,10 @@ theorem read_iff (d : Call) (v : Orders.Submission) :
     Terms.eval_q.low, Terms.eval_q.step, Terms.eval_q.lot,
     Terms.eval_q.feeRate]
   constructor
-  · rintro ⟨size, session, user, book, terms, live, active, rfl⟩
-    exact ⟨⟨size, session, user, book, terms, live, active⟩, rfl⟩
-  · rintro ⟨⟨size, session, user, book, terms, live, active⟩, rfl⟩
-    exact ⟨size, session, user, book, terms, live, active, rfl⟩
+  · rintro ⟨size, session, user, operator, book, terms, live, active, rfl⟩
+    exact ⟨⟨size, session, user, operator, book, terms, live, active⟩, rfl⟩
+  · rintro ⟨⟨size, session, user, operator, book, terms, live, active⟩, rfl⟩
+    exact ⟨size, session, user, operator, book, terms, live, active, rfl⟩
 
 theorem admissible_iff (v : Orders.Submission) (slot : UInt64) :
     (∃ r, (Orders.reserve v slot).eval = .ok r) ↔ Admissible v slot := by

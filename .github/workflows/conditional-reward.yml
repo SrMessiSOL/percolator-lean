@@ -28,6 +28,11 @@ jobs:
           python3 -B scripts/check_certified_artifacts.py --no-build-dir
           python3 -B scripts/ops_table.py
           python3 -B scripts/gate_scope.py programs origin/main
+          cp OPS.md "$RUNNER_TEMP/"
+          cp AUDIT.md "$RUNNER_TEMP/"
+          python3 -B scripts/ops_table.py --lines
+          sed -n '/<!-- lines -->/,/<!-- end lines -->/p' OPS.md
+          cp "$RUNNER_TEMP/OPS.md" "$RUNNER_TEMP/AUDIT.md" .
       - name: Install the pinned toolchain
         working-directory: ${{ runner.temp }}
         run: |
@@ -36,6 +41,7 @@ jobs:
           echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
           mkdir lean
           tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          rm -f lean.tar.zst
           echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
       - name: Resolve the locked dependency
         run: |
@@ -101,6 +107,7 @@ jobs:
           echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
           mkdir lean
           tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          rm -f lean.tar.zst
           echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
       - name: Resolve the locked dependency
         run: |
@@ -120,6 +127,15 @@ jobs:
           path: .lake/build
           key: b-project-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional/**', '!Percolator/Conditional.lean') }}
           restore-keys: b-project-v1-
+      - name: Prepare the history lemmas shared with Incentives
+        if: steps.project.outputs.cache-hit != 'true'
+        run: lake build --wfail Percolator.Incentives.Proofs.UsedOnce
+      - name: Cache the governance dependencies independently
+        if: steps.project.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: b-used-1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/Incentives/**/*.lean') }}
       - name: Build the unchanged project imports
         run: |
           set -euo pipefail
@@ -153,6 +169,7 @@ jobs:
           echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
           mkdir lean
           tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          rm -f lean.tar.zst
           echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
       - name: Resolve the locked dependency
         run: |
