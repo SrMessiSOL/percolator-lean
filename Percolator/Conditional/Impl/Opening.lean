@@ -98,10 +98,10 @@ structure Plan where
     check (← same (Terms.q.realm terms) (GovProposal.q.realm proposal)) bad
     check ((← GovProposal.q.passed proposal) == 0) bad
     check ((← GovProposal.q.pad proposal) == 0) bad
-    check (← same (.field config Percolator.Reward.Rec.Reward.quoteVaultOff) (.account vault)) bad
-    requireKeyEqConst (.account token) splTokenProgId bad
     let kind ← GovProposal.q.actionKind proposal
     let watchKey ← watchFor kind
+    check (← same (.field config Percolator.Reward.Rec.Reward.quoteVaultOff) (.account vault)) bad
+    requireKeyEqConst (.account token) splTokenProgId bad
     return ⟨← readKey terms, ← readKey config, ← readKey proposal, watchKey,
       kind, ← GovProposal.q.targetKind proposal, ← GovProposal.q.proposalId proposal,
       ← GovProposal.q.votingEndSlot proposal, ← Terms.q.period terms, ← Terms.q.epoch terms,

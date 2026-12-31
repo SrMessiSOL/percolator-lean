@@ -62,7 +62,8 @@ private theorem increment (d : Audit.Propose) (ok : d.ok) :
     fun _ => ⟨⟨now, ?_⟩, ?_⟩, extOf now.2.2.1 (by decide) (by decide) (fun _ => now.1)⟩
   · unfold Percolator.Governance.Audit.realmAt
     rw [wrote]
-    exact congrArg GovRealm.votingPeriodSlots next
+    change d.realm.after.votingPeriodSlots = d.realm.before.votingPeriodSlots
+    rw [next]
   have bumped : counter d.committed d.realm.key = d.realm.before.nextProposalId + 1 := by
     unfold counter
     rw [wrote]

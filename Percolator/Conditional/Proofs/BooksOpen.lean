@@ -49,7 +49,7 @@ theorem virtual_iff (pot rate lot lots : UInt64) :
 theorem plan_iff (v : View) (slot : UInt64) (r : Plan) :
     (Opening.plan v slot).eval = .ok r ↔ Funded v slot r := by
   simp only [Opening.plan, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure,
-    exists_unit, beq_iff_eq, decide_eq_true_eq, Books.sum_ok, Books.product_ok, Books.sub_ok, virtual_iff]
+    exists_unit, beq_iff_eq, decide_eq_true_eq, Books.sum_ok, Books.product_ok, virtual_iff]
   exact Iff.rfl
 
 /-! ### Op 9 -/

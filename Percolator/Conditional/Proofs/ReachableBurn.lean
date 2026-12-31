@@ -43,10 +43,10 @@ private theorem caller {call : CpiCallArgs} {u t : SvmState} (step : CpiStep cal
   exact ⟨rfl, rfl, rfl⟩
 
 private theorem untouched {mem : UInt64 → UInt8} {src coin auth : CpiAccountInfo}
-    {amount balance supply : UInt64} (x : Ptr)
+    {amount balance supply : UInt64} {skipDelegate : Bool} (x : Ptr)
     (sourceFits : src.dataPtr.toNat + 129 < 2 ^ 64) (mintFits : coin.dataPtr.toNat + 44 < 2 ^ 64)
     (sourceOut : ¬ inSpanNat src.dataPtr 129 x) (mintOut : ¬ inSpanNat coin.dataPtr 44 x) :
-    memWriteU64 (memWriteU64 (SplTransferAuto.splDelegateMem mem src auth amount)
+    memWriteU64 (memWriteU64 (if skipDelegate then mem else SplTransferAuto.splDelegateMem mem src auth amount)
       (src.dataPtr + 64) balance) (coin.dataPtr + 36) supply x = mem x := by
   have p64 : (src.dataPtr + 64).toNat = src.dataPtr.toNat + 64 :=
     u64_add_ofNat_toNat_noWrap (k := 64) (by omega)
@@ -60,6 +60,8 @@ private theorem untouched {mem : UInt64 → UInt8} {src coin auth : CpiAccountIn
   unfold inSpanNat at sourceOut mintOut
   rw [memWriteU64_outside _ (coin.dataPtr + 36) x supply (by omega) (by unfold inSpan; omega)]
   rw [memWriteU64_outside _ (src.dataPtr + 64) x balance (by omega) (by unfold inSpan; omega)]
+  split
+  · rfl
   exact SplTransferAuto.splDelegateMem_frame (by omega) x
     (by unfold inSpan; omega) (by unfold inSpanNat; omega)
 

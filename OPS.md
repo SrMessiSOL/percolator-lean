@@ -20,13 +20,14 @@ holds old and new code side by side, so it gets no number.
 | Core | 24 of 24 | 4,196 | 4,344 |
 | BufferPools | 9 of 9 | 998 | 1,199 |
 | Governance | 10 of 10 | 828 | 723 |
-| Incentives | 14 of 14 | 1,752 | 1,371 |
-| Reward | 6 of 6 | 1,189 | 1,321 |
+| Incentives | 14 of 14 | 1,752 | 1,392 |
+| Reward | 6 of 6 | 1,189 | 1,332 |
 | OracleAdapter, EwmaOracle | 5 of 5 | 2,029 | 1,295 |
 | PropAmm, LimitBook | 10 of 10 | 2,042 | 1,229 |
-| **All finished** | | **11,012** | **11,482** |
+| Conditional | 31 of 31 | 3,617 | 2,217 |
+| **All finished** | | **12,923** | **13,731** |
 
-For comparison, their proofs, which nobody has to read: 192,570 lines.
+For comparison, their proofs, which nobody has to read: 201,488 lines.
 <!-- end lines -->
 
 ## The operations

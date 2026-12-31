@@ -38,7 +38,7 @@ and return rent to the recorded payer.
 
 The [operations table](../OPS.md#what-a-human-has-to-read) counts the
 complete program including shared code. Relative to upstream `be20f92b`,
-counting each file once, B adds 1,911 implementation lines and 2,235
+counting each file once, B adds 1,911 implementation lines and 2,238
 promise lines including comments. Of those promise lines, 21 are in
 the common Incentives page. The same four distributor statements and
 their proofs serve both governors.

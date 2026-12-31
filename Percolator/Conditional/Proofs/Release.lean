@@ -20,8 +20,12 @@ private def amount (v : Challenge.Hold) (slot : UInt64) : Scalar UInt64 := do
 private theorem due_iff (v : Challenge.Hold) (slot free : UInt64) :
     (amount v slot).eval = .ok free ↔ Due v slot ∧ free.toNat + v.held.toNat = v.committed.toNat := by
   simp only [amount, Scalar.eval_ok_bind, Scalar.eval_ok_require, exists_unit,
-    Bool.and_eq_true, decide_eq_true_eq, Books.sub_ok, Due, UInt64.le_iff_toNat_le]
-  omega
+    Bool.and_eq_true, decide_eq_true_eq, Books.sub_ok]
+  constructor
+  · rintro ⟨⟨limit, held⟩, eq⟩
+    exact ⟨⟨limit, held, UInt64.le_iff_toNat_le.mpr (by omega)⟩, eq⟩
+  · rintro ⟨⟨limit, held, _⟩, eq⟩
+    exact ⟨⟨limit, held⟩, eq⟩
 
 private theorem meets_iff {n : Nat} {op : UInt8} (d : Attempt dispatch op n)
     (h : ReleaseHandler n) (compute : ∀ v, h.compute v d.c.slot = amount v d.c.slot) :
