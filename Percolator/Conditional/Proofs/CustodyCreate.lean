@@ -14,7 +14,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.CheckedDispatch LeanSVM.Verify.Verifi
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.Query
 open Percolator.Conditional.Custody Percolator.Conditional.Audit.Custody
 
-private theorem row : ((10 : UInt8), exactly Open.count
+theorem row : ((10 : UInt8), exactly Open.count
     (Handler.createEntry createPosition openHandler Err.invalidArgument) Err.invalidArgument) ∈ rows := by
   have eq : openPosition = exactly Open.count
       (Handler.createEntry createPosition openHandler Err.invalidArgument) Err.invalidArgument :=
@@ -22,7 +22,7 @@ private theorem row : ((10 : UInt8), exactly Open.count
   rw [← eq]
   simp [rows]
 
-private theorem safe (slot : UInt64) : (openHandler slot).toUpdateN.Safe := by
+theorem safe (slot : UInt64) : (openHandler slot).toUpdateN.Safe := by
   exact (openHandler slot).toVerifiedHandlerN.safe (tSpecs := nofun)
     nofun nofun nofun nofun (fun _ _ _ _ _ _ _ _ _ => nofun)
 

@@ -73,19 +73,25 @@ private theorem met (d : Call) (ok : d.ok) :
     0 < v.claim ∧ r.rest.toNat = v.rollover.toNat + v.claim.toNat ∧
     d.CallMade (Funding.collectHandler (gate.signer d.inputs) d.c.slot) claimCall always v r := by
   let s := gate.signer d.inputs
-  obtain ⟨⟨n, distinct, specs, v, r, read, calc⟩, pda, did⟩ :=
+  obtain ⟨⟨n, distinct, specs, v, r, read, result⟩, pda, did⟩ :=
     d.met_signed_routed (checks s) (authority := gate) (call := claimCall) (when_ := always)
       (owned := rfl) (unsigned := fun _ _ _ => rfl) (Program.routes (row s))
       (safe s _) (Reads.collectBounded s _) claim_sized ok
   obtain ⟨size, seen⟩ := (read_iff d s v).mp read
-  obtain ⟨positive, free, total, rfl⟩ := (computed s _ _ _).mp calc
+  obtain ⟨positive, free, total, rfl⟩ := (computed s _ _ _).mp result
   exact ⟨⟨n, distinct, pda, specs, size, v, seen, positive, total ▸ free.toNat_lt⟩,
-    v, ⟨0, free, 0, 0, 0⟩, seen, positive, total, (did _ _ read calc).1⟩
+    v, ⟨0, free, 0, 0, 0⟩, seen, positive, total, (did _ _ read result).1⟩
 
 theorem onlyIf : OnlyIf := by
   refine ⟨?_, fun d ok => (met d ok).1⟩
+  have plain : ((5 : UInt8), exactly 10 (Handler.entryPda gate Funding.collectHandler Err.invalidArgument)
+      Err.invalidArgument) ∈ Percolator.Conditional.rows := by
+    have equal : collect = exactly 10 (Handler.entryPda gate Funding.collectHandler Err.invalidArgument)
+        Err.invalidArgument := funext fun _ => DslEvent.verifiedBody_eq ..
+    rw [← equal]
+    simp [Percolator.Conditional.rows]
   exact Attempt.exactlyOf (inner := Handler.entryPda gate Funding.collectHandler Err.invalidArgument)
-    (tooMany := Err.invalidArgument) fun d ok => d.ran_routed (Program.routes (row (gate.signer d.inputs))) ok
+    (tooMany := Err.invalidArgument) fun d ok => d.ran_routed (Program.routes plain) ok
 
 theorem works : Works := by
   rintro d ⟨n, distinct, pda, specs, size, v, seen, positive, small⟩ ⟨bounded, inside, accepts⟩
@@ -102,17 +108,21 @@ theorem works : Works := by
     rw [List.mem_singleton] at member
     subst p
     decide
-  · intro a b read calc _
-    exact accepts a b ((read_iff d s a).mp read).2 calc
+  · intro a b read result _
+    exact accepts a b ((read_iff d s a).mp read).2 result
 
 theorem effect : Effect := by
   intro d ok
   obtain ⟨_, v, r, seen, positive, sum, call⟩ := met d ok
-  have facts := checked seen (d.small Start.market)
+  have small : (d.c.acctOrEmpty (d.key Start.market)).data.size < 2 ^ 64 := by
+    have h := d.fits.2.1 (d.metas[Start.market.val]'(Nat.lt_of_lt_of_le Start.market.isLt d.enough)) (List.getElem_mem _)
+    exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h
+  have facts := checked seen small
   refine ⟨v, r, seen, positive, ?_, facts.active, sum, call, call.wrote⟩
   have amount := facts.claim
   split at amount
   · exact amount
-  · exact (ne_of_gt positive amount).elim
+  · rw [amount] at positive
+    exact absurd positive (by decide)
 
 end Percolator.Conditional.Proofs.Collect

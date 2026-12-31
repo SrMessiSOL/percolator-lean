@@ -12,7 +12,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.CheckedDispatch LeanSVM.Verify.Query
 open Percolator.Conditional.Custody.Move Percolator.Conditional.Audit.Custody
 open Percolator.Conditional.Proofs.CustodyMove
 
-private theorem depositQuoteRow : ((11 : UInt8), exactly count
+theorem depositQuoteRow : ((11 : UInt8), exactly count
     (Handler.entryPda gate (move 11 false false) Err.invalidArgument) Err.invalidArgument) ∈ rows := by
   have eq : depositQuote = exactly count
       (Handler.entryPda gate (move 11 false false) Err.invalidArgument) Err.invalidArgument :=
@@ -20,7 +20,7 @@ private theorem depositQuoteRow : ((11 : UInt8), exactly count
   rw [← eq]
   simp [rows]
 
-private theorem depositCoinRow : ((12 : UInt8), exactly count
+theorem depositCoinRow : ((12 : UInt8), exactly count
     (Handler.entryPda gate (move 12 true false) Err.invalidArgument) Err.invalidArgument) ∈ rows := by
   have eq : depositCoin = exactly count
       (Handler.entryPda gate (move 12 true false) Err.invalidArgument) Err.invalidArgument :=
@@ -28,7 +28,7 @@ private theorem depositCoinRow : ((12 : UInt8), exactly count
   rw [← eq]
   simp [rows]
 
-private theorem withdrawQuoteRow : ((13 : UInt8), exactly count
+theorem withdrawQuoteRow : ((13 : UInt8), exactly count
     (Handler.entryPda gate (move 13 false true) Err.invalidArgument) Err.invalidArgument) ∈ rows := by
   have eq : withdrawQuote = exactly count
       (Handler.entryPda gate (move 13 false true) Err.invalidArgument) Err.invalidArgument :=
@@ -36,7 +36,7 @@ private theorem withdrawQuoteRow : ((13 : UInt8), exactly count
   rw [← eq]
   simp [rows]
 
-private theorem withdrawCoinRow : ((14 : UInt8), exactly count
+theorem withdrawCoinRow : ((14 : UInt8), exactly count
     (Handler.entryPda gate (move 14 true true) Err.invalidArgument) Err.invalidArgument) ∈ rows := by
   have eq : withdrawCoin = exactly count
       (Handler.entryPda gate (move 14 true true) Err.invalidArgument) Err.invalidArgument :=

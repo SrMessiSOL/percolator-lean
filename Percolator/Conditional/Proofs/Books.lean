@@ -113,11 +113,7 @@ theorem openBooksReads (d : Start) (v : Schedule) :
   query_ok [Batches.live, Session.q.terms, Session.eval_q.outcome, and_assoc,
     DslPubkeyQuery.readKey, Session.eval_q.first, Session.eval_q.endSlot,
     Session.eval_q.created, Terms.eval_q.batches, Terms.eval_q.interval]
-  constructor
-  · rintro ⟨size, term, live, rfl⟩
-    exact ⟨⟨size, term, live⟩, rfl⟩
-  · rintro ⟨⟨size, term, live⟩, rfl⟩
-    exact ⟨size, term, live, rfl⟩
+  exact Iff.rfl
 
 theorem openBooksPlan (v : Schedule) (slot : UInt64) (r : Window) :
     ((Batches.openHandler slot).compute v slot).eval = .ok r ↔ NextWindow v slot r := by
@@ -232,11 +228,7 @@ theorem sealBookReads (d : SealCall) (v : SealView) :
     Book.eval_q.ask4, Book.eval_q.ask5, Book.eval_q.ask6, Book.eval_q.ask7,
     Book.eval_q.endSlot, Terms.eval_q.low, Terms.eval_q.step, Terms.eval_q.depth,
     Session.eval_q.budget, Terms.eval_q.batches, Session.eval_q.virtual]
-  constructor
-  · rintro ⟨size, term, live, decision, active, rfl⟩
-    exact ⟨⟨size, term, live, decision, active⟩, rfl⟩
-  · rintro ⟨⟨size, term, live, decision, active⟩, rfl⟩
-    exact ⟨size, term, live, decision, active, rfl⟩
+  exact Iff.rfl
 
 theorem sealBookPlan (v : SealView) (slot : UInt64) (r : Sealed) :
     ((Batches.sealHandler slot).compute v slot).eval = .ok r ↔ AtClose v slot r := by
@@ -327,11 +319,7 @@ theorem combineBooksReads (d : Combine) (v : CombineView) :
     Book.eval_q.batch, Book.eval_q.price, Book.eval_q.volume, Book.eval_q.spent, Book.eval_q.burn,
     Terms.eval_q.batches, Terms.eval_q.interval, Terms.eval_q.lot, Terms.eval_q.depth,
     Session.eval_q.budget]
-  constructor
-  · rintro ⟨size, term, live, yes, yc, yw, no, nc, nw, rfl⟩
-    exact ⟨⟨size, term, live, yes, yc, yw, no, nc, nw⟩, rfl⟩
-  · rintro ⟨⟨size, term, live, yes, yc, yw, no, nc, nw⟩, rfl⟩
-    exact ⟨size, term, live, yes, yc, yw, no, nc, nw, rfl⟩
+  exact Iff.rfl
 
 theorem combineBooksPlan (v : CombineView) (slot : UInt64) (r : Totals) :
     ((Batches.combineHandler slot).compute v slot).eval = .ok r ↔ NextPair v slot r := by

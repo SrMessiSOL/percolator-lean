@@ -88,7 +88,11 @@ private theorem subtracted {a b c : UInt64} :
     omega
   · rw [ite_eq_right h]
     have := mt UInt64.le_iff_toNat_le.mpr h
-    exact ⟨fun e => nomatch e, fun e => by omega⟩
+    constructor
+    · intro impossible
+      cases impossible
+    · intro eq
+      omega
 
 private theorem quote_iff (v : Close.View) (slot : UInt64) (r : Close.Result) :
     (Close.settle v slot v.limit (gt v.prices.yes v.prices.no) false).eval = .ok r ↔
