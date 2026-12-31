@@ -3,6 +3,7 @@ from struct import unpack_from
 import unittest
 
 from test_delivery import Delivery, SET_RATE, SET_WEIGHT, ADD_TARGET, PASS, VOID, meta, replace
+from bank import Error, address
 
 
 class SignedReplacement(Delivery):
@@ -61,7 +62,38 @@ class SignedReplacement(Delivery):
             # A 7/5 veto against 6/5 would otherwise spend 14 and burn two lots.
             self.assertEqual((self.word(self.session, 264), self.word(self.session, 280)), (14, 2))
 
-        self.send(self.change(new).apply_instruction(self.alice))
+        application = self.change(new).apply_instruction(self.alice)
+        if kind == ADD_TARGET:
+            # Governance + Incentives case 3c (#492). Even a smaller weight
+            # must leave the first pending value and its proposal ID intact.
+            mark = address(self.inc, b"inca", self.distributor, new)
+            self.assertIsNone(self.vm.get_account(mark))
+            refusal = self.send(application, reject=True)
+            self.assertEqual(refusal.err().err, Error.InvalidArgument)
+            self.assertIsNone(self.vm.get_account(mark))
+            self.assertEqual((self.data(self.distributor), self.data(self.added)), self.scheduled)
+            pending = self.data(new), self.data(decision)
+            rent = self.vm.get_balance(self.added)
+            self.assertGreater(rent, 0)
+            refund = self.vm.get_balance(self.alice) + rent
+            self.seal(self.session, yes, no)
+            self.send(replace(self.deliver, 13, meta(self.bob, "w")), reject=True)
+            self.resolve(PASS)
+            self.assertFalse(self.vm.get_balance(self.added))
+            self.assertEqual(self.vm.get_balance(self.alice), refund)
+            self.assertEqual((self.data(new), self.data(decision)), pending)
+            self.assertEqual((self.supply(), self.word(self.session, 176)), (9_998, 86))
+            for order in orders:
+                self.send(self.post_ix(self.session, *order))
+            self.withdraw(self.session, buyer, coin=1, quote=1)
+            self.withdraw(self.session, seller, coin=0, quote=21)
+            self.vm.warp_to_slot(self.deadline)
+            self.send(self.release_ix(self.session))
+            # Four fees earned, 14 spent, 100 still held by the second decision.
+            self.assertEqual((self.word(self.cfg, 304), self.word(decision, 176)), (9_890, 100))
+            return
+
+        self.send(application)
         epoch = (now - self.origin) // self.length + self.delay
         if kind == SET_RATE:
             self.assertEqual(unpack_from("<5Q", self.data(self.distributor), 160),
@@ -94,7 +126,7 @@ class SignedReplacement(Delivery):
     def test_new_weight_preserved_after_revocation_market(self):
         self.replace_action(SET_WEIGHT, staggered=False)
 
-    def test_weight_supersedes_addition_while_veto_trades(self):
+    def test_first_weight_cannot_supersede_addition_while_veto_trades(self):
         self.replace_action(ADD_TARGET, staggered=True)
 
 

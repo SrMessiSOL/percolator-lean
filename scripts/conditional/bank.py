@@ -102,6 +102,7 @@ class ConditionalBank(unittest.TestCase):
             self.assertEqual({k: self.vm.get_account(k) for k in touched}, before)
         else:
             self.assertIsInstance(result, TransactionMetadata)
+        return result
 
     def create(self, size, owner=PROGRAM, *, key=None):
         key = key or self.key()

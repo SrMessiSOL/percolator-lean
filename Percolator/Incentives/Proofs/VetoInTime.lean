@@ -81,10 +81,21 @@ theorem JoinedStep.sees {inc gov : Deployment} {a b : Chain} {e : TxEntry} (step
 
 /-! ### The proposal that was applied, at any later time -/
 
+/-- Governance preserves proposal identities, numbers and status transitions on every segment
+of a history from a state satisfying `P`. This is the only deployment-specific input. -/
+def VetoHistoryRules (P : Deployment → Chain → Prop) : Prop :=
+  ∀ (gov : Deployment) {c₀ a b : Chain} {pre post : List TxEntry}, P gov c₀ →
+    HistoryPath (EntryStep gov) c₀ pre a → HistoryPath (EntryStep gov) a post b → GovernanceKeeps gov.progId a b
+
+theorem percolatorVetoRules : VetoHistoryRules Percolator.Governance.Audit.OnChain := by
+  intro gov _ _ _ _ _ start before after
+  exact keepsAlong gov (onChain_after start before) after
+
 /-- `d₁` used the proposal `p` with the number `number`, on a chain where both programs run. -/
-structure From (inc gov : Deployment) (c₁ : Chain) (cfg p : Pubkey) (number : UInt64) (kind : UInt8) : Prop where
+structure From (inc gov : Deployment) (c₁ : Chain) (cfg p : Pubkey) (number : UInt64) (kind : UInt8)
+    (P : Deployment → Chain → Prop := Percolator.Governance.Audit.OnChain) : Prop where
   reached : Reached entry inc c₁
-  onChain : Percolator.Governance.Audit.OnChain gov c₁
+  onChain : P gov c₁
   used : Used inc gov cfg number kind c₁ p
 
 theorem prop_not_veto {kind : UInt8} (k : kind = SET_RATE ∨ kind = SET_WEIGHT ∨ kind = ADD_TARGET) :
@@ -100,12 +111,13 @@ structure Later' (inc gov : Deployment) (c₁ c : Chain) (cfg p : Pubkey) : Prop
   only : ∀ w, IsGovProposal c gov.progId w → (govProposalAt c w).realm = (govProposalAt c₁ p).realm →
     (govProposalAt c w).proposalId = (govProposalAt c₁ p).proposalId → w = p
 
-theorem From.later {inc gov : Deployment} {c₁ c : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
-    {es : List TxEntry} (start : From inc gov c₁ cfg p number kind)
+theorem From.laterFor {P : Deployment → Chain → Prop} (rules : VetoHistoryRules P)
+    {inc gov : Deployment} {c₁ c : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
+    {es : List TxEntry} (start : From inc gov c₁ cfg p number kind P)
     (notVeto : kind ≠ Percolator.GovernanceModule.VETO) (path : HistoryPath (JoinedStep inc gov) c₁ es c) :
     Later' inc gov c₁ c cfg p := by
   obtain ⟨⟨_, incPath⟩, ⟨_, govPath⟩⟩ := joinedSees path
-  have keeps := keepsAlong gov start.onChain govPath
+  have keeps := rules gov start.onChain (.nil _) govPath
   have fixed := scheduleFixed inc c₁ c _ cfg start.reached incPath start.used.record
   have passed : (govProposalAt c₁ p).passed ≠ 0 := by
     rw [start.used.passed]
@@ -126,15 +138,16 @@ theorem Later'.epoch {inc gov : Deployment} {c₁ c : Chain} {cfg p : Pubkey} (l
 
 /-- A second apply with the number of the first one is refused: the mark of the first is there while the proposal
 has not expired, and Governance has no other proposal with the number. -/
-theorem no_second {inc gov : Deployment} {c₁ c₁' a : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
-    {es : List TxEntry} {q : GovProposal} (start : From inc gov c₁ cfg p number kind)
+theorem no_secondFor {P : Deployment → Chain → Prop} (rules : VetoHistoryRules P)
+    {inc gov : Deployment} {c₁ c₁' a : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
+    {es : List TxEntry} {q : GovProposal} (start : From inc gov c₁ cfg p number kind P)
     (notVeto : kind ≠ Percolator.GovernanceModule.VETO) (first : Applies inc c₁ c₁' cfg p q)
     (own : q = govProposalAt c₁ p) {e : TxEntry} (step : JoinedStep inc gov c₁ e c₁')
     (path : HistoryPath (JoinedStep inc gov) c₁' es a) {p₂ m₂ : Pubkey} (same : p₂ = p)
     (canonical : AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes cfg ++ pubkeyToBytes p₂) inc.progId m₂)
     (unused : (a.acctOrEmpty m₂).owner = systemProgId)
     (early : a.slot.toNat < applyDeadline (configAt a cfg) (govProposalAt a p)) : False := by
-  have later := start.later notVeto (.entry step path)
+  have later := From.laterFor rules start notVeto (.entry step path)
   obtain ⟨m, at_, -, mark, close⟩ := first.fresh
   subst same
   have one : m₂ = m := AtCanonical.unique canonical at_
@@ -173,10 +186,11 @@ theorem target_strangers {inc : Deployment} {a b : Chain} {k : Pubkey} (run : St
 
 /-! ### A vetoed proposal is not applied -/
 
-theorem vetoedNeverApplied : VetoedNeverApplied := by
+theorem vetoedNeverAppliedFor {P : Deployment → Chain → Prop} (rules : VetoHistoryRules P) :
+    VetoedNeverAppliedFor P := by
   intro inc gov cfg k c c' c'' between reached onChain record names is realm vetoed notVeto path use
   obtain ⟨⟨_, incPath⟩, ⟨_, govPath⟩⟩ := joinedSees path
-  have keeps := keepsAlong gov onChain govPath
+  have keeps := rules gov onChain (.nil _) govPath
   have fixed := (scheduleFixed inc c c' _ cfg reached incPath record).2
   have isHere : IsGovProposal c gov.progId k := is
   have passed : (govProposalAt c k).passed = 2 := vetoed
@@ -203,7 +217,8 @@ theorem vetoedNeverApplied : VetoedNeverApplied := by
 
 /-! ### A new rate -/
 
-theorem vetoStopsRate : VetoStopsRate := by
+theorem vetoStopsRateFor {P : Deployment → Chain → Prop} (rules : VetoHistoryRules P) :
+    VetoStopsRateFor P := by
   intro inc gov d₁ between d veto names sameCfg sameProp vetoed soon two one distinct writable
   obtain ⟨reached, onChain, run, path, program⟩ := veto
   replace vetoed : (govProposalAt d.c d₁.prop.key).passed = 2 := sameProp ▸ vetoed
@@ -214,7 +229,7 @@ theorem vetoStopsRate : VetoStopsRate := by
   obtain ⟨cpi, linked, returns, policy, unlinked, ok, after, stepped⟩ := joined_ran reached.1 run
   let d' : ApplyRate := withCallees d₁ cpi linked returns policy unlinked
   have program₁ : d'.pid = inc.progId := stepped.1
-  have start : From inc gov d₁.c d₁.cfg.key d₁.prop.key d₁.prop.before.proposalId SET_RATE :=
+  have start : From inc gov d₁.c d₁.cfg.key d₁.prop.key d₁.prop.before.proposalId SET_RATE P :=
     ⟨reached, onChain, rate_used (d := d') ok program₁ names⟩
   have applies : Applies inc d₁.c d₁.committed d₁.cfg.key d₁.prop.key d₁.prop.before :=
     after ▸ applyRate_applies (d := d') stepped ok reached.2.1
@@ -259,7 +274,7 @@ theorem vetoStopsRate : VetoStopsRate := by
         have number : d₂.prop.before.proposalId = d₁.prop.before.proposalId := by
           rw [cfgAfter₂] at second
           exact second
-        have later := start.later notVeto (.entry first before)
+        have later := From.laterFor rules start notVeto (.entry first before)
         have prop₂ : d₂.prop.before = govProposalAt a d₂.prop.key := by
           show GovProposal.readBytes (d₂.c.acctOrEmpty d₂.prop.key).data = _
           rw [at_]
@@ -293,7 +308,7 @@ theorem vetoStopsRate : VetoStopsRate := by
           change (d₂.c.acctOrEmpty d₂.applied.key).owner = systemProgId at this
           rwa [at_] at this
         rw [prop₂, p₂, show d₂.c.slot = a.slot by rw [at_]] at early
-        refine no_second (q := d₁.prop.before) start notVeto applies rfl first before p₂ ?_ mark early
+        refine no_secondFor rules (q := d₁.prop.before) start notVeto applies rfl first before p₂ ?_ mark early
         rw [key, ← program₂]
         exact canonical₂
       have vetoes : ∀ d₂ : VetoRate, d₂.c = a → d₂.pid = inc.progId → d₂.ok → d₁.cfg.key = d₂.cfg.key →
@@ -313,7 +328,7 @@ theorem vetoStopsRate : VetoStopsRate := by
     · obtain ⟨⟨_, incFirst⟩, _⟩ := joinedSees (HistoryPath.entry first (.nil _))
       exact (scheduleFixed inc d₁.c d₁.committed _ d₁.cfg.key reached incFirst start.used.record).1
   -- the veto finds it
-  have later := start.later notVeto (.entry first path)
+  have later := From.laterFor rules start notVeto (.entry first path)
   have number : (configAt d.c d₁.cfg.key).pendingMintPropId = d₁.prop.before.proposalId :=
     Decidable.byContradiction fun other => dropped (.inl other)
   have at_start : (configAt d.c d₁.cfg.key).pendingMintActivateEpoch = start_ :=
@@ -385,8 +400,9 @@ theorem NotAdd.on {inc gov : Deployment} {c₁ a a' : Chain} {realm : Pubkey} {m
 
 /-- A `VetoAdd` of `k` needs the number that `k` waits for to be that of a new target. So none succeeds while `k` waits
 for a weight. -/
-theorem no_vetoAdd {inc gov : Deployment} {c₁ a b : Chain} {e : TxEntry} {cfg k realm : Pubkey}
-    (onChain : Percolator.Governance.Audit.OnChain gov c₁) (same : inc.entrypoint = entry)
+theorem no_vetoAddFor {P : Deployment → Chain → Prop} (rules : VetoHistoryRules P)
+    {inc gov : Deployment} {c₁ a b : Chain} {e : TxEntry} {cfg k realm : Pubkey}
+    (onChain : P gov c₁) (same : inc.entrypoint = entry)
     (step : EntryStep inc a e b) (cfgRealm : (configAt a cfg).govRealm = realm)
     (cfgGov : (configAt a cfg).govProgram = gov.progId) (mine : (targetNow a k).cfg = cfg)
     (number : (targetNow a k).pendingActivateEpoch = 0 ∨
@@ -428,7 +444,7 @@ theorem no_vetoAdd {inc gov : Deployment} {c₁ a b : Chain} {e : TxEntry} {cfg 
       exact Nat.not_lt_zero _ soon
     obtain ⟨⟨_, incSeen⟩, ⟨_, govSeen⟩⟩ := joinedSees seen
     obtain ⟨_, ⟨_, govLater⟩⟩ := joinedSees later
-    have keeps := keepsAlong gov (onChain_after onChain govSeen) govLater
+    have keeps := rules gov onChain govSeen govLater
     have isV : IsGovProposal a gov.progId d.prop.key := ⟨live, owner, size, magic⟩
     obtain ⟨one, sameW⟩ := keeps.oneProposalPerNumber w d.prop.key isW isV (realmW.trans realm_.symm)
       (numberW.trans id)
@@ -441,7 +457,8 @@ theorem no_vetoAdd {inc gov : Deployment} {c₁ a b : Chain} {e : TxEntry} {cfg 
     rw [data, byte] at this
     exact absurd this (by decide)
 
-theorem vetoStopsWeight : VetoStopsWeight := by
+theorem vetoStopsWeightFor {P : Deployment → Chain → Prop} (rules : VetoHistoryRules P) :
+    VetoStopsWeightFor P := by
   intro inc gov d₁ between d veto names sameCfg sameProp vetoed sameTarget soon three one distinct writable
     targetWritable
   obtain ⟨reached, onChain, run, path, program⟩ := veto
@@ -453,7 +470,7 @@ theorem vetoStopsWeight : VetoStopsWeight := by
   obtain ⟨cpi, linked, returns, policy, unlinked, ok, after, stepped⟩ := joined_ran reached.1 run
   let d' : ApplyWeight := withCallees d₁ cpi linked returns policy unlinked
   have program₁ : d'.pid = inc.progId := stepped.1
-  have start : From inc gov d₁.c d₁.cfg.key d₁.prop.key d₁.prop.before.proposalId SET_WEIGHT :=
+  have start : From inc gov d₁.c d₁.cfg.key d₁.prop.key d₁.prop.before.proposalId SET_WEIGHT P :=
     ⟨reached, onChain, weight_used (d := d') ok program₁ names⟩
   have applies : Applies inc d₁.c d₁.committed d₁.cfg.key d₁.prop.key d₁.prop.before :=
     after ▸ applyWeight_applies (d := d') stepped ok reached.2.1
@@ -516,7 +533,7 @@ theorem vetoStopsWeight : VetoStopsWeight := by
         rw [data]
         exact carry _ _ _ _ onward here.2
       have whole : HistoryPath (JoinedStep inc gov) d₁.c (_ :: fs) a := .entry first before
-      have later := start.later notVeto whole
+      have later := From.laterFor rules start notVeto whole
       have fixed := later.fixed
       unfold Kept at fixed
       have cfgRealm : (configAt a cfg).govRealm = realm := by
@@ -526,7 +543,7 @@ theorem vetoStopsWeight : VetoStopsWeight := by
         rw [fixed]
         exact start.used.names
       have notVetoed : ¬VetoesTarget k e :=
-        no_vetoAdd onChain reached.1 mine cfgRealm cfgGov here.2.1 here.2.2.2
+        no_vetoAddFor rules onChain reached.1 mine cfgRealm cfgGov here.2.1 here.2.2.2
       have weight : ∀ d₂ : ApplyWeight, d₂.c = a → d₂.pid = inc.progId → d₂.ok → k = d₂.target.key →
           Q a d₂.target.old.data → Q a d₂.target.new.data := by
         intro d₂ at_ program₂ ok₂ key was
@@ -569,7 +586,7 @@ theorem vetoStopsWeight : VetoStopsWeight := by
             change (d₂.c.acctOrEmpty d₂.applied.key).owner = systemProgId at this
             rwa [at_] at this
           rw [cfgBefore, prop, p₂, show d₂.c.slot = a.slot by rw [at_]] at early
-          refine no_second (q := d₁.prop.before) start notVeto applies rfl first before p₂ ?_ mark early
+          refine no_secondFor rules (q := d₁.prop.before) start notVeto applies rfl first before p₂ ?_ mark early
           have key : d₂.cfg.key = d₁.cfg.key := config
           rw [← key, ← program₂]
           exact canonical₂
@@ -624,7 +641,7 @@ theorem vetoStopsWeight : VetoStopsWeight := by
       rw [data]
       exact carry _ _ _ _ p here.2
   -- the veto finds it
-  have later := start.later notVeto (.entry first path)
+  have later := From.laterFor rules start notVeto (.entry first path)
   have number : (targetNow d.c k).pendingPropId = d₁.prop.before.proposalId :=
     Decidable.byContradiction fun other => dropped (.inl other)
   have at_start : (targetNow d.c k).pendingActivateEpoch = A :=
@@ -702,7 +719,8 @@ theorem vetoStopsWeight : VetoStopsWeight := by
 
 /-! ### A new target -/
 
-theorem vetoStopsAdd : VetoStopsAdd := by
+theorem vetoStopsAddFor {P : Deployment → Chain → Prop} (rules : VetoHistoryRules P) :
+    VetoStopsAddFor P := by
   intro inc gov d₁ between d veto names sameCfg sameProp vetoed sameTarget samePayer soon four one distinct writable
     targetWritable payerWritable room
   obtain ⟨reached, onChain, run, path, program⟩ := veto
@@ -713,7 +731,7 @@ theorem vetoStopsAdd : VetoStopsAdd := by
   obtain ⟨cpi, linked, returns, policy, unlinked, ok, after, stepped⟩ := joined_ran reached.1 run
   let d' : AddTarget := withCallees d₁ cpi linked returns policy unlinked
   have program₁ : d'.pid = inc.progId := stepped.1
-  have start : From inc gov d₁.c d₁.cfg.key d₁.prop.key d₁.prop.before.proposalId ADD_TARGET :=
+  have start : From inc gov d₁.c d₁.cfg.key d₁.prop.key d₁.prop.before.proposalId ADD_TARGET P :=
     ⟨reached, onChain, target_used (d := d') ok program₁ names⟩
   have notVeto : ADD_TARGET ≠ Percolator.GovernanceModule.VETO := by decide
   have first : JoinedStep inc gov d₁.c (.ours d₁.metas d₁.sg d₁.ix d₁.calls) d₁.committed := run.2
@@ -746,7 +764,7 @@ theorem vetoStopsAdd : VetoStopsAdd := by
       · have kept := target_strangers row here.1
         exact ⟨kept.1, kept.2.trans here.2⟩
       have whole : HistoryPath (JoinedStep inc gov) d₁.c (_ :: fs) a := .entry first before
-      have later := start.later notVeto whole
+      have later := From.laterFor rules start notVeto whole
       have waits : epochAt (configAt a cfg) a.slot < T.pendingActivateEpoch.toNat := by
         rw [later.epoch]
         exact Nat.lt_of_le_of_lt (epochAt_mono _ early) schedule
@@ -842,7 +860,7 @@ theorem vetoStopsAdd : VetoStopsAdd := by
       have kept := target_quiet same here.1
       exact ⟨kept.1, kept.2.trans here.2⟩
   -- the veto finds it
-  have later := start.later notVeto (.entry first path)
+  have later := From.laterFor rules start notVeto (.entry first path)
   have config : d.cfg.before = configAt d.c cfg := by
     show IncentiveConfig.readBytes (d.c.acctOrEmpty d.cfg.key).data = _
     rw [sameCfg]
@@ -948,6 +966,37 @@ theorem vetoStopsAdd : VetoStopsAdd := by
     exact counted
   · rw [target, samePayer]
     exact T_payer.symm
+
+/-! ### Percolator's Governance -/
+
+theorem From.later {inc gov : Deployment} {c₁ c : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
+    {es : List TxEntry} (start : From inc gov c₁ cfg p number kind)
+    (notVeto : kind ≠ Percolator.GovernanceModule.VETO) (path : HistoryPath (JoinedStep inc gov) c₁ es c) :
+    Later' inc gov c₁ c cfg p :=
+  From.laterFor percolatorVetoRules start notVeto path
+
+theorem no_second {inc gov : Deployment} {c₁ c₁' a : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
+    {es : List TxEntry} {q : GovProposal} (start : From inc gov c₁ cfg p number kind)
+    (notVeto : kind ≠ Percolator.GovernanceModule.VETO) (first : Applies inc c₁ c₁' cfg p q)
+    (own : q = govProposalAt c₁ p) {e : TxEntry} (step : JoinedStep inc gov c₁ e c₁')
+    (path : HistoryPath (JoinedStep inc gov) c₁' es a) {p₂ m₂ : Pubkey} (same : p₂ = p)
+    (canonical : AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes cfg ++ pubkeyToBytes p₂) inc.progId m₂)
+    (unused : (a.acctOrEmpty m₂).owner = systemProgId)
+    (early : a.slot.toNat < applyDeadline (configAt a cfg) (govProposalAt a p)) : False :=
+  no_secondFor percolatorVetoRules start notVeto first own step path same canonical unused early
+
+theorem no_vetoAdd {inc gov : Deployment} {c₁ a b : Chain} {e : TxEntry} {cfg k realm : Pubkey}
+    (onChain : Percolator.Governance.Audit.OnChain gov c₁) (same : inc.entrypoint = entry)
+    (step : EntryStep inc a e b) (cfgRealm : (configAt a cfg).govRealm = realm)
+    (cfgGov : (configAt a cfg).govProgram = gov.progId) (mine : (targetNow a k).cfg = cfg)
+    (number : (targetNow a k).pendingActivateEpoch = 0 ∨
+      NotAdd inc gov c₁ a realm (targetNow a k).pendingPropId) : ¬VetoesTarget k e :=
+  no_vetoAddFor percolatorVetoRules onChain same step cfgRealm cfgGov mine number
+
+theorem vetoedNeverApplied : VetoedNeverApplied := vetoedNeverAppliedFor percolatorVetoRules
+theorem vetoStopsRate : VetoStopsRate := vetoStopsRateFor percolatorVetoRules
+theorem vetoStopsWeight : VetoStopsWeight := vetoStopsWeightFor percolatorVetoRules
+theorem vetoStopsAdd : VetoStopsAdd := vetoStopsAddFor percolatorVetoRules
 
 #print axioms vetoedNeverApplied
 #print axioms vetoStopsRate

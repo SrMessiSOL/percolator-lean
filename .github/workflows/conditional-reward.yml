@@ -12,7 +12,59 @@ on:
 permissions:
   contents: read
 jobs:
+  history:
+    if: contains(github.event.head_commit.message, '[history]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean
+          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
+          rm -f lean.tar.zst
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Resolve the locked dependency
+        run: |
+          lake env lean --version
+          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 8393f43f591e5caf7a0b4e68725d0d231bc7bc44
+      - name: Restore the pinned proof dependencies
+        id: proofs
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: b-proofs-v2-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+          restore-keys: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Restore previous checked modules
+        id: changes
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: lane-history-b-${{ github.sha }}
+          restore-keys: |
+            lane-history-b-
+            b-project-v1-
+            b-used-1-
+            b-imports-v1-
+      - name: Elaborate all changed statements and proofs
+        run: |
+          set -euo pipefail
+          lake build --wfail Percolator.Conditional
+      - name: Cache compiled imports for the next edit
+        if: always() && steps.changes.outcome == 'success'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: lane-history-b-${{ github.sha }}
   proofs:
+    if: "!contains(github.event.head_commit.message, '[history]')"
     concurrency:
       group: conditional-proof-${{ github.ref }}
       cancel-in-progress: false
@@ -274,4 +326,4 @@ jobs:
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --only-binary=:all: solders==0.29.0
           cd scripts/conditional
-          python -B -m unittest -v test_svm test_delivery test_replacement test_conservation
+          python -B -m unittest -v test_svm test_delivery test_replacement test_governor test_conservation

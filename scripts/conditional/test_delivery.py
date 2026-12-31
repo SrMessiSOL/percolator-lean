@@ -102,15 +102,20 @@ class EmptyReserves(Market):
 class Delivery(Market):
     """Each trace starts with a real approval and two independently reserved caps."""
 
-    def approve(self, kind=SET_RATE, prices=(6, 5)):
+    def approve(self, kind=SET_RATE, prices=(6, 5), *, value=None):
         self.kind = kind
         self.watch = self.target
+        if value is None:
+            value = {SET_RATE: 7_500, SET_WEIGHT: 9_000, ADD_TARGET: 2_000}[kind]
         if kind == ADD_TARGET:
-            self.send(Instruction(self.buffer_pools, pack("<B2Q", 7, 0, 0), [
-                meta(self.bankruptcy_buffer, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
-                meta(self.quote), meta(CORE), meta(SYSTEM)]))
+            # A veto closes only the Incentives record. A fresh proposal can
+            # add the very same BufferPools target again.
+            if not self.vm.get_balance(self.bankruptcy_buffer):
+                self.send(Instruction(self.buffer_pools, pack("<B2Q", 7, 0, 0), [
+                    meta(self.bankruptcy_buffer, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
+                    meta(self.quote), meta(CORE), meta(SYSTEM)]))
             self.added = self.watch = address(self.inc, b"inct", self.distributor, self.bankruptcy_buffer)
-            self.proposal = self.propose(kind, 2_000, self.bankruptcy_buffer)
+            self.proposal = self.propose(kind, value, self.bankruptcy_buffer)
             base = self.open_decision_ix(self.proposal)
             self.send(base, reject=True)
             opening = self.ix(24, [*base.accounts[:4], meta(self.distributor), meta(self.bankruptcy_buffer),
@@ -120,7 +125,7 @@ class Delivery(Market):
             self.original = opening.accounts[0].pubkey
             self.assertEqual(self.data(self.original)[104:136], bytes(self.added))
         else:
-            self.proposal = self.propose(kind, 9_000 if kind == SET_WEIGHT else 7_500)
+            self.proposal = self.propose(kind, value)
             self.original = self.open_decision(self.proposal)
         self.mark = address(self.inc, b"inca", self.distributor, self.proposal)
         self.apply_ix = self.change(self.proposal).apply_instruction(self.alice)
@@ -128,6 +133,7 @@ class Delivery(Market):
         self.send(self.apply_ix, reject=True)
         self.send(self.finalize_ix(self.original, self.proposal))
         self.assertEqual((self.word(self.original, 200), self.data(self.proposal)[4]), (PASS, 1))
+        self.assertEqual(self.word(self.proposal, 112), value)
         self.assertEqual((self.word(self.original, 176), self.word(self.cfg, 304)), (100, 9_900))
         self.deadline = self.word(self.original, 160)
         self.before = self.data(self.distributor), self.data(self.target)
@@ -137,13 +143,14 @@ class Delivery(Market):
         self.send(self.apply_ix)
         self.send(self.apply_ix, reject=True)
         number = self.word(self.proposal, 40)
+        value = self.word(self.proposal, 112)
         if self.kind == SET_RATE:
             self.assertEqual(unpack_from("<5Q", self.data(self.distributor), 160),
-                             (10_000, 7_500, epoch, 1, number))
+                             (10_000, value, epoch, 1, number))
         else:
-            weights = (0, 2_000) if self.kind == ADD_TARGET else (8_000, 9_000)
+            active = 0 if self.kind == ADD_TARGET else 8_000
             self.assertEqual(unpack_from("<4Q", self.data(self.watch), 104),
-                             (*weights, epoch, number))
+                             (active, value, epoch, number))
         self.deadline = self.origin + epoch * self.length
         self.scheduled = self.data(self.distributor), self.data(self.watch)
         self.send(self.revoke_ix(self.proposal), reject=True)
@@ -221,6 +228,12 @@ class Delivery(Market):
         self.resolve(outcome)
         self.release(self.session)
 
+    def pool_ix(self, target, epoch):
+        pool = address(self.inc, b"incp", target, pack("<Q", epoch))
+        return Instruction(self.inc, pack("<BQ", 1, epoch), [
+            meta(self.distributor, "w"), meta(target, "w"), meta(pool, "w"),
+            meta(self.payer, "sw"), meta(SYSTEM)])
+
 
 class SignedDelivery(Delivery):
     def test_rate_stronger_veto_burns_revoke_residual(self):
@@ -246,10 +259,8 @@ class SignedDelivery(Delivery):
         self.schedule()
         target = self.watch if kind == ADD_TARGET else self.target
         epoch = (self.deadline - self.origin) // self.length
-        pool = address(self.inc, b"incp", target, pack("<Q", epoch))
-        opening = Instruction(self.inc, pack("<BQ", 1, epoch), [
-            meta(self.distributor, "w"), meta(target, "w"), meta(pool, "w"),
-            meta(self.payer, "sw"), meta(SYSTEM)])
+        opening = self.pool_ix(target, epoch)
+        pool = opening.accounts[2].pubkey
         self.vm.warp_to_slot(self.deadline - 1)
         self.send(opening, reject=True)
         self.vm.warp_to_slot(self.deadline)
@@ -280,10 +291,7 @@ class SignedDelivery(Delivery):
         self.assertLess(self.deadline, application_deadline)
         self.vm.warp_to_slot(self.deadline)
         epoch = (self.deadline - self.origin) // self.length
-        pool = address(self.inc, b"incp", self.target, pack("<Q", epoch))
-        self.send(Instruction(self.inc, pack("<BQ", 1, epoch), [
-            meta(self.distributor, "w"), meta(self.target, "w"), meta(pool, "w"),
-            meta(self.payer, "sw"), meta(SYSTEM)]))
+        self.send(self.pool_ix(self.target, epoch))
         self.assertEqual(unpack_from("<4Q", self.data(self.target), 104), (9_000, 0, 0, 0))
         self.scheduled = self.data(self.distributor), self.data(self.target)
         self.send(replace(self.deliver, 14, meta(self.key())), reject=True)
