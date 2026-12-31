@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**107 of 108 operations are done.**
+**108 of 108 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -17,17 +17,17 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 23 of 23 | 4,119 | 4,044 |
-| Insurance | 9 of 9 | 987 | 1,181 |
-| Governance | 10 of 10 | 810 | 701 |
-| Incentives | 14 of 14 | 1,715 | 1,209 |
-| Reward | 5 of 5 | 1,117 | 1,235 |
-| OracleAdapter, EwmaOracle | 5 of 5 | 2,049 | 1,284 |
-| PropAmm, LimitBook | 10 of 10 | 2,040 | 1,228 |
-| Conditional | 31 of 31 | 3,710 | 2,197 |
-| **All finished** | | **12,909** | **13,079** |
+| Core | 24 of 24 | 4,175 | 4,237 |
+| Insurance | 9 of 9 | 993 | 1,181 |
+| Governance | 10 of 10 | 816 | 714 |
+| Incentives | 14 of 14 | 1,721 | 1,209 |
+| Reward | 5 of 5 | 1,123 | 1,235 |
+| OracleAdapter, EwmaOracle | 5 of 5 | 2,055 | 1,284 |
+| PropAmm, LimitBook | 10 of 10 | 2,046 | 1,228 |
+| Conditional | 31 of 31 | 3,716 | 2,197 |
+| **All finished** | | **12,971** | **13,285** |
 
-For comparison, their proofs, which nobody has to read: 193,587 lines.
+For comparison, their proofs, which nobody has to read: 195,972 lines.
 <!-- end lines -->
 
 ## The operations
@@ -35,6 +35,8 @@ For comparison, their proofs, which nobody has to read: 193,587 lines.
 The [first full round for Conditional](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52876341164)
 checked all 31 handlers. See the [audit guide](docs/conditional-reward.md#verification-scope)
 for the five shared Reward instructions, the 26 additional instructions and the limits of the compiler checks.
+The [next full round with Core 27](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52879818566)
+also checked the closure of a portfolio emptied by bankruptcy.
 
 An operation is **done** when all of this holds:
 
@@ -87,7 +89,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 24 | DepositBuffer | yes | - | 058f2d7b | all |
 | Core 25 | WithdrawBuffer | yes | - | 058f2d7b | all |
 | Core 26 | CloseMarket | yes | - | 058f2d7b | all |
-| Core 27 | CloseEmptied | yes | - | not yet | all |
+| Core 27 | CloseEmptied | yes | - | 86970a2e | all |
 | Insurance 0 | InitPool | yes | - | 058f2d7b | all |
 | Insurance 1 | Deposit | yes | - | 058f2d7b | all |
 | Insurance 2 | Withdraw | yes | - | 058f2d7b | all |

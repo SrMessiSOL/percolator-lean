@@ -42,6 +42,11 @@ a spot pool. Parameters and the choice of grid rule are fixed at setup.
    leaves the change in place. Release instructions return the held
    remainder once its applicable deadline has passed.
 
+The [standalone Governance veto](../Percolator/Governance/Audit/Decide.lean)
+uses vote counts and adjusts the original vote threshold for a fall in
+supply before the veto. The [conditional veto](../Percolator/Conditional/Audit/Veto.lean)
+uses the two pairs of price sums. A COIN burn does not rescale those sums.
+
 ## Where to review the program
 
 | Opcodes | Role | Source |
