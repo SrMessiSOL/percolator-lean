@@ -169,6 +169,23 @@ fn only_money_that_is_there_is_sold() {
     assert_eq!(read_u64(&r.w.svm, &r.epoch.pubkey(), 48), held, "the pot is what the vault holds");
 }
 
+/// A small pot is sold without a reserve price only when the market is over: here it is gone.
+#[test]
+fn a_small_last_pot_of_a_market_that_is_gone() {
+    let mut r = Reward::new();
+    r.step(0);
+    r.step(5);
+    let mut vault = r.w.svm.get_account(&r.quote).unwrap();
+    vault.data[64..72].copy_from_slice(&999u64.to_le_bytes());
+    r.w.svm.set_account(r.quote, vault).unwrap();
+    r.send(1).expect_err("the market is live");
+    r.w.svm.set_account(r.mkt, Account::default()).unwrap();
+    r.w.svm.expire_blockhash();
+    r.step(1);
+    let epoch = r.epoch.pubkey();
+    assert_eq!((read_u64(&r.w.svm, &epoch, 48), read_u64(&r.w.svm, &epoch, 56)), (999, 0));
+}
+
 /// What bidders have not claimed yet is not sold again: the next pot is the rest, and the claim is paid in full.
 #[test]
 fn a_claim_that_is_owed_is_not_in_the_next_pot() {
