@@ -17,6 +17,7 @@ import Percolator.Conditional.Proofs.Backing
 import Percolator.Conditional.Proofs.CollectArrives
 import Percolator.Conditional.Proofs.Numbering
 import Percolator.Conditional.Proofs.BooksHistoryDelivery
+import Percolator.Conditional.Proofs.SettlementHistory
 import Percolator.Conditional.Proofs.GovernanceBurn
 import Percolator.Conditional.Proofs.Cleanup
 import Percolator.Conditional.Proofs.Preparation

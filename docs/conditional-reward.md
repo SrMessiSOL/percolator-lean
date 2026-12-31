@@ -142,6 +142,17 @@ equations, including pending amounts and the actual SPL burn.
 
 ### What each history assumes
 
+Start with the [two settlement promises](../Percolator/Conditional/Audit/SettlementHistory.lean).
+`FinalBalances` accounts for both vaults once all receipts have been
+posted, in any order. Quote equals user balances plus free Reward quote,
+the veto hold and outside obligations. COIN equals user balances plus
+outside obligations. The mint supply falls by the burn at publication.
+`BurnAndCancel` ties the winning veto's order flows and token balances
+to the cancellation in Incentives when the same instruction does both.
+Both statements enter the project axiom audit. Their
+[proofs](../Percolator/Conditional/Proofs/SettlementHistory.lean) use
+the following histories and assumptions.
+
 [Book histories](../Percolator/Conditional/Audit/BooksHistory.lean)
 start at an accepted pair. On each side, a submission adds its lots at
 one tick and records the prior quantity. The eight levels fit because
@@ -210,7 +221,7 @@ lake env "$compiler" certify Percolator.Conditional.Program \
 
 sha256sum build/conditional.so
 lake env "$compiler" certify Percolator.Conditional.Program \
-  Percolator.Conditional.dispatch --so build/conditional.so --kernel-proof --jobs 1
+  Percolator.Conditional.dispatch --so build/conditional.so --kernel-proof --jobs 2
 ```
 
 The first check must produce and replay `dataLenBoundsChecked` for

@@ -126,32 +126,32 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Conditional 2 | SubmitBid | yes | - | not yet | same result as Reward |
 | Conditional 3 | SettleEpoch | yes | - | not yet | same result as Reward |
 | Conditional 4 | ClaimQuote | yes | - | not yet | same result as Reward |
-| Conditional 5 | Collect | yes | - | not yet | in review |
-| Conditional 6 | OpenRealm | yes | - | not yet | shared constructor |
-| Conditional 7 | Propose | yes | - | not yet | shared constructor |
-| Conditional 8 | Configure | yes | - | not yet | in review |
-| Conditional 9 | OpenDecision | yes | - | not yet | in review |
-| Conditional 10 | OpenPosition | yes | - | not yet | in review |
-| Conditional 11 | DepositQuote | yes | - | not yet | in review |
-| Conditional 12 | DepositCoin | yes | - | not yet | in review |
-| Conditional 13 | WithdrawQuote | yes | - | not yet | in review |
-| Conditional 14 | WithdrawCoin | yes | - | not yet | in review |
-| Conditional 15 | OpenBooks | yes | - | not yet | in review |
+| Conditional 5 | Collect | yes | - | not yet | all, Works under Collect.Ready |
+| Conditional 6 | OpenRealm | yes | - | not yet | all |
+| Conditional 7 | Propose | yes | - | not yet | all |
+| Conditional 8 | Configure | yes | - | not yet | all, Works with payable rent and nonexecutable accounts |
+| Conditional 9 | OpenDecision | yes | - | not yet | all |
+| Conditional 10 | OpenPosition | yes | - | not yet | all, Works under CanCreate |
+| Conditional 11 | DepositQuote | yes | - | not yet | all, Works under CanSend and the signer bounds |
+| Conditional 12 | DepositCoin | yes | - | not yet | all, Works under CanSend and the signer bounds |
+| Conditional 13 | WithdrawQuote | yes | - | not yet | all, Works under CanSend and the signer bounds |
+| Conditional 14 | WithdrawCoin | yes | - | not yet | all, Works under CanSend and the signer bounds |
+| Conditional 15 | OpenBooks | yes | - | not yet | all |
 | Conditional 16 | PlaceOrder | yes | - | not yet | all |
-| Conditional 17 | SealBook | yes | - | not yet | in review |
-| Conditional 18 | CombineBooks | yes | - | not yet | in review |
-| Conditional 19 | FinishDecision | yes | - | not yet | in review |
+| Conditional 17 | SealBook | yes | - | not yet | all |
+| Conditional 18 | CombineBooks | yes | - | not yet | all |
+| Conditional 19 | FinishDecision | yes | - | not yet | all, Works under TokenReady |
 | Conditional 20 | PostOrder | yes | - | not yet | all |
 | Conditional 21 | OpenVeto | yes | - | not yet | all |
-| Conditional 22 | FinishVeto | yes | - | not yet | in review |
+| Conditional 22 | FinishVeto | yes | - | not yet | all, Works under the signer bounds and required CPI acceptance |
 | Conditional 23 | ReleaseVeto | yes | - | not yet | all |
-| Conditional 24 | OpenAddition | yes | - | not yet | in review |
+| Conditional 24 | OpenAddition | yes | - | not yet | all |
 | Conditional 25 | ReleaseRemainder | yes | - | not yet | all |
-| Conditional 26 | PrepareBook | yes | - | not yet | in review |
-| Conditional 27 | PrepareTicket | yes | - | not yet | in review |
-| Conditional 28 | CancelPreparation | yes | - | not yet | in review |
-| Conditional 29 | CloseTicket | yes | - | not yet | in review |
-| Conditional 30 | CloseBook | yes | - | not yet | in review |
+| Conditional 26 | PrepareBook | yes | - | not yet | all, Works under CanCreate |
+| Conditional 27 | PrepareTicket | yes | - | not yet | all, Works under CanCreate |
+| Conditional 28 | CancelPreparation | yes | - | not yet | all |
+| Conditional 29 | CloseTicket | yes | - | not yet | all |
+| Conditional 30 | CloseBook | yes | - | not yet | all |
 | OracleAdapter 0 | InitAdapter | yes | - | 058f2d7b | all |
 | OracleAdapter 1 | Crank | yes | - | 058f2d7b | all; Works if Core accepts the call |
 | OracleAdapter 2 | Record | yes | - | 058f2d7b | all |
