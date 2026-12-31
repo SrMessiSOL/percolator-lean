@@ -1,6 +1,7 @@
 import Percolator.Core.Audit.ExactCounts
 import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Never
+import Percolator.Core.Audit.OwnerOps
 import Percolator.Core.Audit.WithdrawCollateral
 import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Program
@@ -188,7 +189,7 @@ def NoOpenPosition (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l
 
 /-- Portfolios, each with the token account that its owner names for the money. -/
 abbrev Leavers := List (Pubkey × Pubkey)
-/-- Those who have free money. The program refuses to pay out 0. -/
+/-- Those who have free money; the others need no call. -/
 def asking (c : Chain) (leavers : Leavers) : Leavers := leavers.filter fun l => decide (free c l.1 ≠ 0)
 /-- The free money of all those of them who name the account `k`. -/
 def paidTo (c : Chain) (leavers : Leavers) (k : Pubkey) : Nat :=
@@ -247,6 +248,32 @@ def EverybodyCanLeave : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey
         capital := 0, bankrupt := if free c l.1 = 0 then (portfolioAt c l.1).bankrupt else 0 }) ∧
     ∀ k, k ∉ leavers.map (·.1) → k ∉ (asking c leavers).map (·.2) → k ≠ vaultOf c dex →
       c'.acctOrEmpty k = c.acctOrEmpty k
+
+/-- **You can always close your account.** If you have no positions, you can close it, and you get what is left in it
+and the rent. Two instructions of yours do it: take out all (`Withdraw.ALL`), then close (Op 19), the second right
+after the first. Sign both in one transaction, so that nothing comes between them. Neither says how much is there, so
+whoever pays into your portfolio before that does not stop you: you get that too.
+Not while the vault or the receiving account is frozen; the receiving account has to exist; nothing is said for a DEX
+whose token is wrapped SOL (`CanReceive`, `TokenInOrder`). A closed position with an unpaid gain is still a position
+(`positions`): have it claimed or cleared first.
+ASSUMED: only the program signs for the vault; `TokenInOrder`; `CanReceive`; and there is room for the sums, in the
+receiving account for the tokens and in yours for the SOL. -/
+def AlwaysCanClose : Prop := ∀ (dep : Deployment) (c : Chain) (dex p to : Pubkey),
+  Reached Percolator.Core.program dep c → DexOf c dep.progId dex → OnlyItSigns dep (vaultOf c dex) →
+  TokenInOrder c dex → PortfolioOf c dep.progId dex p → positions c p = [] → CanReceive c dex p to →
+  let owner := (portfolioAt c p).owner
+  tokens c to + free c p < 2 ^ 64 →
+  Fits ((c.acctOrEmpty owner).lamports.toNat + (c.acctOrEmpty p).lamports.toNat) →
+  ∃ (w : Withdraw.Call) (x : OwnerOps.ClosePfl),
+    w.c = c ∧ w.pid = dep.progId ∧ w.sg = [owner] ∧
+    w.ix = ⟨⟨IxOp.withdrawCollateral :: u64ToLeBytes Impl.Withdraw.ALL⟩⟩ ∧
+    w.metas = [⟨dex, false⟩, ⟨p, true⟩, ⟨owner, false⟩, ⟨to, true⟩, ⟨(dexAt c dex).quoteMint, false⟩,
+      ⟨vaultOf c dex, true⟩, ⟨splTokenProgId, false⟩] ∧
+    x.c = w.after ∧ x.pid = dep.progId ∧ x.sg = [owner] ∧ x.ix = ⟨⟨[IxOp.closeAccount]⟩⟩ ∧
+    x.metas = [⟨p, true⟩, ⟨owner, true⟩] ∧
+    w.ok ∧ x.ok ∧ x.pfl.Closed ∧ tokens x.after to = tokens c to + free c p ∧
+    (x.after.acctOrEmpty owner).lamports.toNat =
+      (c.acctOrEmpty owner).lamports.toNat + (c.acctOrEmpty p).lamports.toNat
 
 /-- **Everybody gets out of a dead market.** If the holders of a dead market hold no positions in other markets, then
 after calls that nobody has to sign (`NobodyStuckEver`, in the same two slots) all of them can take out all their money,

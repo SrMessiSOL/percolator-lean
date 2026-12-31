@@ -36,9 +36,9 @@ and return rent to the recorded payer.
 | Where does rent go? | [Cleanup](../Percolator/Conditional/Audit/Cleanup.lean) | Check that each ticket or book returns its lamports to its recorded payer. |
 
 The [operations table](../OPS.md#what-a-human-has-to-read) counts the
-complete program including shared code. Relative to upstream `a3e2efe6`,
-counting each file once, B adds 1,925 implementation lines and 2,287
-promise lines including comments. Of those promise lines, 20 are in
+complete program including shared code. Relative to upstream `c1b05746`,
+counting each file once, B adds 1,925 implementation lines and 2,284
+promise lines including comments. Of those promise lines, 17 are in
 the common Incentives page. The same four distributor statements and
 their proofs serve both governors.
 
@@ -257,7 +257,14 @@ the next call. The target close and its rent refund describe the inner
 instruction when account size changes.
 
 The [activation window](../Percolator/Conditional/Audit/GovernanceMargin.lean)
-uses the distributor's epoch length and delay.
+uses the distributor's epoch length and delay. With #458 a change
+scheduled in epoch E starts in E + delay + 1. The distributor proves
+[TimeToVeto](../Percolator/Incentives/Audit/History.lean) independently
+of the governor. The market keeps its existing opening condition,
+`period + epoch ≤ (delay - 1) × epoch`. Even a last-slot scheduling
+leaves the full vote and at least one more epoch. The signed
+[delivery cases](../scripts/conditional/test_delivery.py) exercise
+scheduling and cancellation at the two boundaries.
 
 The guarded read statement concerns the handlers' checks. The compiler
 checks optimized IR reads separately. Native certification, replay of

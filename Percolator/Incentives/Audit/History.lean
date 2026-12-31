@@ -216,16 +216,31 @@ the change when it gets `VetoRate`, `VetoWeight` or `VetoAdd` (ops 8, 10, 11) fo
 these, and both instructions fit into one transaction. A veto of Governance that nobody brings to the distributor before
 the start does not stop the change.
 
-So: a veto sent before the change starts always stops it (the three `VetoStops` sentences), and what was stopped never
-takes effect (`VetoedNeverApplied`: no vetoed proposal is applied, again or for the first time).
+So: a veto sent before the change starts always stops it (the three `VetoStops` sentences), there is always at least one
+whole epoch to send it (`TimeToVeto`), and what was stopped never takes effect (`VetoedNeverApplied`: no vetoed proposal
+is applied, again or for the first time).
 
-These are for Percolator's Governance. "Before the start" means in an epoch before the one that the apply wrote down.
-With `activationDelayEpochs = 1` and an apply in the last slot of an epoch there is no later slot before it. -/
+These are for Percolator's Governance. "Before the start" means in an epoch before the one that the apply wrote down. -/
 
 /-- The record no longer names the proposal `number`: it names another one, or nothing is planned. (The realm's first
 proposal has the number 0, which is also what a record names when nothing is planned.) A change that has taken force
 keeps its number, so this does not count it. -/
 def Dropped (number id start : UInt64) : Prop := id ≠ number ∨ (id = 0 ∧ start = 0)
+
+/-- `slot` is at most `activationDelayEpochs` epochs' worth of slots after `applied`. -/
+def WithinDelay (c : IncentiveConfig) (applied slot : UInt64) : Prop :=
+  applied.toNat ≤ slot.toNat ∧ slot.toNat ≤ applied.toNat + c.activationDelayEpochs.toNat * c.epochLenSlots.toNat
+
+/-- There is always at least one whole epoch to send a veto: every slot from the apply to `activationDelayEpochs ≥ 1`
+epochs' worth of slots later comes before the start, also when the apply is in the last slot of an epoch. In all of
+those slots the three veto sentences below apply. -/
+def TimeToVeto : Prop :=
+  (∀ d : ApplyRate, d.ok → ∀ slot, WithinDelay d.cfg.before d.c.slot slot →
+    epochAt d.cfg.before slot < d.cfg.after.pendingMintActivateEpoch.toNat) ∧
+  (∀ d : ApplyWeight, d.ok → ∀ slot, WithinDelay d.cfg.before d.c.slot slot →
+    epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat) ∧
+  (∀ d : AddTarget, d.ok → ∀ slot, WithinDelay d.cfg.before d.c.slot slot →
+    epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat)
 
 /- The governance predicate describes the starting deployment. The instructions, joined histories,
    timing, and success conditions are the same for each implementation. -/
@@ -244,8 +259,9 @@ def VetoedNeverAppliedFor (P : Deployment → Chain → Prop) : Prop :=
 
 /-- What each veto sentence starts from: `d₁` applied a proposal on a reached chain where both programs run, anything
 ran after it, and `d` is sent to the same distributor. -/
-def VetoedLaterFor (P : Deployment → Chain → Prop) {op op' : UInt8} {n n' : Nat} (inc gov : Deployment)
-    (d₁ : Attempt entry op n) (between : List TxEntry) (d : Attempt entry op' n') : Prop :=
+def VetoedLater {op op' : UInt8} {n n' : Nat} (inc gov : Deployment)
+    (d₁ : Attempt entry op n) (between : List TxEntry) (d : Attempt entry op' n')
+    (P : Deployment → Chain → Prop := Percolator.Governance.Audit.OnChain) : Prop :=
   Reached entry inc d₁.c ∧ P gov d₁.c ∧ JoinedRun inc gov d₁ ∧
   HistoryPath (JoinedStep inc gov) d₁.committed between d.c ∧ d.pid = inc.progId
 
@@ -253,7 +269,7 @@ def VetoedLaterFor (P : Deployment → Chain → Prop) {op op' : UInt8} {n n' : 
 earlier `VetoRate` took it out, or a later proposal replaced it, and there is nothing left to stop. -/
 def VetoStopsRateFor (P : Deployment → Chain → Prop) : Prop :=
   ∀ (inc gov : Deployment) (d₁ : ApplyRate) (between : List TxEntry) (d : VetoRate),
-  VetoedLaterFor P inc gov d₁ between d → d₁.cfg.before.govProgram = gov.progId →
+  VetoedLater inc gov d₁ between d P → d₁.cfg.before.govProgram = gov.progId →
   d.cfg.key = d₁.cfg.key → d.prop.key = d₁.prop.key →
   (Percolator.Governance.Audit.proposalAt d.c d.prop.key).passed = 2 →
   epochAt d₁.cfg.before d.c.slot < (configAt d₁.committed d₁.cfg.key).pendingMintActivateEpoch.toNat →
@@ -267,7 +283,7 @@ def targetNow (c : Chain) (k : Pubkey) : IncentiveTarget := IncentiveTarget.read
 /-- The same for a new weight of a target. -/
 def VetoStopsWeightFor (P : Deployment → Chain → Prop) : Prop :=
   ∀ (inc gov : Deployment) (d₁ : ApplyWeight) (between : List TxEntry) (d : VetoWeight),
-  VetoedLaterFor P inc gov d₁ between d → d₁.cfg.before.govProgram = gov.progId →
+  VetoedLater inc gov d₁ between d P → d₁.cfg.before.govProgram = gov.progId →
   d.cfg.key = d₁.cfg.key → d.prop.key = d₁.prop.key →
   (Percolator.Governance.Audit.proposalAt d.c d.prop.key).passed = 2 →
   d.target.key = d₁.target.key →
@@ -280,7 +296,7 @@ def VetoStopsWeightFor (P : Deployment → Chain → Prop) : Prop :=
 waits. The one exception is that it was already closed by `VetoAdd`. The rent goes to the one who paid for it. -/
 def VetoStopsAddFor (P : Deployment → Chain → Prop) : Prop :=
   ∀ (inc gov : Deployment) (d₁ : AddTarget) (between : List TxEntry) (d : VetoAdd),
-  VetoedLaterFor P inc gov d₁ between d → d₁.cfg.before.govProgram = gov.progId →
+  VetoedLater inc gov d₁ between d P → d₁.cfg.before.govProgram = gov.progId →
   d.cfg.key = d₁.cfg.key → d.prop.key = d₁.prop.key →
   (Percolator.Governance.Audit.proposalAt d.c d.prop.key).passed = 2 →
   d.target.key = d₁.target.key → d.payer.key = d₁.payer.key →
@@ -291,10 +307,6 @@ def VetoStopsAddFor (P : Deployment → Chain → Prop) : Prop :=
 
 /-- The four sentences for Percolator's Governance. -/
 def VetoedNeverApplied : Prop := VetoedNeverAppliedFor Percolator.Governance.Audit.OnChain
-
-def VetoedLater {op op' : UInt8} {n n' : Nat} (inc gov : Deployment) (d₁ : Attempt entry op n)
-    (between : List TxEntry) (d : Attempt entry op' n') : Prop :=
-  VetoedLaterFor Percolator.Governance.Audit.OnChain inc gov d₁ between d
 
 def VetoStopsRate : Prop := VetoStopsRateFor Percolator.Governance.Audit.OnChain
 

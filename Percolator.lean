@@ -362,6 +362,7 @@ import Percolator.Core.Proofs.CrossMarginWorth
 import Percolator.Core.Proofs.DeadSideEnds
 import Percolator.Core.Proofs.DeadSide
 import Percolator.Core.Proofs.EverybodyOutOne
+import Percolator.Core.Proofs.CloseAnytime
 import Percolator.Core.Proofs.EverybodyOut
 import Percolator.Core.Proofs.EverybodyOutDeadExample
 import Percolator.Core.Proofs.EverybodyOutDeadMarket

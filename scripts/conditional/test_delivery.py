@@ -138,8 +138,13 @@ class Delivery(Market):
         self.deadline = self.word(self.original, 160)
         self.before = self.data(self.distributor), self.data(self.target)
 
+    def activation_epoch(self, slot):
+        # Incentives #458 leaves the configured number of whole epochs
+        # between the epoch of application and the start of activation.
+        return (slot - self.origin) // self.length + self.delay + 1
+
     def schedule(self):
-        epoch = (self.vm.get_clock().slot - self.origin) // self.length + self.delay
+        epoch = self.activation_epoch(self.vm.get_clock().slot)
         self.send(self.apply_ix)
         self.send(self.apply_ix, reject=True)
         number = self.word(self.proposal, 40)
@@ -302,7 +307,11 @@ class SignedDelivery(Delivery):
 
     def test_weight_revoke_at_last_slot(self):
         self.approve(SET_WEIGHT)
+        now = self.vm.get_clock().slot
+        last = now + self.length - 1 - (now - self.origin) % self.length
+        self.vm.warp_to_slot(last)
         self.schedule()
+        self.assertEqual(self.deadline - (last + 1), self.delay * self.length)
         self.challenge()
         self.paired(self.session, 7, 5)
         self.vm.warp_to_slot(self.deadline - 1)

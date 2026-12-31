@@ -94,7 +94,7 @@ class SignedReplacement(Delivery):
             return
 
         self.send(application)
-        epoch = (now - self.origin) // self.length + self.delay
+        epoch = self.activation_epoch(now)
         if kind == SET_RATE:
             self.assertEqual(unpack_from("<5Q", self.data(self.distributor), 160),
                              (10_000, 6_000, epoch, 1, self.word(new, 40)))

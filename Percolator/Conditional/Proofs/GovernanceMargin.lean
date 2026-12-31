@@ -57,14 +57,17 @@ private theorem minimum (init : Audit.BooksTerms.Call) (ok : init.ok) :
 
 private theorem space {init : Audit.BooksTerms.Call} (ok : init.ok) {c : IncentiveConfig}
     {slot pending : UInt64} (matched : Matched init.terms.after c)
-    (activation : pending.toNat = epochAt c slot + c.activationDelayEpochs.toNat) :
+    (activation : pending.toNat = startAfter c (epochAt c slot)) :
     Room init.terms.after c slot pending := by
   obtain ⟨positive, margin⟩ := minimum init ok
   unfold Room
   rw [activation]
-  unfold epochAt
+  unfold startAfter epochAt
   rw [matched.1, matched.2]
-  exact lowerBound _ _ _ _ _ positive margin
+  have earlier := lowerBound init.terms.after.epoch.toNat init.terms.after.delay.toNat
+    init.terms.after.period.toNat c.genesisSlot.toNat slot.toNat positive margin
+  refine ⟨Nat.lt_trans earlier.1 (Nat.lt_succ_self _), Nat.lt_of_lt_of_le earlier.2 ?_⟩
+  exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (Nat.le_succ _)) _
 
 theorem margin : Margin := by
   intro init ok
