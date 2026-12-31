@@ -96,6 +96,23 @@ theorem accounting {v : Orders.Sealed} {r : Orders.Posted} {slot : UInt64}
   · simpa [spent, quantity, zero, UInt64.toNat_inj] using p.buy side
   · simpa [spent, quantity, zero, UInt64.toNat_inj] using p.sell side
 
+theorem markerAfter (d : Call) (ok : d.ok) : byteArrayReadU32 d.ticket.new.data 0 = Ticket.marker := by
+  obtain ⟨_, v, r, read, _, wrote⟩ := OrderSafety.postWrote d ok
+  obtain ⟨_, _, rfl⟩ := (reads d v).mp read
+  obtain ⟨_, _, _, records, _⟩ := (succeeds d).mp ok
+  obtain ⟨_, _, ⟨_, t⟩, _⟩ := records
+  let ps : List Position.Put := [.cash r.cash, .stock r.stock, .pending r.pending]
+  let ts : List Ticket.Put := [.done 1]
+  let cs : List Reward.Put := [.rollover r.rollover]
+  change WroteBut d.c d.committed d.pid
+    [(d.position.key, (Position.set ps).words), (d.ticket.key, (Ticket.set ts).words),
+      (d.config.key, (Reward.set cs).words)] [] at wrote
+  have tn := d.newData ok wrote (i := Orders.Post.ticket) (.tail _ (.head _)) List.not_mem_nil t.1 Ticket.readBytes
+  have data : d.ticket.new.data = DslLifecycle.applyWordsBytes d.ticket.old.data (Ticket.set ts).words :=
+    (congrArg ChainAcct.data tn).trans (TypedRecord.afterWrites_eq _ _)
+  rw [data]
+  exact Ticket.set_marker _ ts (Nat.le_of_eq t.2.2.1.symm) t.2.2.2
+
 theorem effect : Effect := by
   intro d ok
   obtain ⟨calls, v, r, read, plan, wrote⟩ := OrderSafety.postWrote d ok

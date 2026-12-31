@@ -92,4 +92,24 @@ theorem callKey (links : Linked gov c) (kept : OursKept gov c m) (zero : GivenZe
       decide
   exact foreign own now
 
+
+/-- Accounts may be credited during an external call. Their data and
+owner and the provenance of every proposal must survive that call. -/
+theorem lift (links : Linked gov c) (base : Change gov c m) (old : ∀ k, Shape gov m k → Shape gov c k)
+    (kept : OursKept gov m z) (zero : GivenZero gov m z) : Change gov c z := by
+  have f := callKey (linkedAfter links base) kept zero
+  have back (i : Pubkey) (h : Shape gov z i) := old i ((f i).back h)
+  refine ofOld links ⟨?_, .inl (fun i h => links.isRecord (back i h.2))⟩
+    (fun i h => ((f i).count (base.2.1 i h)).1) back (fun i => (f i).ext)
+  intro i h
+  obtain ⟨atM, eq, status, counterLe⟩ := base.1.retained i h
+  have val : valueAt z i = valueAt m i :=
+    congrArg GovProposal.readBytes (congrArg ChainAcct.data (kept i atM.2.1).1)
+  refine ⟨((f i).prop atM).1, ?_, ?_,
+    UInt64.le_trans counterLe ((f _).count (base.2.1 _ (links.realmOf i h))).2⟩
+  · rw [val]
+    exact eq
+  · rw [val]
+    exact status
+
 end Percolator.Conditional.Proofs.ReachableKey

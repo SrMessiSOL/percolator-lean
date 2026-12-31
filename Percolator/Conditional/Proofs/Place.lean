@@ -145,6 +145,23 @@ def locks (v : Orders.Submission) (r : Orders.Reservation) : List Position.Put :
 def receipt (v : Orders.Submission) (r : Orders.Reservation) : Ticket :=
   ⟨v.bookKey, v.positionKey, v.buy, v.tick, v.lots, r.prior, 0, v.payer⟩
 
+theorem markerAfter (d : Call) (ok : d.ok) : byteArrayReadU32 d.ticket.new.data 0 = Ticket.marker := by
+  obtain ⟨_, _, accounts, _⟩ := (success d).mp ok
+  obtain ⟨_, _, ⟨_, t⟩, _⟩ := accounts
+  obtain ⟨_, v, r, read, _, wrote⟩ := OrderSafety.placeWrote d ok
+  obtain ⟨_, rfl⟩ := (read_iff d v).mp read
+  have listed : ∀ i : Fin 3, (d.key ((Orders.placeHandler d.c.slot).targets i),
+      ((Orders.placeHandler d.c.slot).fields i d.order d.c.slot r).words) ∈
+      List.ofFn (fun j => (d.key ((Orders.placeHandler d.c.slot).targets j),
+        ((Orders.placeHandler d.c.slot).fields j d.order d.c.slot r).words)) :=
+    fun i => List.mem_ofFn.mpr ⟨i, rfl⟩
+  have tick : d.ticket.new.data = DslLifecycle.applyWordsBytes d.ticket.old.data
+      (Ticket.init (receipt d.order r)).words :=
+    (congrArg ChainAcct.data (d.newData ok wrote (listed 2) List.not_mem_nil t.1 Ticket.readBytes)).trans
+      (TypedRecord.afterWrites_eq _ _)
+  rw [tick]
+  exact Ticket.init_marker _ (receipt d.order r) (Nat.le_of_eq t.2.2.1.symm)
+
 theorem effect : Effect := by
   intro d ok
   obtain ⟨_, _, accounts, _⟩ := (success d).mp ok

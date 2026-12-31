@@ -67,6 +67,14 @@ private theorem sufficient (receipt : Bool) :
   exact d.meets_create_routed (build receipt) (Program.routes (row receipt)) (safe receipt _) (bounded receipt _)
     (fun _ member => nomatch member) (Nat.le_of_eq len.symm) met can nofun
 
+theorem payerEmpty (receipt : Bool) (d : Make (opcode receipt)) (ok : d.ok) :
+    0 < missing d.c.rent d.cell (bytes receipt) → d.payer.old.data.size = 0 := by
+  obtain ⟨met, created⟩ := d.met_create_routed (build receipt) (Program.routes (row receipt))
+    (safe receipt _) (bounded receipt _) nofun ok
+  obtain ⟨v, r, read, plan⟩ := met.reads
+  have it := created _ _ read plan
+  cases receipt <;> exact fun h => it.created.payerEmpty (Nat.lt_of_sub_pos h)
+
 private theorem made (receipt : Bool) : Made (opcode receipt) (tag receipt) (bytes receipt) := by
   intro d ok
   obtain ⟨met, created⟩ := d.met_create_routed (build receipt) (Program.routes (row receipt))
