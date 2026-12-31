@@ -137,13 +137,14 @@ open Decision Percolator.Incentives in
   handler 9 decision terms config proposal vault token (fun kind => do
     check (acceptsKind kind) bad
     check (← same (.owner watch) (Terms.q.incProgram terms)) bad
-    Query.branch (kind == SET_WEIGHT)
+    let linked ← Query.branch (kind == SET_WEIGHT)
       (do
         check ((← Query.size watch) == IncentiveTarget.size) bad
         check ((← tag watch 0) == IncentiveTarget.marker) bad
         check (← same (.account watch) (GovProposal.q.targetKey proposal)) bad
-        check (← same (IncentiveTarget.q.cfg watch) (Terms.q.incentives terms)) bad)
-      (do check (← same (.account watch) (Terms.q.incentives terms)) bad)
+        same (IncentiveTarget.q.cfg watch) (Terms.q.incentives terms))
+      (same (.account watch) (Terms.q.incentives terms))
+    check linked bad
     readKey mark) now
 
 accounts Addition := decision, terms, config, proposal, incKey, rewardedKey, watch, distributor, vault, token
