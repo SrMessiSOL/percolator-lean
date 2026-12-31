@@ -63,8 +63,9 @@ theorem refresh_marker (wf : refresh.WellFormed) (d : Attempt entry op 2)
   obtain ⟨_, -, -, isAt⟩ := mem_passed member
   rw [new, Words.afterWrites_eq]
   rw [isAt] at facts ⊢
-  exact Words.set_marker facts.2.1 facts.2.2.1 [.realizedPool v.cash, .insurance v.insurance, .totalPosPnl v.owed,
-    .insFronted v.lent] rfl
+  exact Words.set_marker facts.2.1 facts.2.2.1 [.realizedPool v.cash, .crossMarginBuffer v.crossMarginBuffer,
+      .totalPosPnl v.owed,
+    .crossMarginLent v.lent] rfl
 
 theorem close_did (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling (closeBroken.entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed d.calls) (ok : d.ok)

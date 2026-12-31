@@ -62,8 +62,8 @@ theorem refresh_frame {r : Call IxOp.refreshLeg} (h : r.Happened) :
       dsimp only
       rw [afterWrites_eq]
       refine byte_other (fun w m => ?_) _
-      change w ∈ [(Rec.Market.realizedPoolOff, v.cash), (Rec.Market.insuranceOff, v.insurance),
-        (Rec.Market.totalPosPnlOff, v.owed), (Rec.Market.insFrontedOff, v.lent)] at m
+      change w ∈ [(Rec.Market.realizedPoolOff, v.cash), (Rec.Market.crossMarginBufferOff, v.crossMarginBuffer),
+        (Rec.Market.totalPosPnlOff, v.owed), (Rec.Market.crossMarginLentOff, v.lent)] at m
       simp only [List.mem_cons, List.not_mem_nil, or_false] at m
       unfold Off at off
       simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at off

@@ -46,7 +46,7 @@ theorem sum_le {f g : Rec.Leg → Nat} : ∀ (ls : List Rec.Leg), (∀ x ∈ ls,
 
 /-- What one position and its market record. -/
 def part (r : Call op) (l : Rec.Leg) : Nat :=
-  l.lockedMm.toNat + (r.m l).realizedPool.toNat + (r.m l).insurance.toNat + (r.m l).buffer.toNat
+  l.lockedMm.toNat + (r.m l).realizedPool.toNat + (r.m l).crossMarginBuffer.toNat + (r.m l).bankruptcyBuffer.toNat
 
 theorem Good.all (g : Good r vault) : r.h.capital.toNat + sum (part r) r.mine ≤ tokens r.c vault := by
   have totals := ((g.sane.2.1 _ g.isP).1).1
@@ -133,7 +133,8 @@ theorem Good.room (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) (slot : UI
     have maxOi : MAX_OI.toNat = 10 ^ 13 := rfl
     split <;> (unfold Call.m; omega)
   refine ⟨(held g.sane g.isP m).1, ?_, ?_, (units_inside g m).1, oi.2.1, oi.2.2, ?_, ?_, ?_, floor⟩
-  · change l.lockedMm.toNat + (r.m l).realizedPool.toNat + (r.m l).insurance.toNat + (r.m l).buffer.toNat < _
+  · change l.lockedMm.toNat + (r.m l).realizedPool.toNat + (r.m l).crossMarginBuffer.toNat + (r.m
+      l).bankruptcyBuffer.toNat < _
     omega
   · change (r.m l).maxFrontBps.toUInt64.toNat ≤ _
     rw [UInt16.toNat_toUInt64]
@@ -158,7 +159,7 @@ theorem Good.fits (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) :
   have each : ∀ x ∈ r.mine, freedOf (at_ r x) ≤ part r x := fun x m => by
     have : freedOf (at_ r x) ≤ _ := freed_le (g.room m r.c.slot)
     unfold part
-    change _ ≤ x.lockedMm.toNat + (r.m x).realizedPool.toNat + (r.m x).insurance.toNat at this
+    change _ ≤ x.lockedMm.toNat + (r.m x).realizedPool.toNat + (r.m x).crossMarginBuffer.toNat at this
     omega
   have swap := sum_swap each m
   have all := g.all
@@ -176,7 +177,7 @@ theorem Good.small (g : Good r vault) : r.free < Positions.most := by
     refine sum_le _ fun x m => ?_
     have : freedOf (at_ r x) ≤ _ := freed_le (g.room m r.c.slot)
     unfold part
-    change _ ≤ x.lockedMm.toNat + (r.m x).realizedPool.toNat + (r.m x).insurance.toNat at this
+    change _ ≤ x.lockedMm.toNat + (r.m x).realizedPool.toNat + (r.m x).crossMarginBuffer.toNat at this
     omega
   have free : r.free = r.h.capital.toNat + sum (fun l => freedOf (at_ r l)) r.mine := by
     unfold Call.free
@@ -240,7 +241,7 @@ theorem Good.pays (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) {free spar
   have few := g.few
   unfold Positions.most at few
   refine payOne_fits (T := tokens r.c vault) (g.room m r.c.slot) (by omega) ?_
-  change _ + (l.lockedMm.toNat + (r.m l).realizedPool.toNat + (r.m l).insurance.toNat - _) ≤ _
+  change _ + (l.lockedMm.toNat + (r.m l).realizedPool.toNat + (r.m l).crossMarginBuffer.toNat - _) ≤ _
   unfold part at fits
   omega
 
@@ -437,16 +438,17 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
           rfl
         · rw [a, young_iff.mpr isYoung]
           rfl
-    have money : q2.pool.cash.toNat + q2.pool.insurance.toNat + q2.rest.buffer.toNat + q2.trader.cash.toNat <
+    have money : q2.pool.cash.toNat + q2.pool.crossMarginBuffer.toNat + q2.rest.bankruptcyBuffer.toNat +
+        q2.trader.cash.toNat <
         2 ^ 64 := by
       have same := same_money b2
       have fits := g.fits m
       have few := g.few
-      have buffer : q2.rest.buffer.toNat = (r.m l).buffer.toNat := by rw [rst]; rfl
+      have bankruptcyBuffer : q2.rest.bankruptcyBuffer.toNat = (r.m l).bankruptcyBuffer.toNat := by rw [rst]; rfl
       rw [debt_eq] at same
       have cash : (at_ r l).trader.cash.toNat = l.lockedMm.toNat := rfl
       have pool : (at_ r l).pool.cash.toNat = (r.m l).realizedPool.toNat := rfl
-      have ins : (at_ r l).pool.insurance.toNat = (r.m l).insurance.toNat := rfl
+      have ins : (at_ r l).pool.crossMarginBuffer.toNat = (r.m l).crossMarginBuffer.toNat := rfl
       unfold Positions.most at few
       unfold part freedOf keptOf at fits
       rw [cash, pool, ins] at same
@@ -455,12 +457,13 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
       have owed : r.debt l = lossOf (at_ r l) - l.lockedMm.toNat := by rw [← debt_eq]; rfl
       have kept : keptOf (at_ r l) = Min.min (l.lockedMm.toNat - lossOf (at_ r l)) (needOf (at_ r l)) := rfl
       omega
-    obtain ⟨buffer, added⟩ : ∃ b, (checkedAdd q2.rest.buffer q2.trader.cash).eval = .ok b :=
+    obtain ⟨bankruptcyBuffer, added⟩ : ∃ b, (checkedAdd q2.rest.bankruptcyBuffer q2.trader.cash).eval = .ok b :=
       ⟨_, Percolator.Core.Proofs.Portfolio.add_ok (by omega)⟩
-    have isBuffer : buffer.toNat = q2.rest.buffer.toNat + q2.trader.cash.toNat := (checkedAdd_exact added).2.2
-    obtain ⟨c, closed⟩ : ∃ c, (close { q2 with rest := { q2.rest with buffer } }).eval = .ok c := by
+    have isBankruptcyBuffer : bankruptcyBuffer.toNat = q2.rest.bankruptcyBuffer.toNat + q2.trader.cash.toNat :=
+        (checkedAdd_exact added).2.2
+    obtain ⟨c, closed⟩ : ∃ c, (close { q2 with rest := { q2.rest with bankruptcyBuffer } }).eval = .ok c := by
       refine close_fits allowed.1 ?_ ?_ ?_ ?_
-      · change q2.pool.cash.toNat + q2.pool.insurance.toNat + buffer.toNat < _
+      · change q2.pool.cash.toNat + q2.pool.crossMarginBuffer.toNat + bankruptcyBuffer.toNat < _
         omega
       · change q2.trader.units.toNat ≤ q2.side.units.toNat
         rw [units, sides]
@@ -482,7 +485,7 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
     suffices rest_ : ∃ v, (Scalar.ite (q2.debt == 0 && !c.terms.active) (Scalar.pure (q2, false))
         (Scalar.pure (c, true))).eval = .ok v by
       obtain ⟨v, rest_⟩ := rest_
-      exact ⟨v, buffer, added, c, closed, rest_⟩
+      exact ⟨v, bankruptcyBuffer, added, c, closed, rest_⟩
     rw [Scalar.eval_ite]
     split
     · exact ⟨_, rfl⟩

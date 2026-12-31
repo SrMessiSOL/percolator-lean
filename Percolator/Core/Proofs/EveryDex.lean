@@ -112,8 +112,8 @@ theorem each {op : UInt8} {run : Ptr → SolanaM Unit} (member : (op, run) ∈ P
     | exact newPortfolio
     | exact payIn .portfolio
     | exact withdraw
-    | exact payIn .insurance
-    | exact potPayout .insurance
+    | exact payIn .crossMarginBuffer
+    | exact potPayout .crossMarginBuffer
     | exact refresh
     | exact trades TradeSignedAttempts.trades
     | exact closeBroken
@@ -126,8 +126,8 @@ theorem each {op : UInt8} {run : Ptr → SolanaM Unit} (member : (op, run) ∈ P
     | exact potPayout .reward
     | exact setMatcher
     | exact trades TradeWithMatcherAttempts.trades
-    | exact payIn .buffer
-    | exact potPayout .buffer
+    | exact payIn .bankruptcyBuffer
+    | exact potPayout .bankruptcyBuffer
     | exact closeMarket
     | exact absurd rfl other
 

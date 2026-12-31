@@ -67,7 +67,7 @@ private theorem some_market (r : Rec.Market) : ∃ data : ByteArray, data.size =
 /-- An active market with the price key `12`, both indices at their start, and no premium. -/
 private def fresh : Rec.Market :=
   { (default : Rec.Market) with
-    status := STATUS_ACTIVE, oracleAuth := key 12, insuranceAuth := key 13, marketId := 1, minMm := 1,
+    status := STATUS_ACTIVE, oracleAuth := key 12, crossMarginBufferAuth := key 13, marketId := 1, minMm := 1,
     kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, fundingOwed := PREM_ZERO }
 
 /-- One contract on each side at price 1000000, ten percent budget, funding up to 100. -/

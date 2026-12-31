@@ -97,7 +97,7 @@ def reads : Reads 4 1 96 (Rec.Market.size.toNat) 8 Read MarketAsk Position UInt6
 
 /-- A refresh would pay nothing of these two gains, the taker's and the loser's. -/
 @[inline] def noPayableGain (m : MarketAsk) (taker loser : UInt64) : Scalar Unit := do
-  let pool : Settle.Pool := ⟨m.cash, m.insurance, m.owed, m.lent⟩
+  let pool : Settle.Pool := ⟨m.cash, m.crossMarginBuffer, m.owed, m.lent⟩
   let funds ← Settle.poolFunds
     { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := m.word0 >>> 48, active := isActive m.word0 } pool
   let paid := Settle.payable true (isActive m.word0) pool funds taker |||

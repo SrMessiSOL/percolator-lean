@@ -35,7 +35,7 @@ def coreMarket (mark : UInt64) : ChainAcct :=
       (Percolator.Rec.Market.kLongOff.toNat, u64ToLeBytes K_ZERO),
       (Percolator.Rec.Market.kShortOff.toNat, u64ToLeBytes K_ZERO),
       (Percolator.Rec.Market.marketIdOff.toNat, u64ToLeBytes 1),
-      (Percolator.Rec.Market.insuranceAuthOff.toNat, pubkeyToBytes ewoPdaKey),
+      (Percolator.Rec.Market.crossMarginBufferAuthOff.toNat, pubkeyToBytes ewoPdaKey),
       (Percolator.Rec.Market.premiumEwmaOff.toNat, u64ToLeBytes PREM_ZERO),
       (Percolator.Rec.Market.fundingOwedOff.toNat, u64ToLeBytes PREM_ZERO)].findSome?
         fun f => if f.1 ≤ i then f.2[i - f.1]? else none).getD 0⟩⟩, false⟩

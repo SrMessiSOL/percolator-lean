@@ -314,15 +314,15 @@ theorem deposit_funds (kind : Audit.PayIn.Goal) : GainsOpStep kind.op :=
     rcases m with here | here | here
     · cases kind with
       | portfolio => exact absurd here (not_size is takes.1.2.2.1 sizes.2.1)
-      | insurance =>
+      | crossMarginBuffer =>
         have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
-            insurance := (marketAt call.c call.goal.key).insurance + call.amount } := got
+            crossMarginBuffer := (marketAt call.c call.goal.key).crossMarginBuffer + call.amount } := got
         refine .of_record rfl gained
           (data.2.2.trans
             (show (call.c.acctOrEmpty call.goal.key).data.size = _ by
               rw [← here]; exact is.2.1))
           (fun _ => ?_) here
-        have fits : (marketAt call.c call.goal.key).insurance.toNat + call.amount.toNat < 2 ^ 64 :=
+        have fits : (marketAt call.c call.goal.key).crossMarginBuffer.toNat + call.amount.toNat < 2 ^ 64 :=
           (Audit.PayIn.onlyIf.1 _ call done).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
         refine Nat.le_trans (Nat.min_le_right _ _) ?_
         have sum := Proofs.Settle.add_toNat fits
@@ -330,17 +330,19 @@ theorem deposit_funds (kind : Audit.PayIn.Goal) : GainsOpStep kind.op :=
         unfold funds
         dsimp only
         rw [sum]
-        have : min ((marketAt call.c call.goal.key).insurance.toNat +
-              (marketAt call.c call.goal.key).insFronted.toNat) most * (marketAt call.c call.goal.key).maxFrontBps.toNat
+        have : min ((marketAt call.c call.goal.key).crossMarginBuffer.toNat +
+              (marketAt call.c call.goal.key).crossMarginLent.toNat) most * (marketAt call.c
+                  call.goal.key).maxFrontBps.toNat
               / BPS_DEN.toNat ≤
-            min ((marketAt call.c call.goal.key).insurance.toNat + call.amount.toNat +
-              (marketAt call.c call.goal.key).insFronted.toNat) most * (marketAt call.c call.goal.key).maxFrontBps.toNat
+            min ((marketAt call.c call.goal.key).crossMarginBuffer.toNat + call.amount.toNat +
+              (marketAt call.c call.goal.key).crossMarginLent.toNat) most * (marketAt call.c
+                  call.goal.key).maxFrontBps.toNat
               / BPS_DEN.toNat :=
           Nat.div_le_div_right (Nat.mul_le_mul_right _ (by omega))
         omega
-      | buffer =>
+      | bankruptcyBuffer =>
         have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
-            buffer := (marketAt call.c call.goal.key).buffer + call.amount } := got
+            bankruptcyBuffer := (marketAt call.c call.goal.key).bankruptcyBuffer + call.amount } := got
         exact .of_record rfl gained (data.2.2.trans (show (call.c.acctOrEmpty call.goal.key).data.size = _ by
           rw [← here]; exact is.2.1)) (fun _ => Nat.min_le_right _ _) here
     · exact absurd here (not_size is moves.source.2.1 sizes.1)

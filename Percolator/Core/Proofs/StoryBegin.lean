@@ -52,10 +52,10 @@ def terms : Impl.CreateMarket.Terms where
   fundingCfg := 0
   maxFrontBps := 5000
   rewardRecipient := rewardKey
-  insuranceAuth := insuranceKey
-  bufferAuth := bufferKey
+  crossMarginBufferAuth := crossMarginBufferKey
+  bankruptcyBufferAuth := bankruptcyBufferKey
   rentTo := payer
-  minBufferBps := 0
+  minBankruptcyBufferBps := 0
 
 theorem to_withMarket : Leads withBoth (createMetas .one priceKey) [market] (CreateMarket.dataOf terms) withMarket := by
   refine create_step small_withBoth .one priceKey terms withMarket.dex withMarket.market (by decide +kernel) ?_

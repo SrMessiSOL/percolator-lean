@@ -129,7 +129,7 @@ theorem empty_read : positionOf noPosition = ⟨0, 0, 0, 0, 0, 0, 0⟩ := rfl
 /-- The money of a market and two portfolios is in one vault. -/
 theorem money_fits {c : Chain} {pid dex vault k a b : Pubkey} (covers : VaultCovers c pid dex vault) (two : a ≠ b)
     (isM : MarketOf c pid dex k) (isA : PortfolioOf c pid dex a) (isB : PortfolioOf c pid dex b) :
-    (bookOf (marketAt c k)).pool.insurance.toNat + (bookOf (marketAt c k)).pool.cash.toNat +
+    (bookOf (marketAt c k)).pool.crossMarginBuffer.toNat + (bookOf (marketAt c k)).pool.cash.toNat +
       (purseOf c a).free.toNat + (purseOf c a).locked.toNat + (purseOf c b).free.toNat +
       (purseOf c b).locked.toNat < 2 ^ 64 := by
   have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
@@ -138,7 +138,7 @@ theorem money_fits {c : Chain} {pid dex vault k a b : Pubkey} (covers : VaultCov
   have := MoneyFits.recorded_fits covers (ks := [k, a, b]) (by simp [ka, kb, two])
   simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Booked.owedBy_market isM,
     Booked.owedBy_portfolio isA, Booked.owedBy_portfolio isB, ite_true] at this
-  change (marketAt c k).insurance.toNat + (marketAt c k).realizedPool.toNat + (portfolioAt c a).capital.toNat +
+  change (marketAt c k).crossMarginBuffer.toNat + (marketAt c k).realizedPool.toNat + (portfolioAt c a).capital.toNat +
     (portfolioAt c a).totalLockedMm.toNat + (portfolioAt c b).capital.toNat +
     (portfolioAt c b).totalLockedMm.toNat < _
   omega

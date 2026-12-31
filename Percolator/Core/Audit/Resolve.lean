@@ -24,29 +24,33 @@ svm_call ClaimCall accounts Claim entry Core.program opcode IxOp.claimResolved r
 
 /-! ### Shared by ops 16 and 17: when no gain is left, what is left in the market goes home
 
-Home is the insurance if the market has an insurance key, else the rewards. What goes: the pool, a buffer that has no
-key, and an insurance that has no key. (Op 2 refuses a market with neither an insurance key nor a reward
-recipient.) -/
-def looseBuffer (m : Rec.Market) : UInt64 := if m.bufferAuth = Pubkey.zero then m.buffer else 0
+Home is the cross-margin buffer if the market has a cross-margin buffer key, else the rewards. What goes: the pool, a
+bankruptcy buffer that has no key, and a cross-margin buffer that has no key. (Op 2 refuses a market with neither a
+cross-margin buffer key nor a reward recipient.) -/
+def looseBankruptcyBuffer (m : Rec.Market) : UInt64 :=
+    if m.bankruptcyBufferAuth = Pubkey.zero then m.bankruptcyBuffer else 0
 
-/-- The part of the loose buffer that goes to the insurance: all of it if there is no reward recipient to take it. -/
-def looseToInsurance (m : Rec.Market) : UInt64 := if m.rewardRecipient = Pubkey.zero then looseBuffer m else 0
+/-- The part of the loose bankruptcy buffer that goes to the cross-margin buffer: all of it if there is no reward
+    recipient to take it. -/
+def looseToCrossMarginBuffer (m : Rec.Market) : UInt64 :=
+    if m.rewardRecipient = Pubkey.zero then looseBankruptcyBuffer m else 0
 
 def handOn (m : Rec.Market) : Rec.Market :=
-  if m.insuranceAuth ≠ Pubkey.zero then
-    { m with realizedPool := 0, buffer := m.buffer - looseBuffer m,
-             insurance := m.insurance + (m.realizedPool + looseToInsurance m),
-             rewardAccrued := m.rewardAccrued + (looseBuffer m - looseToInsurance m) }
+  if m.crossMarginBufferAuth ≠ Pubkey.zero then
+    { m with realizedPool := 0, bankruptcyBuffer := m.bankruptcyBuffer - looseBankruptcyBuffer m,
+             crossMarginBuffer := m.crossMarginBuffer + (m.realizedPool + looseToCrossMarginBuffer m),
+             rewardAccrued := m.rewardAccrued + (looseBankruptcyBuffer m - looseToCrossMarginBuffer m) }
   else
-    { m with realizedPool := 0, buffer := m.buffer - looseBuffer m, insurance := 0,
-             rewardAccrued := m.rewardAccrued + (m.realizedPool + looseBuffer m + m.insurance) }
+    { m with realizedPool := 0,
+             bankruptcyBuffer := m.bankruptcyBuffer - looseBankruptcyBuffer m, crossMarginBuffer := 0,
+             rewardAccrued := m.rewardAccrued + (m.realizedPool + looseBankruptcyBuffer m + m.crossMarginBuffer) }
 
 /-- The market's own sums stay within 64 bits. -/
 def Room (m : Rec.Market) : Prop :=
-  if m.insuranceAuth ≠ Pubkey.zero then
-    Fits (m.insurance.toNat + m.realizedPool.toNat + (looseToInsurance m).toNat) ∧
-      Fits (m.rewardAccrued.toNat + (looseBuffer m - looseToInsurance m).toNat)
-  else Fits (m.rewardAccrued.toNat + m.realizedPool.toNat + (looseBuffer m).toNat + m.insurance.toNat)
+  if m.crossMarginBufferAuth ≠ Pubkey.zero then
+    Fits (m.crossMarginBuffer.toNat + m.realizedPool.toNat + (looseToCrossMarginBuffer m).toNat) ∧
+      Fits (m.rewardAccrued.toNat + (looseBankruptcyBuffer m - looseToCrossMarginBuffer m).toNat)
+  else Fits (m.rewardAccrued.toNat + m.realizedPool.toNat + (looseBankruptcyBuffer m).toNat + m.crossMarginBuffer.toNat)
 
 /-- The market after a step that leaves `m`. -/
 def settled (m : Rec.Market) : Rec.Market := if m.totalPosPnl = 0 then handOn m else m
@@ -61,7 +65,7 @@ def Covered (m : Rec.Market) : Prop :=
 
 def ResolveCall.resolved (d : ResolveCall) : Rec.Market :=
   let m := d.mkt.before
-  { m with status := STATUS_RESOLVED, insFronted := 0,
+  { m with status := STATUS_RESOLVED, crossMarginLent := 0,
            resolvedNum := min m.realizedPool m.totalPosPnl, resolvedDen := m.totalPosPnl }
 def ResolveCall.Allowed (d : ResolveCall) : Prop :=
   let m := d.mkt.before

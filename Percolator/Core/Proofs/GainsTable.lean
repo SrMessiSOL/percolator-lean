@@ -2,7 +2,7 @@ import Percolator.Core.Proofs.SettlesTable
 import Percolator.Core.Proofs.GainsRows
 import Percolator.Core.Proofs.GainsPortfolio
 import Percolator.Core.Proofs.WithdrawMargin
-import Percolator.Core.Proofs.BufferHistory
+import Percolator.Core.Proofs.BankruptcyBufferHistory
 
 /-!
 # `GainsStayBacked`, and the no-rug promise
@@ -34,8 +34,8 @@ theorem gainsOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GainsOpStep
     | exact newPfl_funds
     | exact deposit_funds .portfolio
     | exact withdraw_funds
-    | exact deposit_funds .insurance
-    | exact potPayout_funds .insurance
+    | exact deposit_funds .crossMarginBuffer
+    | exact potPayout_funds .crossMarginBuffer
     | exact refresh_gains
     | exact TradeSignedAttempts.laterRows.gains
     | exact liquidate_gains
@@ -49,8 +49,8 @@ theorem gainsOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GainsOpStep
     | exact potPayout_funds .reward
     | exact matcher_funds
     | exact TradeWithMatcherAttempts.laterRows.gains
-    | exact deposit_funds .buffer
-    | exact potPayout_funds .buffer
+    | exact deposit_funds .bankruptcyBuffer
+    | exact potPayout_funds .bankruptcyBuffer
     | exact closeMarket_funds
 
 theorem gainsCall : GainsCall := by
@@ -66,7 +66,7 @@ theorem gainsStayBacked_holds : GainsStayBacked := gainsStayBacked Proofs.Never.
 /-- **NO RUG.** -/
 theorem noRug : Percolator.Core.Audit.NoRugText.NoRug :=
   ⟨lockStays_holds, Proofs.Withdraw.leavesTheInitialMargin, gainsStayBacked_holds,
-    Proofs.BufferStays.bufferStays_holds⟩
+    Proofs.BankruptcyBufferStays.bankruptcyBufferStays_holds⟩
 
 end Percolator.Core.Proofs.NoRug
 

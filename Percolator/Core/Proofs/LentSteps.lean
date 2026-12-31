@@ -6,7 +6,7 @@ import Percolator.Core.Proofs.LentPrice
 import Percolator.Core.Proofs.LentPortfolio
 
 /-!
-# `LentInsuranceComesBack` (4b of the headline page): every row of the table keeps the balance
+# `LentCrossMarginBufferComesBack` (4b of the headline page): every row of the table keeps the balance
 -/
 set_option autoImplicit false
 
@@ -129,8 +129,8 @@ theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep o
   · exact newPfl_lent
   · exact deposit_lent .portfolio
   · exact withdraw_lent
-  · exact deposit_lent .insurance
-  · exact potPayout_lent .insurance
+  · exact deposit_lent .crossMarginBuffer
+  · exact potPayout_lent .crossMarginBuffer
   · exact refresh_lent
   · exact TradeSignedAttempts.laterRows.lent
   · exact liquidate_lent
@@ -143,12 +143,13 @@ theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep o
   · exact potPayout_lent .reward
   · exact matcher_lent
   · exact TradeWithMatcherAttempts.laterRows.lent
-  · exact deposit_lent .buffer
-  · exact potPayout_lent .buffer
+  · exact deposit_lent .bankruptcyBuffer
+  · exact potPayout_lent .bankruptcyBuffer
   · exact closeMarket_lent
   · exact closeEmptied_lent
 
 /-- **4b of the headline page.** -/
-theorem lentInsuranceComesBack_holds : LentInsuranceComesBack := lentInsuranceComesBack lentOpSteps
+theorem lentCrossMarginBufferComesBack_holds : LentCrossMarginBufferComesBack :=
+    lentCrossMarginBufferComesBack lentOpSteps
 
 end Percolator.Core.Proofs.Lent

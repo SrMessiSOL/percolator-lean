@@ -306,10 +306,10 @@ private theorem taken {a b : UInt64} (enough : b ≤ a) : a.toNat - (a - b).toNa
 
 private theorem signed_market {c c' : Chain} {pid x k : Pubkey} {sg : List Pubkey} (is : MarketOf c pid x k)
     {amount : UInt64}
-    (paid : ((marketAt c k).insuranceAuth ∈ sg ∧
-        amount.toNat ≤ (marketAt c k).insurance.toNat - (marketAt c' k).insurance.toNat) ∨
-      ((marketAt c k).bufferAuth ∈ sg ∧
-        amount.toNat ≤ (marketAt c k).buffer.toNat - (marketAt c' k).buffer.toNat) ∨
+    (paid : ((marketAt c k).crossMarginBufferAuth ∈ sg ∧
+        amount.toNat ≤ (marketAt c k).crossMarginBuffer.toNat - (marketAt c' k).crossMarginBuffer.toNat) ∨
+      ((marketAt c k).bankruptcyBufferAuth ∈ sg ∧
+        amount.toNat ≤ (marketAt c k).bankruptcyBuffer.toNat - (marketAt c' k).bankruptcyBuffer.toNat) ∨
       ((marketAt c k).rewardRecipient ∈ sg ∧
         amount.toNat ≤ (marketAt c k).rewardAccrued.toNat - (marketAt c' k).rewardAccrued.toNat)) :
     amount.toNat ≤ signedAway c c' pid x sg k := by
@@ -422,8 +422,8 @@ theorem apartOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, ApartOpS
     | exact newPfl
     | exact deposit .portfolio
     | exact withdraw
-    | exact deposit .insurance
-    | exact potPayout .insurance
+    | exact deposit .crossMarginBuffer
+    | exact potPayout .crossMarginBuffer
     | exact refresh
     | exact TradeSignedAttempts.laterRows.apart
     | exact liquidate
@@ -437,8 +437,8 @@ theorem apartOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, ApartOpS
     | exact potPayout .reward
     | exact matcher
     | exact TradeWithMatcherAttempts.laterRows.apart
-    | exact deposit .buffer
-    | exact potPayout .buffer
+    | exact deposit .bankruptcyBuffer
+    | exact potPayout .bankruptcyBuffer
     | exact closeMarket
 
 end Percolator.Core.Proofs.Apart

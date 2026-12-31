@@ -36,7 +36,7 @@ def coreMarket : ChainAcct :=
     (Percolator.Rec.Market.imBpsOff.toNat, u64 700), (Percolator.Rec.Market.mmBpsOff.toNat, u64 600),
     (Percolator.Rec.Market.minMmOff.toNat, u64 1),
     (Percolator.Rec.Market.kLongOff.toNat, u64 K_ZERO), (Percolator.Rec.Market.kShortOff.toNat, u64 K_ZERO),
-    (Percolator.Rec.Market.insuranceAuthOff.toNat, key authority),
+    (Percolator.Rec.Market.crossMarginBufferAuthOff.toNat, key authority),
     (Percolator.Rec.Market.premiumEwmaOff.toNat, u64 PREM_ZERO),
     (Percolator.Rec.Market.fundingOwedOff.toNat, u64 PREM_ZERO)], false⟩
 

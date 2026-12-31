@@ -30,8 +30,8 @@ theorem settlesOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, SettlesOp
     | exact settles_of_same Untouch.newPfl_same
     | exact settles_of_same (Untouch.deposit_same .portfolio)
     | exact withdraw_settles
-    | exact settles_of_same (Untouch.deposit_same .insurance)
-    | exact settles_of_same (Untouch.potPayout_same .insurance)
+    | exact settles_of_same (Untouch.deposit_same .crossMarginBuffer)
+    | exact settles_of_same (Untouch.potPayout_same .crossMarginBuffer)
     | exact refresh_settles
     | exact TradeSignedAttempts.laterRows.settles
     | exact liquidate_settles
@@ -45,8 +45,8 @@ theorem settlesOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, SettlesOp
     | exact settles_of_same (Untouch.potPayout_same .reward)
     | exact matcher_settles
     | exact TradeWithMatcherAttempts.laterRows.settles
-    | exact settles_of_same (Untouch.deposit_same .buffer)
-    | exact settles_of_same (Untouch.potPayout_same .buffer)
+    | exact settles_of_same (Untouch.deposit_same .bankruptcyBuffer)
+    | exact settles_of_same (Untouch.potPayout_same .bankruptcyBuffer)
     | exact settles_of_same Untouch.closeMarket_same
 
 theorem settlesEach : SettlesEach := by

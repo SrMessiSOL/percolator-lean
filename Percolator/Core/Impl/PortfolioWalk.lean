@@ -68,11 +68,12 @@ def seen (l : Place) : View Rec.Market.size.toNat Seen := do
         k := if l.side == SIDE_FLAT then l.entryK else k
         contracts := ← View.pair short Rec.Market.oiLongOff, units := ← View.pair short Rec.Market.rawBasisLongOff }
       pool := {
-        cash := ← View.u64 Rec.Market.realizedPoolOff, insurance := ← View.u64 Rec.Market.insuranceOff
-        owed := ← View.u64 Rec.Market.totalPosPnlOff, lent := ← View.u64 Rec.Market.insFrontedOff }
+        cash := ← View.u64 Rec.Market.realizedPoolOff, crossMarginBuffer := ← View.u64 Rec.Market.crossMarginBufferOff
+        owed := ← View.u64 Rec.Market.totalPosPnlOff, lent := ← View.u64 Rec.Market.crossMarginLentOff }
       rest := {
         contracts := ← View.pair (!short) Rec.Market.oiLongOff, units := ← View.pair (!short) Rec.Market.rawBasisLongOff
-        buffer := ← View.u64 Rec.Market.bufferOff, openPositions := ← View.u64 Rec.Market.activeLegsOff
+        bankruptcyBuffer := ← View.u64 Rec.Market.bankruptcyBufferOff,
+            openPositions := ← View.u64 Rec.Market.activeLegsOff
         mayClose := false }
       trader := { cash := l.lock, units := l.units, entryK := l.entryK, unpaid := l.unpaid, im := 0, mm := 0 }
       debt := 0 } }
@@ -90,8 +91,8 @@ def add (s : State) (m : Seen) (_ : Place) : Scalar State := do
 /-- The numbers that are written, one by one, because the compiler cannot hand on a whole `Position`. -/
 structure Written where
   (free spare slot debt : UInt64)
-  (cash insurance owed lent : UInt64)
-  (word0 since buffer openPositions : UInt64)
+  (cash crossMarginBuffer owed lent : UInt64)
+  (word0 since bankruptcyBuffer openPositions : UInt64)
   (ownContracts ownUnits otherContracts : UInt64)
   side : UInt8
   (entryK unpaid mm im lock : UInt64)
@@ -102,7 +103,7 @@ structure Written where
 def paid (s : State) (m : Seen) (l : Place) (free spare : UInt64) (q : Position) : Written :=
   let p := q.pool
   let t := q.trader
-  ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, m.word0, m.since, q.rest.buffer,
+  ⟨free, spare, s.d, s.b, p.cash, p.crossMarginBuffer, p.owed, p.lent, m.word0, m.since, q.rest.bankruptcyBuffer,
     q.rest.openPositions,
     q.side.contracts, q.side.units, q.rest.contracts, l.side, t.entryK, t.unpaid, t.mm, t.im, t.cash,
     l.side == SIDE_FLAT && l.units == 0 && t.unpaid == 0 && t.cash == 0⟩
@@ -121,35 +122,36 @@ def spent (now : UInt64) (m : Seen) (l : Place) (q : Position) : Scalar Bool := 
     l.side != SIDE_FLAT && q.trader.unpaid == 0 && q.debt == 0
 
 /-- Second pass of the closing call. A position with an unpaid debt is closed. So is one with a thin lock: what is left
-of the lock goes to the buffer, and it stays if the market would end. Nothing is free here, so `c` counts the closed
-positions. -/
+of the lock goes to the bankruptcy buffer, and it stays if the market would end. Nothing is free here, so `c` counts the
+closed positions. -/
 def payOrClose (s : State) (m : Seen) (l : Place) : Scalar Written := do
   let (free, _, q) ← settleAndPayOne s.a 0 m.p
   let thinLock ← spent s.d m l q
   Scalar.ite (q.debt == 0 && !thinLock) (Scalar.pure (paid s m l free s.c q)) (do
     let mayClose := m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.p.terms.mark s.d m.last m.maxAge)
-    let buffer ← checkedAdd q.rest.buffer q.trader.cash
-    let c ← close { q with rest := { q.rest with buffer, mayClose } }
+    let bankruptcyBuffer ← checkedAdd q.rest.bankruptcyBuffer q.trader.cash
+    let c ← close { q with rest := { q.rest with bankruptcyBuffer, mayClose } }
     let p := c.pool
     let status := if c.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN
     -- a wind-down that starts here is dated; one that had started keeps its slot
     let since := if m.status == STATUS_ACTIVE && !c.terms.active then s.d else m.since
     Scalar.ite (q.debt == 0 && !c.terms.active) (Scalar.pure (paid s m l free s.c q))
-      (Scalar.pure ⟨free, s.c + 1, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, setByte m.word0 4 status, since,
-        c.rest.buffer, c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side,
+      (Scalar.pure ⟨free, s.c + 1, s.d, s.b, p.cash, p.crossMarginBuffer, p.owed, p.lent, setByte m.word0 4 status,
+          since,
+        c.rest.bankruptcyBuffer, c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side,
         0, 0, 0, 0, 0, true⟩))
 
 /-! ### What is written -/
 
 def poolWords (w : Written) (next : Writes) : Writes :=
-  .put Rec.Market.realizedPoolOff w.cash <| .put Rec.Market.insuranceOff w.insurance <|
-  .put Rec.Market.totalPosPnlOff w.owed <| .put Rec.Market.insFrontedOff w.lent next
+  .put Rec.Market.realizedPoolOff w.cash <| .put Rec.Market.crossMarginBufferOff w.crossMarginBuffer <|
+  .put Rec.Market.totalPosPnlOff w.owed <| .put Rec.Market.crossMarginLentOff w.lent next
 
 def sideWords (w : Written) : Writes :=
   let own : UInt64 := if w.side == SIDE_LONG then 0 else 8
   let other : UInt64 := if w.side == SIDE_LONG then 8 else 0
-  .put 0 w.word0 <| .put Rec.Market.windDownSlotOff w.since <| .put Rec.Market.bufferOff w.buffer <|
+  .put 0 w.word0 <| .put Rec.Market.windDownSlotOff w.since <| .put Rec.Market.bankruptcyBufferOff w.bankruptcyBuffer <|
   .put Rec.Market.activeLegsOff w.openPositions <| .put (Rec.Market.oiLongOff + own) w.ownContracts <|
   .put (Rec.Market.rawBasisLongOff + own) w.ownUnits <| .put (Rec.Market.oiLongOff + other) w.otherContracts .nil
 

@@ -1,7 +1,7 @@
 import Percolator.Core.Proofs.CoveredRows
-import Percolator.Core.Proofs.BufferRows
+import Percolator.Core.Proofs.BankruptcyBufferRows
 import Percolator.Core.Proofs.InTime
-import Percolator.Core.Proofs.InsurersRows
+import Percolator.Core.Proofs.CrossMarginTotalRows
 import Percolator.Core.Proofs.LentSteps
 import Percolator.Core.Proofs.Margin
 import Percolator.Core.Proofs.OwnerOnlyRows
@@ -9,7 +9,7 @@ import Percolator.Core.Proofs.ApartRows
 import Percolator.Core.Proofs.GrowthRows
 import Percolator.Core.Proofs.Program
 import Percolator.Core.Proofs.RowTables
-import Percolator.Core.Proofs.StoryBuffer
+import Percolator.Core.Proofs.StoryBankruptcyBuffer
 import Percolator.Core.Proofs.StoryNever
 import Percolator.Core.Proofs.StoryRows
 
@@ -17,8 +17,8 @@ import Percolator.Core.Proofs.StoryRows
 # Each sentence is used once
 
 The sentences of the pages `Headline`, `Never`, `Exit` and `Program`, applied to the places that `StoryShown`,
-`StoryNever` and `StoryBuffer` show. This file compiles only while those places satisfy every premise of the sentence
-as its page has it now.
+`StoryNever` and `StoryBankruptcyBuffer` show. This file compiles only while those places satisfy every premise of the
+sentence as its page has it now.
 -/
 set_option autoImplicit false
 
@@ -50,18 +50,18 @@ example : True := by
 example := let ⟨call, is, falls⟩ := shown2b
   Pays.paysOnlyItsOwn_holds _ _ _ _ _ _ _ call is falls
 
-/-- 4a, in the history and where the buffer pays -/
+/-- 4a, in the history and where the bankruptcy buffer pays -/
 example := let ⟨call, is, no, open_, _⟩ := shown4a
-  (Buffer.bufferPaysOnlyPriceRisk_holds _ _ _ _ _ _ _ call is no).1 fun r => absurd r open_
+  (BankruptcyBuffer.bankruptcyBufferPaysOnlyPriceRisk_holds _ _ _ _ _ _ _ call is no).1 fun r => absurd r open_
 example : True := by
   obtain ⟨_, _, _, _, _, _, call, is, no, open_, _⟩ := shown4a_pays
-  have := (Buffer.bufferPaysOnlyPriceRisk_holds _ _ _ _ _ _ _ call is no).1 fun r => absurd r open_
+  have := (BankruptcyBuffer.bankruptcyBufferPaysOnlyPriceRisk_holds _ _ _ _ _ _ _ call is no).1 fun r => absurd r open_
   trivial
 
 /-- 4b -/
-example : (marketAt (chain bobFresh) market).insFronted = 0 :=
+example : (marketAt (chain bobFresh) market).crossMarginLent = 0 :=
   let ⟨_, way, is, active, _, _, settled⟩ := shown4b
-  Lent.lentInsuranceComesBack_holds _ _ _ _ way is active settled
+  Lent.lentCrossMarginBufferComesBack_holds _ _ _ _ way is active settled
 
 /-- 4c -/
 example := let ⟨call, is, mem, mem', market, side, _⟩ := shown4c
@@ -72,7 +72,7 @@ example := (Margin.marginCoversMoves _).1 shown4d.1
 
 /-- 4e -/
 example := let ⟨call, is, _, no, open_, _⟩ := shown4e
-  (Insurers.insuranceFallsOnlyByItsKey_holds _ _ _ _ _ _ _ call is fun _ => no).1 open_
+  (CrossMarginTotal.crossMarginBufferFallsOnlyByItsKey_holds _ _ _ _ _ _ _ call is fun _ => no).1 open_
 
 /-- 4f -/
 example : True := by

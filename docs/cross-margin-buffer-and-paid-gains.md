@@ -1,6 +1,6 @@
 # How large a cross-margin buffer makes gains pay at once
 
-The cross-margin buffer is called `insurance` in the code.
+The cross-margin buffer is called `crossMarginBuffer` in the code.
 
 From a MODEL, not a promise. A market pays a gain in full only if it can pay all gains it owes, from its pool of losers'
 payments plus what its cross-margin buffer may lend. (It may pay a part from the pool before that. The model and its table count
@@ -12,7 +12,7 @@ initial margin, no fees or funding. Average of ten random seeds. "Order" is who 
 the share of a trader's worth that counts for opening right after their own refresh, while the keeper is still at work;
 counting every gain in full would give 1.
 
-| lendable buffer / open interest | paid at once, random | counts, random | paid, winners first | counts, winners first |
+| lendable cross-margin buffer / open interest | paid at once, random | counts, random | paid, winners first | counts, winners first |
 |---|---|---|---|---|
 | 0%    | 0.54 | 0.997 | 0.31 | 0.985 |
 | 0.15% | 0.84 | 0.998 | 0.52 | 0.986 |
@@ -33,5 +33,5 @@ over whose money and unpaid gains covered all maintenance margins. The program d
 What counts is an estimate, nothing is set aside: several traders can count the same funds one after the other. Each of
 their positions still has its maintenance margin locked from real money.
 
-What the buffer can lend is about `insurance * maxFrontBps / 10000` while nothing is lent. Gains are paid at once in any
+What the cross-margin buffer can lend is about `crossMarginBuffer * maxFrontBps / 10000` while nothing is lent. Gains are paid at once in any
 order if it is at least the open interest times the price move since the losers were last refreshed.

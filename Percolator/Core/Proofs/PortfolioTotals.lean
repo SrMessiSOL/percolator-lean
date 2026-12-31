@@ -300,14 +300,14 @@ theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
   dsimp only at money
   rw [loss, missing] at money
   simp only [Nat.zero_min, Nat.add_zero, Nat.sub_zero] at money
-  obtain ⟨pool, insurance, lent, -, owed⟩ := money
+  obtain ⟨pool, crossMarginBuffer, lent, -, owed⟩ := money
   have low : r.paid l ≤ (r.m l).realizedPool.toNat := by omega
   have none : r.paid l - (r.m l).realizedPool.toNat = 0 := by omega
-  rw [none] at insurance lent
+  rw [none] at crossMarginBuffer lent
   have same : funds (marketAt r.after l.market) + r.paid l = funds (r.m l) := by
     unfold funds
-    rw [pool, show (marketAt r.after l.market).insurance.toNat = (r.m l).insurance.toNat by omega,
-      show (marketAt r.after l.market).insFronted.toNat = (r.m l).insFronted.toNat by omega, front]
+    rw [pool, show (marketAt r.after l.market).crossMarginBuffer.toNat = (r.m l).crossMarginBuffer.toNat by omega,
+      show (marketAt r.after l.market).crossMarginLent.toNat = (r.m l).crossMarginLent.toNat by omega, front]
     omega
   unfold Positions.payable
   rw [ite_eq_right (fun c => c (status ▸ on)), ite_eq_right (by omega)]

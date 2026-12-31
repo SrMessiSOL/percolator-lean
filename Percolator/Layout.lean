@@ -97,8 +97,8 @@ namespace IxOp
   def initPortfolio       : UInt8 := 5
   def depositCollateral   : UInt8 := 6
   def withdrawCollateral  : UInt8 := 7
-  def depositInsurance    : UInt8 := 8
-  def withdrawInsurance   : UInt8 := 9
+  def depositCrossMarginBuffer    : UInt8 := 8
+  def withdrawCrossMarginBuffer   : UInt8 := 9
   def refreshLeg          : UInt8 := 10
   def trade               : UInt8 := 11
   def liquidate           : UInt8 := 12
@@ -113,8 +113,8 @@ namespace IxOp
   def claimReward         : UInt8 := 21
   def setPortfolioMatcher : UInt8 := 22
   def tradeWithMatcher    : UInt8 := 23
-  def depositBuffer       : UInt8 := 24
-  def withdrawBuffer      : UInt8 := 25
+  def depositBankruptcyBuffer       : UInt8 := 24
+  def withdrawBankruptcyBuffer      : UInt8 := 25
   def closeEmptied        : UInt8 := 27
 end IxOp
 

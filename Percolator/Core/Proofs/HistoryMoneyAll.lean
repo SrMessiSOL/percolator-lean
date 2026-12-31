@@ -224,8 +224,8 @@ theorem opMoney_all (op : UInt8) : OpMoney op := by
       | exact HistoryMoneyOps.initPortfolio
       | exact HistoryMoneyPayments.payIn .portfolio
       | exact HistoryMoneyPayments.withdrawCollateral
-      | exact HistoryMoneyPayments.payIn .insurance
-      | exact HistoryMoneyPayments.potPayout .insurance
+      | exact HistoryMoneyPayments.payIn .crossMarginBuffer
+      | exact HistoryMoneyPayments.potPayout .crossMarginBuffer
       | exact HistoryMoneyPortfolio.refresh
       | exact TradeSignedAttempts.firstRows.money
       | exact HistoryMoneyPortfolio.liquidate
@@ -239,8 +239,8 @@ theorem opMoney_all (op : UInt8) : OpMoney op := by
       | exact HistoryMoneyPayments.potPayout .reward
       | exact HistoryMoneyOps.setPortfolioMatcher
       | exact TradeWithMatcherAttempts.firstRows.money
-      | exact HistoryMoneyPayments.payIn .buffer
-      | exact HistoryMoneyPayments.potPayout .buffer
+      | exact HistoryMoneyPayments.payIn .bankruptcyBuffer
+      | exact HistoryMoneyPayments.potPayout .bankruptcyBuffer
       | exact HistoryMoneyOps.closeMarket
   -- no call with another first byte succeeds
   · intro dep c c' metas sg data calls reached _ _ _ byte one _

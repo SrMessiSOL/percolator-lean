@@ -19,26 +19,26 @@ fn two_longs(money: u64) -> (World, Address, Owner) {
 }
 
 /// Ann has $4 left on $904, which is less than the $4.52 that taking the position over would cost. The position goes,
-/// and the $4 go to the buffer of the market.
+/// and the $4 go to the bankruptcy buffer of the market.
 #[test]
 fn a_thin_position_is_closed() {
     let (mut w, btc, ann) = two_longs(100 * U);
     w.prices(&[(btc, 90_400_000)]);
     assert_eq!(w.money(&ann), 4 * U);
-    let buffer = w.of_market(btc, "buffer");
+    let bankruptcy_buffer = w.of_market(btc, "bankruptcyBuffer");
     w.send(close_broken(&w, &ann), &[]).unwrap();
     assert!(w.markets_of(ann.pfl).is_empty());
-    assert_eq!((w.money(&ann), w.of_market(btc, "buffer") - buffer), (0, 4 * U));
+    assert_eq!((w.money(&ann), w.of_market(btc, "bankruptcyBuffer") - bankruptcy_buffer), (0, 4 * U));
     assert_eq!(w.of_market(btc, "status"), ACTIVE);
     w.check();
 }
 
-/// The price loss takes exactly the whole lock. Nothing is unpaid, and nothing is at stake. With a buffer the market
-/// stays, so the position goes.
+/// The price loss takes exactly the whole lock. Nothing is unpaid, and nothing is at stake. With a bankruptcy buffer
+/// the market stays, so the position goes.
 #[test]
 fn an_empty_lock_is_closed() {
     let (mut w, btc, ann) = two_longs(100 * U);
-    w.donate(DEPOSIT_BUFFER, btc, U);
+    w.donate(DEPOSIT_BANKRUPTCY_BUFFER, btc, U);
     w.prices(&[(btc, 90 * U)]);
     assert_eq!(w.money(&ann), 0);
     w.send(close_broken(&w, &ann), &[]).unwrap();
@@ -46,12 +46,12 @@ fn an_empty_lock_is_closed() {
     w.check();
 }
 
-/// The same with an empty buffer: without the position the market would end. So the position stays.
+/// The same with an empty bankruptcy buffer: without the position the market would end. So the position stays.
 #[test]
 fn it_stays_when_the_market_would_end() {
     let (mut w, btc, ann) = two_longs(100 * U);
     w.prices(&[(btc, 90 * U)]);
-    assert_eq!((w.money(&ann), w.of_market(btc, "buffer")), (0, 0));
+    assert_eq!((w.money(&ann), w.of_market(btc, "bankruptcyBuffer")), (0, 0));
     let _ = w.send(close_broken(&w, &ann), &[]);
     assert_eq!(w.units(&ann, btc), 10 * U);
     assert_eq!(w.of_market(btc, "status"), ACTIVE);
@@ -67,7 +67,7 @@ fn dust_is_closed() {
     let dan = w.owner(1_000 * U);
     w.trade(btc, &ann, &bob, 3).unwrap();
     w.trade(btc, &dan, &bob, 10 * U).unwrap();
-    w.donate(DEPOSIT_BUFFER, btc, U);
+    w.donate(DEPOSIT_BANKRUPTCY_BUFFER, btc, U);
     w.prices_without_keeper(&[(btc, 90 * U)]);
     w.send(close_broken(&w, &ann), &[]).unwrap();
     assert!(w.markets_of(ann.pfl).is_empty());
@@ -86,10 +86,10 @@ fn broke_and_thin_in_one_call() {
         w.trade(m, &dan, &bob, 10 * U).unwrap();
     }
     w.prices_without_keeper(&[(btc, 80 * U), (eth, 95_400_000)]);
-    let buffer = w.of_market(eth, "buffer");
+    let bankruptcy_buffer = w.of_market(eth, "bankruptcyBuffer");
     w.send(close_broken(&w, &ann), &[]).unwrap();
     assert!(w.markets_of(ann.pfl).is_empty());
-    assert_eq!((w.money(&ann), w.of_market(eth, "buffer") - buffer), (0, 4 * U));
+    assert_eq!((w.money(&ann), w.of_market(eth, "bankruptcyBuffer") - bankruptcy_buffer), (0, 4 * U));
     w.check();
     w.send(w.close_emptied_ix(ann.pfl, w.payer.pubkey()), &[]).unwrap();
 }

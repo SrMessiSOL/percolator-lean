@@ -819,7 +819,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
           exact ⟨total_congr fun q m i _ _ => (each q m i).2, total_congr fun q m i _ _ => (each q m i).1⟩
       obtain ⟨a, b, c', d⟩ := totals
       refine ⟨only, ?_, ?_, ?_, ?_⟩
-      · rw [market]; exact money.insured
+      · rw [market]; exact money.crossMarginBacked
       · rw [market, a, c']; exact money.cash
       · rw [market, b, d]; exact money.owed
       · rw [market]; exact money.lending
@@ -853,11 +853,11 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
     have lending := money.lending (k0 ▸ marketOf j lt t0)
     have cashSum := money.cash
     have owedSum := money.owed
-    have insured := money.insured
+    have crossMarginBacked := money.crossMarginBacked
     have z : ∀ x : UInt64, x = 0 ↔ x.toNat = 0 := fun x => by rw [← UInt64.toNat_inj]; rfl
     rw [z, z] at lending
     have lendingNew : MarketOf c pid dex k →
-        (marketAt r.after k).realizedPool = 0 ∨ (marketAt r.after k).insFronted = 0 := by
+        (marketAt r.after k).realizedPool = 0 ∨ (marketAt r.after k).crossMarginLent = 0 := by
       intro _
       rw [z, z]; omega
     by_cases again : p ∈ S

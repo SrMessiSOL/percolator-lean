@@ -275,18 +275,20 @@ theorem contracts_up {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {n : UInt64}
 theorem stays_iff {r : Call IxOp.liquidate} {l : Rec.Leg} {q c : Position} (terms : q.terms = (at_ r l).terms)
     (sideIs : q.side = (at_ r l).side) (rest : q.rest = (at_ r l).rest) (units : q.trader.units = l.rawBasis)
     (lock : q.trader.cash.toNat = r.kept l) (none : q.debt.toNat = 0)
-    (room : q.rest.buffer.toNat + q.trader.cash.toNat < 2 ^ 64) (spent_ : r.Thin l)
+    (room : q.rest.bankruptcyBuffer.toNat + q.trader.cash.toNat < 2 ^ 64) (spent_ : r.Thin l)
     (few : q.side.contracts.toNat < 2 ^ 50)
-    (closes : (close { q with rest := { q.rest with buffer := q.rest.buffer + q.trader.cash } }).eval = .ok c) :
+    (closes : (close { q with rest := { q.rest with bankruptcyBuffer :=
+        q.rest.bankruptcyBuffer + q.trader.cash } }).eval = .ok c) :
     r.MarketStays l ↔ c.terms.active = true := by
-  obtain ⟨-, -, -, buffer, -, -, -, -, -, -, raw, -, -, -, active, -⟩ :=
-    close_ok (q := { q with rest := { q.rest with buffer := q.rest.buffer + q.trader.cash } }) few closes
-  dsimp only at buffer raw active
+  obtain ⟨-, -, -, bankruptcyBuffer, -, -, -, -, -, -, raw, -, -, -, active, -⟩ :=
+    close_ok (q := { q with rest := { q.rest with bankruptcyBuffer :=
+        q.rest.bankruptcyBuffer + q.trader.cash } }) few closes
+  dsimp only at bankruptcyBuffer raw active
   have on : q.terms.active = true := by
     rw [terms]
     exact beq_iff_eq.mpr spent_.2.2.2.2.1
-  have held : c.rest.buffer.toNat = (r.m l).buffer.toNat + r.kept l := by
-    rw [buffer, none, Nat.zero_min, Nat.sub_zero, UInt64.toNat_add, Nat.mod_eq_of_lt room, lock, rest]
+  have held : c.rest.bankruptcyBuffer.toNat = (r.m l).bankruptcyBuffer.toNat + r.kept l := by
+    rw [bankruptcyBuffer, none, Nat.zero_min, Nat.sub_zero, UInt64.toNat_add, Nat.mod_eq_of_lt room, lock, rest]
     rfl
   have gone : contractsDown q.side q.trader.units = contracts l (r.m l) := by
     rw [sideIs, units]
@@ -331,15 +333,15 @@ theorem stays_iff {r : Call IxOp.liquidate} {l : Rec.Leg} {q c : Position} (term
   exact and_congr_right fun _ => by rw [cut, not_and]
 
 /-- **What Op 12 does with one position.** `q` is the position after its debt was paid as far as possible. It is closed
-    exactly if the audit's `Goes` holds, with what is left of its lock in the buffer. -/
+    exactly if the audit's `Goes` holds, with what is left of its lock in the bankruptcy buffer. -/
 theorem goes_iff {r : Call IxOp.liquidate} (h : r.Happened) {l : Rec.Leg} (member : l ∈ r.mine)
     (isP : PortfolioOf r.c r.pid r.dex.key r.portfolio.key) (isC : r.isClose) {d : ByteArray} {place : Place}
     (isM : r.m l = Rec.Market.readBytes d) (side : place.side = l.side) {q q' : Position} {shut : Bool}
     (debt : q.debt.toNat = r.missing l) (b : BookedTo (at_ r l) q (r.loss l - r.missing l) (r.kept l))
     (done : (lastClose ⟨0, 0, 0, r.c.slot⟩ ((seen place).eval d) place q).eval = .ok (q', shut)) :
-    (shut = true ∧ r.Goes l ∧ (close { q with rest := { q.rest with buffer :=
-      q.rest.buffer + q.trader.cash } }).eval = .ok q' ∧
-      q.rest.buffer.toNat + q.trader.cash.toNat < 2 ^ 64) ∨ (shut = false ∧ ¬ r.Goes l ∧ q' = q) := by
+    (shut = true ∧ r.Goes l ∧ (close { q with rest := { q.rest with bankruptcyBuffer :=
+      q.rest.bankruptcyBuffer + q.trader.cash } }).eval = .ok q' ∧
+      q.rest.bankruptcyBuffer.toNat + q.trader.cash.toNat < 2 ^ 64) ∨ (shut = false ∧ ¬ r.Goes l ∧ q' = q) := by
   obtain ⟨-, sane⟩ := h
   have s := same r sane isP member
   obtain ⟨-, held1⟩ := held sane isP member
@@ -404,13 +406,13 @@ theorem goes_iff {r : Call IxOp.liquidate} (h : r.Happened) {l : Rec.Leg} (membe
       exact absurd keep.2 (by decide)
   rw [ite_eq_right keep] at done
   simp only [Scalar.eval_ok_bind] at done
-  obtain ⟨buffer, added, c, closes, done⟩ := done
+  obtain ⟨bankruptcyBuffer, added, c, closes, done⟩ := done
   obtain ⟨room, -, -⟩ := checkedAdd_exact added
-  have isBuffer : buffer = q.rest.buffer + q.trader.cash := by
+  have isBankruptcyBuffer : bankruptcyBuffer = q.rest.bankruptcyBuffer + q.trader.cash := by
     obtain ⟨-, -, v⟩ := checkedAdd_exact added
     refine UInt64.toNat_inj.mp ?_
     rw [UInt64.toNat_add, Nat.mod_eq_of_lt room, v]
-  subst isBuffer
+  subst isBankruptcyBuffer
   have few : q.side.contracts.toNat < 2 ^ 50 := by
     have : (sideContracts l (r.m l)).toNat ≤ MAX_OI.toNat := by
       unfold sideContracts
@@ -448,14 +450,15 @@ theorem goes_iff {r : Call IxOp.liquidate} (h : r.Happened) {l : Rec.Leg} (membe
       few closes).mpr active⟩
   · exact .inl ⟨isC, broke.mpr none⟩
 
-/-- The position with what is left of its lock in the buffer: what Op 12 closes. -/
-def lockIn (q : Position) : Position := { q with rest := { q.rest with buffer := q.rest.buffer + q.trader.cash } }
+/-- The position with what is left of its lock in the bankruptcy buffer: what Op 12 closes. -/
+def lockIn (q : Position) : Position := { q with rest := { q.rest with bankruptcyBuffer :=
+    q.rest.bankruptcyBuffer + q.trader.cash } }
 
 /-- Closing: `q` is the position after its debt was paid as far as possible, and `q'` after Op 12. -/
 theorem close_each {r : Call IxOp.liquidate} (h : r.Happened) (isC : r.isClose) :
     r.free ≤ sum r.debt r.mine ∧ ∀ l ∈ r.mine, ∃ q q' : Position, q.debt.toNat = r.missing l ∧
       BookedTo (at_ r l) q (r.loss l - r.missing l) (r.kept l) ∧
-      (r.Goes l ∧ (close (lockIn q)).eval = .ok q' ∧ q.rest.buffer.toNat + q.trader.cash.toNat < 2 ^ 64 ∧
+      (r.Goes l ∧ (close (lockIn q)).eval = .ok q' ∧ q.rest.bankruptcyBuffer.toNat + q.trader.cash.toNat < 2 ^ 64 ∧
           Left (l.side == SIDE_LONG) r.c.slot (r.m l) true q' (marketAt r.after l.market) ∨
         ¬ r.Goes l ∧ q' = q ∧ Left (l.side == SIDE_LONG) r.c.slot (r.m l) false q (marketAt r.after l.market)) := by
   have happened := h
@@ -508,16 +511,18 @@ theorem close_each {r : Call IxOp.liquidate} (h : r.Happened) (isC : r.isClose) 
   · exact .inl ⟨goes, closes, room, leaves⟩
   · exact .inr ⟨stays, same_, same_ ▸ leaves⟩
 
-/-- What the buffer holds when Op 12 closes a position, and how much of it the debt takes. -/
-theorem lockIn_buffer {r : Call IxOp.liquidate} {l : Rec.Leg} {q : Position} (debt : q.debt.toNat = r.missing l)
+/-- What the bankruptcy buffer holds when Op 12 closes a position, and how much of it the debt takes. -/
+theorem lockIn_bankruptcyBuffer {r : Call IxOp.liquidate} {l : Rec.Leg} {q : Position} (debt : q.debt.toNat =
+    r.missing l)
     (b : BookedTo (at_ r l) q (r.loss l - r.missing l) (r.kept l))
-    (room : q.rest.buffer.toNat + q.trader.cash.toNat < 2 ^ 64) :
-    (lockIn q).rest.buffer.toNat = (r.m l).buffer.toNat + r.kept l ∧
-    min (lockIn q).debt.toNat (lockIn q).rest.buffer.toNat = min (r.missing l) (r.m l).buffer.toNat ∧
+    (room : q.rest.bankruptcyBuffer.toNat + q.trader.cash.toNat < 2 ^ 64) :
+    (lockIn q).rest.bankruptcyBuffer.toNat = (r.m l).bankruptcyBuffer.toNat + r.kept l ∧
+    min (lockIn q).debt.toNat (lockIn q).rest.bankruptcyBuffer.toNat =
+        min (r.missing l) (r.m l).bankruptcyBuffer.toNat ∧
     (0 < r.missing l → r.kept l = 0) := by
-  have was : q.rest.buffer = (r.m l).buffer := by rw [b.same.2.2.1]; rfl
-  have held : (lockIn q).rest.buffer.toNat = (r.m l).buffer.toNat + r.kept l := by
-    change (q.rest.buffer + q.trader.cash).toNat = _
+  have was : q.rest.bankruptcyBuffer = (r.m l).bankruptcyBuffer := by rw [b.same.2.2.1]; rfl
+  have held : (lockIn q).rest.bankruptcyBuffer.toNat = (r.m l).bankruptcyBuffer.toNat + r.kept l := by
+    change (q.rest.bankruptcyBuffer + q.trader.cash).toNat = _
     rw [UInt64.toNat_add, Nat.mod_eq_of_lt room, was, b.lock]
   have broke : 0 < r.missing l → r.kept l = 0 := fun pos => by
     have lt : r.loss l > l.lockedMm.toNat := by
@@ -526,7 +531,7 @@ theorem lockIn_buffer {r : Call IxOp.liquidate} {l : Rec.Leg} {q : Position} (de
     unfold Call.kept Call.left
     omega
   refine ⟨held, ?_, broke⟩
-  change min q.debt.toNat (lockIn q).rest.buffer.toNat = _
+  change min q.debt.toNat (lockIn q).rest.bankruptcyBuffer.toNat = _
   rw [debt, held]
   by_cases pos : 0 < r.missing l
   · rw [broke pos, Nat.add_zero]
@@ -535,8 +540,8 @@ theorem lockIn_buffer {r : Call IxOp.liquidate} {l : Rec.Leg} {q : Position} (de
 /-- The market's money is the money that the position holds afterwards. -/
 theorem left_money {long shut : Bool} {now : UInt64} {m m' : Rec.Market} {q' : Position}
     (h : Left long now m shut q' m') :
-    q'.pool = ⟨m'.realizedPool, m'.insurance, m'.totalPosPnl, m'.insFronted⟩ ∧
-    m'.buffer = q'.rest.buffer ∧ m'.activeLegs = q'.rest.openPositions := by
+    q'.pool = ⟨m'.realizedPool, m'.crossMarginBuffer, m'.totalPosPnl, m'.crossMarginLent⟩ ∧
+    m'.bankruptcyBuffer = q'.rest.bankruptcyBuffer ∧ m'.activeLegs = q'.rest.openPositions := by
   have all : ∃ st slot, m' = { withSides long m q' st with windDownSlot := slot } := by
     unfold Left at h
     split at h
@@ -563,14 +568,14 @@ theorem marketMoney : MarketMoney := by
     have p := (same r h.2 (facts (cap := (·.c)) (mk := fun _ next => next) Impl.PortfolioProgram.refresh.wellFormed r
         (PortfolioRan.refresh_ran h.1)).1.pfl
       member).paid
-    obtain ⟨⟨cash, insurance, lent⟩, owed, -⟩ := b
-    rw [p] at cash insurance lent owed
+    obtain ⟨⟨cash, crossMarginBuffer, lent⟩, owed, -⟩ := b
+    rw [p] at cash crossMarginBuffer lent owed
     rw [gain_eq] at owed
     have small := p ▸ paid_le (at_ r l)
     rw [gain_eq] at small
     dsimp only
     rw [after, none, Nat.zero_min, Nat.sub_zero, Nat.add_zero]
-    refine ⟨cash, insurance, lent, fun _ => rfl, fun spent_ => absurd spent_.1 ?_, ?_⟩
+    refine ⟨cash, crossMarginBuffer, lent, fun _ => rfl, fun spent_ => absurd spent_.1 ?_, ?_⟩
     · unfold Call.isClose
       decide
     change q.pool.owed.toNat + l.posPnl.toNat + _ = (r.m l).totalPosPnl.toNat + _ at owed
@@ -588,20 +593,22 @@ theorem marketMoney : MarketMoney := by
     rw [p] at flows owed small
     rw [gain_eq] at owed small excl
     rw [loss_eq] at excl
-    have sameBuffer : q.rest.buffer = (r.m l).buffer := by rw [rest]; rfl
-    have done : Flows (at_ r l).pool q'.pool (r.loss l - r.missing l + min (r.missing l) (r.m l).buffer.toNat)
+    have sameBankruptcyBuffer : q.rest.bankruptcyBuffer = (r.m l).bankruptcyBuffer := by rw [rest]; rfl
+    have done : Flows (at_ r l).pool q'.pool (r.loss l - r.missing l + min (r.missing l) (r.m l).bankruptcyBuffer.toNat)
           (r.paid l) ∧ q'.pool.owed = q.pool.owed ∧
-        (¬ r.Spent l → q'.rest.buffer.toNat + min (r.missing l) (r.m l).buffer.toNat = (r.m l).buffer.toNat) ∧
-        (r.Spent l → q'.rest.buffer.toNat = (r.m l).buffer.toNat + r.kept l) := by
+        (¬ r.Spent l → q'.rest.bankruptcyBuffer.toNat + min (r.missing l) (r.m l).bankruptcyBuffer.toNat =
+            (r.m l).bankruptcyBuffer.toNat) ∧
+        (r.Spent l → q'.rest.bankruptcyBuffer.toNat = (r.m l).bankruptcyBuffer.toNat + r.kept l) := by
       rcases cases with ⟨goes, closes, room, -⟩ | ⟨stays, rfl, -⟩
-      · obtain ⟨held, taken, none⟩ := lockIn_buffer debt booked room
+      · obtain ⟨held, taken, none⟩ := lockIn_bankruptcyBuffer debt booked room
         obtain ⟨f, o, b1⟩ := close_exact closes
         rw [taken] at f b1
         rw [held] at b1
-        change q'.rest.buffer.toNat + min (r.missing l) (r.m l).buffer.toNat = (r.m l).buffer.toNat + r.kept l at b1
+        change q'.rest.bankruptcyBuffer.toNat + min (r.missing l) (r.m l).bankruptcyBuffer.toNat =
+            (r.m l).bankruptcyBuffer.toNat + r.kept l at b1
         have part : r.missing l ≤ r.loss l := Nat.le_trans (Nat.sub_le ..) (Nat.sub_le ..)
         have flows' : Flows (at_ r l).pool q'.pool
-            (r.loss l - r.missing l + min (r.missing l) (r.m l).buffer.toNat) (r.paid l) := by
+            (r.loss l - r.missing l + min (r.missing l) (r.m l).bankruptcyBuffer.toNat) (r.paid l) := by
           exact flows.trans f (by
             rcases excl with none | none
             · exact .inr (by omega)
@@ -620,21 +627,21 @@ theorem marketMoney : MarketMoney := by
           by_cases zero : r.missing l = 0
           · exact zero
           · exact absurd (Or.inl ⟨isC, show r.Broke l from Nat.pos_of_ne_zero zero⟩) stays
-        rw [none, Nat.zero_min, Nat.add_zero, Nat.add_zero, sameBuffer]
+        rw [none, Nat.zero_min, Nat.add_zero, Nat.add_zero, sameBankruptcyBuffer]
         exact ⟨none ▸ flows, rfl, fun _ => rfl, fun spent_ => absurd (Or.inr spent_) stays⟩
-    obtain ⟨⟨cash, insurance, lent⟩, sameOwed, notSpent, isSpent⟩ := done
-    have money : q'.pool = ⟨(marketAt r.after l.market).realizedPool, (marketAt r.after l.market).insurance,
-          (marketAt r.after l.market).totalPosPnl, (marketAt r.after l.market).insFronted⟩ ∧
-        (marketAt r.after l.market).buffer = q'.rest.buffer := by
+    obtain ⟨⟨cash, crossMarginBuffer, lent⟩, sameOwed, notSpent, isSpent⟩ := done
+    have money : q'.pool = ⟨(marketAt r.after l.market).realizedPool, (marketAt r.after l.market).crossMarginBuffer,
+          (marketAt r.after l.market).totalPosPnl, (marketAt r.after l.market).crossMarginLent⟩ ∧
+        (marketAt r.after l.market).bankruptcyBuffer = q'.rest.bankruptcyBuffer := by
       rcases cases with ⟨-, -, -, leaves⟩ | ⟨-, is, leaves⟩
       · exact ⟨(left_money leaves).1, (left_money leaves).2.1⟩
       · rw [is]
         exact ⟨(left_money leaves).1, (left_money leaves).2.1⟩
     rw [sameOwed.symm] at owed
-    rw [money.1] at cash insurance lent owed
+    rw [money.1] at cash crossMarginBuffer lent owed
     dsimp only
     rw [money.2]
-    refine ⟨cash, insurance, lent, notSpent, isSpent, ?_⟩
+    refine ⟨cash, crossMarginBuffer, lent, notSpent, isSpent, ?_⟩
     change (marketAt r.after l.market).totalPosPnl.toNat + l.posPnl.toNat + _ = (r.m l).totalPosPnl.toNat + _ at owed
     omega
 
@@ -716,23 +723,24 @@ theorem othersInTheMarket : OthersInTheMarket := by
     split
     · exact Nat.lt_of_le_of_lt a (by omega)
     · exact Nat.lt_of_le_of_lt b (by omega)
-  obtain ⟨-, -, -, buffer, -, -, -, -, le, contractsLeft, unitsLeft, -, openLeft, otherUnits, active, others⟩ :=
+  obtain ⟨-, -, -, bankruptcyBuffer, -, -, -, -, le, contractsLeft, unitsLeft, -, openLeft, otherUnits, active,
+      others⟩ :=
     close_ok (q := lockIn q) few closes
-  dsimp only [lockIn] at buffer le contractsLeft unitsLeft openLeft otherUnits active others
+  dsimp only [lockIn] at bankruptcyBuffer le contractsLeft unitsLeft openLeft otherUnits active others
   have gone : contractsDown q.side q.trader.units = contracts l (r.m l) := by
     rw [side, units]
     rfl
   rw [gone] at le contractsLeft active others
   rw [side] at le contractsLeft unitsLeft active
   rw [units, show (at_ r l).trader.units = l.rawBasis from rfl] at unitsLeft
-  rw [rest] at openLeft otherUnits active others buffer
+  rw [rest] at openLeft otherUnits active others bankruptcyBuffer
   rw [terms] at active
   have wasActive : (at_ r l).terms.active = true ↔ (r.m l).status = STATUS_ACTIVE := beq_iff_eq
   rw [wasActive] at active
   have one : ADL_ONE.toNat = 1000000000 := by decide
   have least : ADL_MIN.toNat = 1000000 := by decide
   have differ : STATUS_ACTIVE ≠ STATUS_WINDDOWN := by decide
-  have zero : (marketAt r.after l.market).buffer = 0 ↔ q'.rest.buffer.toNat = 0 := by
+  have zero : (marketAt r.after l.market).bankruptcyBuffer = 0 ↔ q'.rest.bankruptcyBuffer.toNat = 0 := by
     rw [money.2.1]
     exact UInt64.toNat_inj.symm
   have opens := money.2.2

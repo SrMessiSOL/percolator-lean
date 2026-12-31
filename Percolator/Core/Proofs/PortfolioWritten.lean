@@ -21,9 +21,9 @@ def whole (m : Seen) (slot : UInt64) : Position :=
 structure Writes (s : State) (m : Seen) (l : Place) (free : UInt64) (closed : Bool) (q : Position)
     (w : Written) : Prop where
   state : w.free = free ∧ w.slot = s.d ∧ w.debt = s.b
-  pool : q.pool = ⟨w.cash, w.insurance, w.owed, w.lent⟩
+  pool : q.pool = ⟨w.cash, w.crossMarginBuffer, w.owed, w.lent⟩
   side : w.ownContracts = q.side.contracts ∧ w.ownUnits = q.side.units ∧ w.side = l.side
-  rest : w.otherContracts = q.rest.contracts ∧ w.buffer = q.rest.buffer ∧
+  rest : w.otherContracts = q.rest.contracts ∧ w.bankruptcyBuffer = q.rest.bankruptcyBuffer ∧
     w.openPositions = q.rest.openPositions
   trader : w.entryK = q.trader.entryK ∧ w.unpaid = q.trader.unpaid ∧ w.mm = q.trader.mm ∧ w.im = q.trader.im ∧
     w.lock = q.trader.cash
@@ -62,12 +62,12 @@ abbrev Last := State → Seen → Place → Position → Scalar (Position × Boo
 def lastPay : Last := fun _ _ _ q => Scalar.pure (q, false)
 
 /-- The closing call closes a position with an unpaid debt, and one with a thin lock: what is left of the lock goes to
-    the buffer. A position without a debt stays if its market would end. -/
+    the bankruptcy buffer. A position without a debt stays if its market would end. -/
 def lastClose : Last := fun s m l q => do
   let thinLock ← spent s.d m l q
   Scalar.ite (q.debt == 0 && !thinLock) (Scalar.pure (q, false)) (do
-    let buffer ← checkedAdd q.rest.buffer q.trader.cash
-    let c ← close { q with rest := { q.rest with buffer } }
+    let bankruptcyBuffer ← checkedAdd q.rest.bankruptcyBuffer q.trader.cash
+    let c ← close { q with rest := { q.rest with bankruptcyBuffer } }
     Scalar.ite (q.debt == 0 && !c.terms.active) (Scalar.pure (q, false)) (Scalar.pure (c, true)))
 
 /-- Nothing is left to hand out when nothing was handed in. -/
@@ -108,7 +108,7 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
     rfl
   · rw [ite_eq_right keep] at h
     simp only [Scalar.eval_ok_bind] at h
-    obtain ⟨buffer, added, c, closes, h⟩ := h
+    obtain ⟨bankruptcyBuffer, added, c, closes, h⟩ := h
     rw [Scalar.eval_ite] at h
     by_cases ends : (q.debt == 0 && !c.terms.active) = true
     · rw [ite_eq_left ends] at h
@@ -116,7 +116,7 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
         (Except.ok.inj h) ▸ rfl⟩
       rw [Scalar.eval_ite, ite_eq_right keep]
       simp only [Scalar.eval_ok_bind]
-      refine ⟨buffer, added, c, closes, ?_⟩
+      refine ⟨bankruptcyBuffer, added, c, closes, ?_⟩
       rw [Scalar.eval_ite, ite_eq_left ends]
       rfl
     · rw [ite_eq_right ends] at h
@@ -124,7 +124,7 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
       refine ⟨c, true, h2, ⟨thinLock, isThin, ?_⟩, ?_, zero, rfl⟩
       · rw [Scalar.eval_ite, ite_eq_right keep]
         simp only [Scalar.eval_ok_bind]
-        refine ⟨buffer, added, c, closes, ?_⟩
+        refine ⟨bankruptcyBuffer, added, c, closes, ?_⟩
         rw [Scalar.eval_ite, ite_eq_right ends]
         rfl
       · have empty : c.trader = ⟨0, 0, 0, 0, 0, 0⟩ := by

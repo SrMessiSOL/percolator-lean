@@ -13,7 +13,8 @@ namespace Percolator.Core.Proofs.Exit
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Exact Percolator.Core.Audit.Exit ConstructiveChainAuto
 open Percolator.Core.Audit.PortfolioText (resultOf)
-open Percolator.Core.Audit.Resolve (Covered Room settled handOn looseBuffer looseToInsurance ResolveCall ClaimCall)
+open Percolator.Core.Audit.Resolve (Covered Room settled handOn looseBankruptcyBuffer looseToCrossMarginBuffer
+    ResolveCall ClaimCall)
 open Percolator.Core.Audit.Cranks (WindDown)
 
 /-- A call of one entry that succeeds is a call of the program. -/
@@ -84,30 +85,31 @@ theorem Ready.step {c c' : Chain} {pid dex vault : Pubkey} (r : Ready c pid dex 
 /-- The money of one market is within the vault. -/
 theorem market_money {c : Chain} {pid dex vault k : Pubkey} (r : Ready c pid dex vault) (is : MarketOf c pid dex k) :
     let m := marketAt c k
-    m.realizedPool.toNat + m.insurance.toNat + m.rewardAccrued.toNat + m.buffer.toNat < most := by
+    m.realizedPool.toNat + m.crossMarginBuffer.toNat + m.rewardAccrued.toNat + m.bankruptcyBuffer.toNat < most := by
   intro m
   have all := r.backed [k] (List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩)
-  have one : owedByAll c pid dex [k] = m.realizedPool.toNat + m.insurance.toNat + m.rewardAccrued.toNat +
-      m.buffer.toNat := by
-    have eq : owedBy c pid dex k = m.realizedPool.toNat + m.insurance.toNat + m.rewardAccrued.toNat +
-        m.buffer.toNat := ite_eq_left is
+  have one : owedByAll c pid dex [k] = m.realizedPool.toNat + m.crossMarginBuffer.toNat + m.rewardAccrued.toNat +
+      m.bankruptcyBuffer.toNat := by
+    have eq : owedBy c pid dex k = m.realizedPool.toNat + m.crossMarginBuffer.toNat + m.rewardAccrued.toNat +
+        m.bankruptcyBuffer.toNat := ite_eq_left is
     simp [owedByAll, eq]
   have few := r.few
   omega
 
 theorem room {m : Rec.Market}
-    (money : m.realizedPool.toNat + m.insurance.toNat + m.rewardAccrued.toNat + m.buffer.toNat < most) : Room m := by
-  have loose : (looseBuffer m).toNat ≤ m.buffer.toNat := by
-    unfold looseBuffer
+    (money : m.realizedPool.toNat + m.crossMarginBuffer.toNat + m.rewardAccrued.toNat + m.bankruptcyBuffer.toNat < most)
+        : Room m := by
+  have loose : (looseBankruptcyBuffer m).toNat ≤ m.bankruptcyBuffer.toNat := by
+    unfold looseBankruptcyBuffer
     split
     · exact Nat.le_refl _
     · exact Nat.zero_le _
-  have to : (looseToInsurance m).toNat ≤ (looseBuffer m).toNat := by
-    unfold looseToInsurance
+  have to : (looseToCrossMarginBuffer m).toNat ≤ (looseBankruptcyBuffer m).toNat := by
+    unfold looseToCrossMarginBuffer
     split
     · exact Nat.le_refl _
     · exact Nat.zero_le _
-  have le : (looseToInsurance m) ≤ looseBuffer m := UInt64.le_iff_toNat_le.mpr to
+  have le : (looseToCrossMarginBuffer m) ≤ looseBankruptcyBuffer m := UInt64.le_iff_toNat_le.mpr to
   have sub := UInt64.toNat_sub_of_le _ _ le
   unfold most at money
   unfold Room Fits
@@ -481,8 +483,8 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
         exact Audit.Resolve.claim_poolCovers _ _ (r.exact.2 mkt is resolved) gain some
   have two : (marketAt c mkt).realizedPool.toNat + (portfolioAt c p).capital.toNat < most := by
     have all := r.backed [mkt, p] (by simpa using apart)
-    have m : owedBy c pid dex mkt = (marketAt c mkt).realizedPool.toNat + (marketAt c mkt).insurance.toNat +
-        (marketAt c mkt).rewardAccrued.toNat + (marketAt c mkt).buffer.toNat := ite_eq_left is
+    have m : owedBy c pid dex mkt = (marketAt c mkt).realizedPool.toNat + (marketAt c mkt).crossMarginBuffer.toNat +
+        (marketAt c mkt).rewardAccrued.toNat + (marketAt c mkt).bankruptcyBuffer.toNat := ite_eq_left is
     have q : owedBy c pid dex p = (portfolioAt c p).capital.toNat + (portfolioAt c p).totalLockedMm.toNat :=
       (Booked.owedBy_portfolio isP).trans (ite_eq_left rfl)
     simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, m, q] at all

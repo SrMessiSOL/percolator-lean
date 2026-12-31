@@ -22,15 +22,16 @@ def exampleTerms : Terms where
   fundingCfg := 0
   maxFrontBps := 5000
   rewardRecipient := abiWOwnerKey
-  insuranceAuth := abiWOwnerKey
-  bufferAuth := Pubkey.zero
+  crossMarginBufferAuth := abiWOwnerKey
+  bankruptcyBufferAuth := Pubkey.zero
   rentTo := abiWOwnerKey
-  minBufferBps := 100
+  minBankruptcyBufferBps := 100
 
 def dataOf (t : Terms) : ByteArray :=
   ⟨⟨IxOp.createMarket :: [t.imBps, t.mmBps, t.liqFeeBps, t.tradeFeeBps, t.maxMoveBps, t.maxOi, t.maxStaleness,
     t.minMm, t.fundingCfg, t.maxFrontBps].flatMap u64ToLeBytes ++
-    [t.rewardRecipient, t.insuranceAuth, t.bufferAuth, t.rentTo].flatMap pubkeyToBytes ++ u64ToLeBytes t.minBufferBps⟩⟩
+    [t.rewardRecipient, t.crossMarginBufferAuth, t.bankruptcyBufferAuth,
+        t.rentTo].flatMap pubkeyToBytes ++ u64ToLeBytes t.minBankruptcyBufferBps⟩⟩
 
 /-- The dex gives the number 7. -/
 def exampleDex : ChainAcct :=

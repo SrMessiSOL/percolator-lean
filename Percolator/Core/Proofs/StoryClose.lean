@@ -108,7 +108,7 @@ theorem resolve_ok : resolveCall.ok := by
 
 /-- What a resolving makes of a market. -/
 def resolvedOf (m : Rec.Market) : Rec.Market := settled { m with
-  status := STATUS_RESOLVED, insFronted := 0, resolvedNum := min m.realizedPool m.totalPosPnl
+  status := STATUS_RESOLVED, crossMarginLent := 0, resolvedNum := min m.realizedPool m.totalPosPnl
   resolvedDen := m.totalPosPnl }
 
 theorem resolve_record : resolvedOf (Rec.Market.readBytes winding.second.data) =

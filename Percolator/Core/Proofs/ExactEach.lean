@@ -197,8 +197,8 @@ theorem reached_exact_of (ops : OpsStep)
   · exact newPfl_exact
   · exact deposit_exact .portfolio
   · exact withdraw_exact
-  · exact deposit_exact .insurance
-  · exact potPayout_exact .insurance
+  · exact deposit_exact .crossMarginBuffer
+  · exact potPayout_exact .crossMarginBuffer
   · exact refresh_exact
   · exact TradeSignedAttempts.firstRows.exact_
   · exact liquidate_exact
@@ -211,8 +211,8 @@ theorem reached_exact_of (ops : OpsStep)
   · exact potPayout_exact .reward
   · exact matcher_exact
   · exact TradeWithMatcherAttempts.firstRows.exact_
-  · exact deposit_exact .buffer
-  · exact potPayout_exact .buffer
+  · exact deposit_exact .bankruptcyBuffer
+  · exact potPayout_exact .bankruptcyBuffer
   · exact closeMarket_exact
   · exact closeEmptied_exact
 

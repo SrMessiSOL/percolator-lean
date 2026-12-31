@@ -114,7 +114,7 @@ theorem bookBoth_money {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : T
       obtain ⟨cash, held, lent⟩ := flowsA
       unfold fundsOf
       have c : p3.cash.toNat = p2.cash.toNat := by omega
-      have i : p3.insurance.toNat = p2.insurance.toNat := by omega
+      have i : p3.crossMarginBuffer.toNat = p2.crossMarginBuffer.toNat := by omega
       have l : p3.lent.toNat = p2.lent.toNat := by omega
       rw [c, i, l]
     have next : ¬(t.active = true ∧ p3.owed.toNat ≤ fundsOf t p3) := fun x =>
@@ -126,7 +126,7 @@ theorem bookBoth_money {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : T
 /-! ### Trades -/
 
 theorem funds_terms (m : Rec.Market) (t : Terms) (limit : t.lendBps = m.maxFrontBps.toUInt64) :
-    funds m = fundsOf t ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩ := by
+    funds m = fundsOf t ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩ := by
   rw [funds_is]
   unfold fundsOf
   rw [limit]

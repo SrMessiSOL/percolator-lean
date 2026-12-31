@@ -3,7 +3,7 @@ import Percolator.Core.Proofs.LentStep
 import Percolator.Core.Proofs.ClearPositionSane
 
 /-!
-# The rows of the table that leave what is not booked, for `LentInsuranceComesBack`
+# The rows of the table that leave what is not booked, for `LentCrossMarginBufferComesBack`
 
 Each of them changes neither a price index of an active market, nor its pool, lent or owed money, nor a position that
 has something unbooked.
@@ -87,7 +87,7 @@ theorem Market.kept {c c' : Chain} {pid dex k : Pubkey}
     (dex' : (marketAt c' k).dex = (marketAt c k).dex)
     (status : (marketAt c' k).status = (marketAt c k).status)
     (pool : (marketAt c' k).realizedPool = (marketAt c k).realizedPool)
-    (lent : (marketAt c' k).insFronted = (marketAt c k).insFronted)
+    (lent : (marketAt c' k).crossMarginLent = (marketAt c k).crossMarginLent)
     (owed : (marketAt c' k).totalPosPnl = (marketAt c k).totalPosPnl)
     (long : (marketAt c' k).kLong = (marketAt c k).kLong)
     (short : (marketAt c' k).kShort = (marketAt c k).kShort)
@@ -225,11 +225,12 @@ theorem due_free {c : Chain} {a k : Pubkey} (free : ∀ j < 8, (positionIn (c.ac
 
 /-! ## The payments -/
 
-/-- Insurance, buffer and reward are none of the three amounts of the balance. -/
+/-- Cross-margin buffer, bankruptcy buffer and reward are none of the three amounts of the balance. -/
 theorem Market.money {c c' : Chain} {pid dex k : Pubkey} {size : UInt64}
     (old : IsRecord (c.acctOrEmpty k) pid size Rec.Market.marker) (is : size = Rec.Market.size)
-    {insurance buffer reward : UInt64}
-    (now : marketAt c' k = { marketAt c k with insurance := insurance, buffer := buffer, rewardAccrued := reward }) :
+    {crossMarginBuffer bankruptcyBuffer reward : UInt64}
+    (now : marketAt c' k = { marketAt c k with crossMarginBuffer := crossMarginBuffer,
+                                               bankruptcyBuffer := bankruptcyBuffer, rewardAccrued := reward }) :
     Market c c' pid dex k := by
   subst is
   exact .kept old.2.1 old.2.2.1 old.2.2.2 (by rw [now]) (by rw [now]) (by rw [now]) (by rw [now]) (by rw [now])
@@ -256,13 +257,13 @@ theorem payIn_owes {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex k 
         refine .gone ?_
         rw [show (d.after.acctOrEmpty d.goal.key).data.size = Rec.Portfolio.accountSize.toNat from after.1.2.2.1]
         decide
-      | insurance =>
+      | crossMarginBuffer =>
         have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
-            insurance := (marketAt d.c d.goal.key).insurance + d.amount } := got
+            crossMarginBuffer := (marketAt d.c d.goal.key).crossMarginBuffer + d.amount } := got
         exact .money takes.1 rfl gained
-      | buffer =>
+      | bankruptcyBuffer =>
         have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
-            buffer := (marketAt d.c d.goal.key).buffer + d.amount } := got
+            bankruptcyBuffer := (marketAt d.c d.goal.key).bankruptcyBuffer + d.amount } := got
         exact .money takes.1 rfl gained
     all_goals
       refine fun is => absurd is.2.1 ?_
@@ -289,8 +290,8 @@ theorem payIn_owes {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex k 
         rw [gained]
       have old := takes.1
       exact .positions_ old.2.1 old.2.2.1 old.2.2.2 after.1.2.1 after.1.2.2.1 after.1.2.2.2 dex' (due_of same index_)
-    | insurance => exact .market takes.1.2.2.1 after.1.2.2.1
-    | buffer => exact .market takes.1.2.2.1 after.1.2.2.1
+    | crossMarginBuffer => exact .market takes.1.2.2.1 after.1.2.2.1
+    | bankruptcyBuffer => exact .market takes.1.2.2.1 after.1.2.2.1
   · exact .token ok moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
   · exact .token ok moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)
 
@@ -299,9 +300,11 @@ theorem payOut_owes {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : A
     {dex k : Pubkey} {mkt dest vault : Pubkey} (owes : Owes d.c d.pid dex k)
     (rest : ∀ a ∉ [mkt, dest, vault], d.after.acctOrEmpty a = d.c.acctOrEmpty a)
     (old : IsRecord (d.c.acctOrEmpty mkt) d.pid Rec.Market.size Rec.Market.marker)
-    (new : (d.after.acctOrEmpty mkt).data.size = Rec.Market.size.toNat) {insurance buffer reward : UInt64}
+    (new : (d.after.acctOrEmpty mkt).data.size =
+        Rec.Market.size.toNat) {crossMarginBuffer bankruptcyBuffer reward : UInt64}
     (now : marketAt d.after mkt =
-      { marketAt d.c mkt with insurance := insurance, buffer := buffer, rewardAccrued := reward })
+      { marketAt d.c mkt with crossMarginBuffer := crossMarginBuffer,
+                              bankruptcyBuffer := bankruptcyBuffer, rewardAccrued := reward })
     (first : (d.c.acctOrEmpty dest).data.size = 165 ∧ (d.committed.acctOrEmpty dest).data.size = 165)
     (second : (d.c.acctOrEmpty vault).data.size = 165 ∧ (d.committed.acctOrEmpty vault).data.size = 165) :
     Owes d.after d.pid dex k := by
@@ -470,11 +473,11 @@ theorem createMarket_owes (d : Audit.CreateMarket.Call) (ok : d.ok) (dex k : Pub
     rfl
   · have market : marketAt d.after d.market.key = d.market.after := rfl
     have zero : (Rec.Market.readBytes ByteArray.empty).realizedPool = 0 ∧
-        (Rec.Market.readBytes ByteArray.empty).insFronted = 0 ∧
+        (Rec.Market.readBytes ByteArray.empty).crossMarginLent = 0 ∧
         (Rec.Market.readBytes ByteArray.empty).totalPosPnl = 0 ∧
         (Rec.Market.readBytes ByteArray.empty).remLong = 0 ∧
         (Rec.Market.readBytes ByteArray.empty).remShort = 0 := by decide
-    have none : d.market.after.realizedPool = 0 ∧ d.market.after.insFronted = 0 ∧ d.market.after.totalPosPnl = 0 ∧
+    have none : d.market.after.realizedPool = 0 ∧ d.market.after.crossMarginLent = 0 ∧ d.market.after.totalPosPnl = 0 ∧
         d.market.after.remLong = 0 ∧ d.market.after.remShort = 0 := by
       rw [now]
       exact zero
@@ -687,7 +690,7 @@ theorem clear_owes (r : Call) (h : r.Happened) (dex k : Pubkey) (owes : Owes r.c
     rcases mine with rfl | rfl
     · obtain ⟨data, size, marker, eq⟩ := f.marketData
       have all : r.m'.dex = r.m.dex ∧ r.m'.status = r.m.status ∧ r.m'.realizedPool = r.m.realizedPool ∧
-          r.m'.insFronted = r.m.insFronted ∧ r.m'.totalPosPnl = r.m.totalPosPnl ∧ r.m'.kLong = r.m.kLong ∧
+          r.m'.crossMarginLent = r.m.crossMarginLent ∧ r.m'.totalPosPnl = r.m.totalPosPnl ∧ r.m'.kLong = r.m.kLong ∧
           r.m'.kShort = r.m.kShort ∧ r.m'.remLong = r.m.remLong ∧ r.m'.remShort = r.m.remShort := by
         rw [f.newMarket]
         split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩

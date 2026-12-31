@@ -75,8 +75,8 @@ theorem coreChecksInside : CoreChecksInside := by
       funext fun _ => DslEvent.verifiedBody_eq ..
     rw [is]
     exact .handler _ _ Core.Proofs.Withdraw.bounded
-  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (Core.Audit.PayIn.bounded .insurance)
-  · exact row _ _ _ Core.Audit.PotPayout.insuranceEntry_eq (Core.Audit.PotPayout.bounded .insurance)
+  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (Core.Audit.PayIn.bounded .crossMarginBuffer)
+  · exact row _ _ _ Core.Audit.PotPayout.crossMarginBufferEntry_eq (Core.Audit.PotPayout.bounded .crossMarginBuffer)
   · rw [PortfolioProgram.refresh.entry_eq]
     exact .walk _ PortfolioProgram.refresh.wellFormed.bounded
   · rw [Trade.entry_is]
@@ -94,8 +94,8 @@ theorem coreChecksInside : CoreChecksInside := by
   · exact row _ _ _ Core.Audit.OwnerOps.matcherEntry_eq Core.Audit.OwnerOps.matcher_bounded
   · rw [TradeWithMatcher.entry_is]
     exact quoted _ TradeWithMatcher.compiled
-  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (Core.Audit.PayIn.bounded .buffer)
-  · exact row _ _ _ Core.Audit.PotPayout.bufferEntry_eq (Core.Audit.PotPayout.bounded .buffer)
+  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (Core.Audit.PayIn.bounded .bankruptcyBuffer)
+  · exact row _ _ _ Core.Audit.PotPayout.bankruptcyBufferEntry_eq (Core.Audit.PotPayout.bounded .bankruptcyBuffer)
   · exact row _ _ _ Core.Audit.OwnerOps.marketEntry_eq Core.Audit.OwnerOps.market_bounded
   · exact row _ _ _ Core.Audit.CloseEmptiedText.entry_eq Core.Audit.CloseEmptiedText.bounded
 

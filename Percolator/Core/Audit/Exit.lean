@@ -157,14 +157,14 @@ def Reopened (c : Chain) (mkt : Pubkey) : Prop :=
   let m := marketAt c mkt
   m.status = STATUS_ACTIVE ∧ Young c m ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0
 
-/-- `mkt` winds down because its buffer is empty. -/
+/-- `mkt` winds down because its bankruptcy buffer is empty. -/
 def WindsDown (c : Chain) (mkt : Pubkey) : Prop :=
-  (marketAt c mkt).status = STATUS_WINDDOWN ∧ (marketAt c mkt).buffer = 0
+  (marketAt c mkt).status = STATUS_WINDDOWN ∧ (marketAt c mkt).bankruptcyBuffer = 0
 
 /-- **A market without contracts opens again.** While units are left with no contract behind them, no trade can open a
 position there. At most two calls per holder, in one slot, signed by nobody, clear these units, and positions can be
-opened again; or a loss on the way empties the buffer and the market winds down. No holder's money falls by more than
-`lossNow` and, if they are broke, `lockAtRisk`; unpaid gains are not spoken of here.
+opened again; or a loss on the way empties the bankruptcy buffer and the market winds down. No holder's money falls by
+more than `lossNow` and, if they are broke, `lockAtRisk`; unpaid gains are not spoken of here.
 ASSUMED: nobody but the program can sign for the vault, it holds fewer than 2^64 - 1 tokens, no account is larger than
 Solana allows, and the price of this market and of the holders' other active markets is young.
 WARNING: a holder who is broke is closed by Op 12, in other markets too, and that can wind those down. -/

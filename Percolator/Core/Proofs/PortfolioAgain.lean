@@ -161,9 +161,9 @@ theorem same_market {r : Call IxOp.refreshLeg} (h : r.Happened) (up : UpToDate r
   dsimp only at money
   rw [q.loss, missing, q.paid, q.gain] at money
   simp only [Nat.zero_min, Nat.zero_sub, Nat.add_zero, Nat.sub_zero] at money
-  obtain ⟨pool, insurance, lent, -, owed⟩ := money
+  obtain ⟨pool, crossMarginBuffer, lent, -, owed⟩ := money
   have owed : (marketAt r.after l.market).totalPosPnl.toNat = (r.m l).totalPosPnl.toNat := by omega
-  rw [moved, UInt64.toNat_inj.mp pool, UInt64.toNat_inj.mp insurance, UInt64.toNat_inj.mp lent,
+  rw [moved, UInt64.toNat_inj.mp pool, UInt64.toNat_inj.mp crossMarginBuffer, UInt64.toNat_inj.mp lent,
     UInt64.toNat_inj.mp owed]
 
 theorem acct_same {a b : ChainAcct} (only : b = { a with data := b.data }) (data : b.data = a.data) : b = a := by
@@ -251,7 +251,8 @@ theorem markers {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose) (
     exact ⟨did.marker, PortfolioKeeps.close_marker wf r ran h.1 h.2⟩
 
 /-- What the market of a position records together with its trading fees. -/
-def held_ (m : Rec.Market) : Nat := m.realizedPool.toNat + m.insurance.toNat + m.rewardAccrued.toNat + m.buffer.toNat
+def held_ (m : Rec.Market) : Nat := m.realizedPool.toNat + m.crossMarginBuffer.toNat + m.rewardAccrued.toNat +
+    m.bankruptcyBuffer.toNat
 
 theorem market_balance {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg}
     (member : l ∈ r.mine) :
@@ -260,16 +261,16 @@ theorem market_balance {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isC
   have fees : (marketAt r.after l.market).rewardAccrued = (r.m l).rewardAccrued := by rw [only_sides which h member]
   have part : r.missing l ≤ r.loss l := Nat.le_trans (Nat.sub_le ..) (Nat.sub_le ..)
   dsimp only at money
-  obtain ⟨pool, insurance, -, buffer, thinBuffer, -⟩ := money
+  obtain ⟨pool, crossMarginBuffer, -, bankruptcyBuffer, thinBankruptcyBuffer, -⟩ := money
   unfold held_ Call.forfeit
   rw [fees]
   split
   · next spent =>
     have none : r.missing l = 0 := spent.2.1.2.1
-    have := thinBuffer spent
+    have := thinBankruptcyBuffer spent
     omega
   · next kept =>
-    have := buffer kept
+    have := bankruptcyBuffer kept
     omega
 
 theorem sum_of_keys {f : Pubkey → Nat} {ks : List Pubkey} {ls : List Rec.Leg} (perm : ks.Perm (ls.map (·.market))) :

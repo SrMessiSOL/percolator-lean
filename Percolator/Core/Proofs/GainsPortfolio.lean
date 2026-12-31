@@ -56,23 +56,25 @@ theorem one_party {a b : Chain} {pid dex k q : Pubkey} {ps : List Pubkey} (sane 
 
 theorem funds_is (m : Rec.Market) : funds m =
     Proofs.Portfolio.fundsOf ⟨0, 0, 0, 0, m.maxFrontBps.toUInt64, false⟩
-      ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩ := by
+      ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩ := by
   unfold funds Proofs.Portfolio.fundsOf
   rfl
 
-/-- What came in gave back lent insurance first, and what went out is a gain that the market may pay. Then the market
+/-- What came in gave back lent cross-margin buffer first, and what went out is a gain that the market may pay. Then the
+    market
 can still pay the others what it owes them. -/
 theorem market_step {m m' : Rec.Market} {paidIn out gain U : Nat} (limit : m'.maxFrontBps = m.maxFrontBps)
-    (cash : m'.realizedPool.toNat = m.realizedPool.toNat + (paidIn - min paidIn m.insFronted.toNat) - out)
-    (held : m'.insurance.toNat + (out - (m.realizedPool.toNat + (paidIn - min paidIn m.insFronted.toNat))) =
-      m.insurance.toNat + min paidIn m.insFronted.toNat)
-    (lent : m'.insFronted.toNat + min paidIn m.insFronted.toNat =
-      m.insFronted.toNat + (out - (m.realizedPool.toNat + (paidIn - min paidIn m.insFronted.toNat))))
+    (cash : m'.realizedPool.toNat = m.realizedPool.toNat + (paidIn - min paidIn m.crossMarginLent.toNat) - out)
+    (held : m'.crossMarginBuffer.toNat + (out - (m.realizedPool.toNat + (paidIn - min paidIn m.crossMarginLent.toNat)))
+        =
+      m.crossMarginBuffer.toNat + min paidIn m.crossMarginLent.toNat)
+    (lent : m'.crossMarginLent.toNat + min paidIn m.crossMarginLent.toNat =
+      m.crossMarginLent.toNat + (out - (m.realizedPool.toNat + (paidIn - min paidIn m.crossMarginLent.toNat))))
     (apart : out = 0 ∨ paidIn = 0) (is : out = payable m (m.totalPosPnl.toNat - U + gain) gain) :
     funds m ≤ funds m' + out ∧ (out = 0 → funds m ≤ funds m') ∧
       min (funds m) (m.totalPosPnl.toNat - U) ≤ funds m' := by
-  have flows : Proofs.Portfolio.Flows ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩
-      ⟨m'.realizedPool, m'.insurance, m'.totalPosPnl, m'.insFronted⟩ paidIn out := ⟨cash, held, lent⟩
+  have flows : Proofs.Portfolio.Flows ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
+      ⟨m'.realizedPool, m'.crossMarginBuffer, m'.totalPosPnl, m'.crossMarginLent⟩ paidIn out := ⟨cash, held, lent⟩
   have before := funds_is m
   have after := funds_is m'
   rw [limit] at after
@@ -190,7 +192,7 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
     simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at covers
     rwa [unpaidA, before] at covers
   have apart : r.paid l = 0 ∨
-      r.loss l - r.missing l + min (r.missing l) (r.m l).buffer.toNat = 0 := by
+      r.loss l - r.missing l + min (r.missing l) (r.m l).bankruptcyBuffer.toNat = 0 := by
     by_cases none : r.paid l = 0
     · exact .inl none
     · refine .inr ?_
