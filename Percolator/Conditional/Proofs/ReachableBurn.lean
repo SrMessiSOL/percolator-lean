@@ -154,7 +154,7 @@ theorem tokenFrame (d : Call) (s : Challenge.State) (r : Close.Result)
     have info := b.slot_info (full i)
     refine ⟨info.1, ?_⟩
     have := info.2.1
-    change (b.slotPtr (idx i).val).toNat + 88 ≤ 2 ^ 64
+    change (b.slotPtr (prefixIndex count d.enough i).val).toNat + 88 ≤ 2 ^ 64
     omega
   have program := above burnCall.progSlot
   have key : (AccountView.keyPtr (p.slot burnCall.progSlot)).toNat =
