@@ -26,19 +26,43 @@ theorem created (s : Delta gov c m) {k : Pubkey} (now : record gov m k) (fresh :
   rcases s.issued with old | ⟨d, _, rfl, rfl, ok, only⟩
   · exact False.elim (fresh (old _ now))
   have one := only k now fresh
-  obtain ⟨proposal, realm, _⟩ := Proposal.effect d ok
+  obtain ⟨proposal, realm, propOnly, realmOnly, _⟩ := Proposal.effect d ok
+  have keep : d.after.acctOrEmpty d.proposal.key = d.committed.acctOrEmpty d.proposal.key := by
+    apply d.after_survivor ok
+    have h : d.after.acctOrEmpty d.proposal.key =
+        { d.c.acctOrEmpty d.proposal.key with data := (d.after.acctOrEmpty d.proposal.key).data } :=
+      propOnly.2.1
+    rw [h]
+    exact propOnly.1
+  have keepRealm : d.after.acctOrEmpty d.realm.key = d.committed.acctOrEmpty d.realm.key := by
+    apply d.after_survivor ok
+    have h : d.after.acctOrEmpty d.realm.key =
+        { d.c.acctOrEmpty d.realm.key with data := (d.after.acctOrEmpty d.realm.key).data } :=
+      realmOnly.2.1
+    rw [h]
+    exact realmOnly.1
   have assigned : (valueAt d.committed k).proposalId = d.realm.before.nextProposalId := by
-    rw [one]
-    exact congrArg Percolator.GovernanceModule.GovProposal.proposalId proposal
+    unfold valueAt
+    rw [one, ← keep]
+    have h := congrArg Percolator.GovernanceModule.GovProposal.proposalId proposal
+    exact h
   have origin : (valueAt d.committed k).realm = d.realm.key := by
-    rw [one]
-    exact congrArg Percolator.GovernanceModule.GovProposal.realm proposal
+    unfold valueAt
+    rw [one, ← keep]
+    have h := congrArg Percolator.GovernanceModule.GovProposal.realm proposal
+    exact h
   have next : counter d.committed d.realm.key = d.realm.before.nextProposalId + 1 :=
-    congrArg Percolator.GovernanceModule.GovRealm.nextProposalId realm
+    by
+      unfold counter
+      rw [← keepRealm]
+      have h := congrArg Percolator.GovernanceModule.GovRealm.nextProposalId realm
+      exact h
   rw [assigned, origin, next]
   refine ⟨rfl, ?_, fun j after new => one.trans (only j after new).symm⟩
   have fit := ((Proposal.whoCan d).mp ok).fits.2
-  omega
+  change d.realm.before.nextProposalId.toNat < (d.realm.before.nextProposalId + 1).toNat
+  rw [MathAuto.toNat_add_eq (by exact fit)]
+  exact Nat.lt_succ_self _
 
 theorem afterStep (idx : Indexed gov c) (s : Delta gov c m) : Indexed gov m := by
   have below : ∀ k, record gov c k → (valueAt m k).proposalId < counter c (valueAt m k).realm := by
@@ -88,18 +112,26 @@ theorem sameTrans {a b d : GovProposal} (x : SameProposal a b) (y : SameProposal
     SameProposal a d := by
   refine ⟨?_, UInt64.le_trans x.votes y.votes, ?_⟩
   · rw [y.same, x.same]
-  · have kind : b.actionKind = a.actionKind := congrArg GovProposal.actionKind x.same
+  · have kind : b.actionKind = a.actionKind := by rw [x.same]
     rcases y.passed with eq | ⟨zero, one⟩ | ⟨low, two, original⟩
     · rw [eq]
       exact x.passed
     · apply Or.inr
       apply Or.inl
       refine ⟨?_, one⟩
-      rcases x.passed with h | h | h <;> omega
+      rcases x.passed with h | ⟨old, _⟩ | ⟨_, was, _⟩
+      · exact h.symm.trans zero
+      · exact old
+      · exact False.elim ((by decide : (2 : UInt8) ≠ 0) (was.symm.trans zero))
     · apply Or.inr
       apply Or.inr
       refine ⟨?_, two, fun eq => original (kind.trans eq)⟩
-      rcases x.passed with h | h | h <;> omega
+      rcases x.passed with h | ⟨old, _⟩ | ⟨old, _, _⟩
+      · rw [← h]
+        exact low
+      · rw [old]
+        decide
+      · exact old
 
 def Persist (gov : Pubkey) (c m : Chain) : Prop := ∀ k, record gov c k →
   record gov m k ∧ SameProposal (valueAt c k) (valueAt m k)
@@ -113,8 +145,8 @@ theorem keeps (p : Persist gov c m) (idx : Indexed gov m) : GovernanceKeeps gov 
   refine ⟨?_, fun k was _ _ => p k was⟩
   intro k j was now realm num
   obtain ⟨here, same⟩ := p k was
-  have a : (valueAt m k).realm = (valueAt c k).realm := congrArg GovProposal.realm same.same
-  have b : (valueAt m k).proposalId = (valueAt c k).proposalId := congrArg GovProposal.proposalId same.same
+  have a : (valueAt m k).realm = (valueAt c k).realm := by rw [same.same]
+  have b : (valueAt m k).proposalId = (valueAt c k).proposalId := by rw [same.same]
   have eq := idx.unique k j here now (a.trans realm) (b.trans num)
   subst j
   exact ⟨rfl, same⟩
@@ -127,7 +159,7 @@ theorem tick (eq : m.accts = c.accts) : Delta gov c m := by
   refine ⟨(recEq k).mpr prev, ?_⟩
   unfold valueAt counter
   simp only [fixed]
-  exact ⟨rfl, .same, UInt64.le_refl _⟩
+  exact ⟨trivial, .same, UInt64.le_refl _⟩
 
 variable {inc : Deployment} {es : List TxEntry}
 

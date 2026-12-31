@@ -1,3 +1,4 @@
+import Percolator.Conditional.Proofs.Backing
 import Percolator.Conditional.Proofs.BooksHistorySelected
 import Percolator.Conditional.Proofs.CustodyDelivery
 import Percolator.Conditional.Proofs.GovernanceFinish
@@ -83,8 +84,9 @@ private theorem sameRemainder {v : Close.View} {r s : Close.Result} {slot : UInt
   rw [sameCost, sameHold] at left
   exact Nat.add_right_cancel (Nat.add_right_cancel (left.trans b.rollover.symm))
 
-/-- Include deposits, withdrawals and account closures between postings.
-Both pending receipt flows remain explicit at an arbitrary prefix. -/
+/-- Follow a funded opening through publication, deposits, withdrawals,
+postings and account closures. Both pending receipt flows remain explicit
+at an arbitrary prefix. No later vault totals are assumed. -/
 theorem vaultBalances (d : Audit.Finish.Call) (ok : d.ok) :
     ∃ (v : Close.View) (r : Close.Result),
       (Close.readMarket decision terms config proposal escrow mint token).eval d.inputs = .ok v ∧
@@ -98,9 +100,10 @@ theorem vaultBalances (d : Audit.Finish.Call) (ok : d.ok) :
         Trace m d.committed ds finish → History.Linked ds posted →
         Closed (gt v.prices.yes v.prices.no) m.market.session v d.c.slot v.limit rows →
         (posted ++ pending).Perm rows →
-        held m d.committed false = users m d.committed false + v.available.toNat + v.budget.toNat +
-          v.veto.toNat + otherQuote →
-        held m d.c true = users m d.committed true + otherCoin →
+        ∀ (c : Chain) (o : Opening.View) (p : Opening.Plan),
+        Audit.Backing.FundedAtOpen m c o p otherQuote otherCoin →
+        Audit.Backing.FundingPath m c d.c → Audit.Backing.Outside m d →
+        v.budget = p.budget → v.veto = p.held → v.available.toNat = free m d.c →
         (Audit.History.tickets ds).Nodup ∧
         (held m finish false : Int) = (users m finish false : Int) + free m finish +
           r.held.toNat + otherQuote + (pending.map Flow.TicketRow.q).sum ∧
@@ -108,10 +111,13 @@ theorem vaultBalances (d : Audit.Finish.Call) (ok : d.ok) :
           (users m finish true : Int) + otherCoin + (pending.map Flow.TicketRow.c).sum := by
   obtain ⟨v, r, read, amounts, supply, balances⟩ := CustodyDelivery.balances d ok
   obtain ⟨_, _, v', r', read', _, amounts', _, wrote, _⟩ := Finish.effect d ok
-  obtain rfl : v' = v := Except.ok.inj (read'.symm.trans read)
+  have viewEq : v' = v := Except.ok.inj (read'.symm.trans read)
+  subst v'
   refine ⟨v, r, read, amounts, supply, ?_⟩
   intro m finish ds rows posted pending otherQuote otherCoin program session key escrowKey
-    trace linked closed perm quote coins
+    trace linked closed perm c o p initial path outside budget veto available
+  obtain ⟨quote, coins⟩ := Backing.atPublication m d v c o p otherQuote otherCoin ok read
+    program session key initial path outside budget veto available
   refine balances m finish ds rows posted pending otherQuote otherCoin program session key escrowKey
     trace linked (selection _ _ _ _ _ _ closed) perm ?_ quote coins
   unfold free
@@ -123,11 +129,11 @@ own expiry and stricter comparison. This identifies the summed order
 flows with the amounts that the two-stage handler has computed. -/
 theorem vetoRows (d : Audit.GovernanceVeto.Call) (ok : d.ok) :
     ∃ (s : Challenge.State) (r : Close.Result),
-      Audit.GovernanceVeto.Observed d s r ∧ Audit.GovernanceVeto.Delivered d s r ∧
+      Audit.GovernanceVeto.Observed d s r ∧ Audit.GovernanceVeto.Verdict s d.c.slot r ∧
       ∀ rows, Closed (Challenge.wins s) (d.key Challenge.Finish.decision) s.market d.c.slot
         s.clock.slotLimit rows → Covers rows r.spend.toNat r.burn.toNat := by
-  obtain ⟨s, r, seen, _, delivered, _⟩ := GovernanceVeto.effect d ok
-  refine ⟨s, r, seen, delivered, ?_⟩
+  obtain ⟨s, r, seen, verdict, _, _⟩ := GovernanceVeto.effect d ok
+  refine ⟨s, r, seen, verdict, ?_⟩
   intro rows trace
   obtain ⟨_, _, _, _, _, settled⟩ := seen
   exact chosen settled (selection _ _ _ _ _ _ trace)
