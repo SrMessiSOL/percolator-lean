@@ -99,9 +99,9 @@ private theorem effect {op : UInt8} {coin out : Bool}
     · rw [ite_eq_left (rfl : true = true)]
       exact ⟨len, closed, full, by rw [after, zero]⟩
     · rw [next, zero, ← full]
-      omega
+      exact arrived
     · rw [next, zero, ← full]
-      omega
+      exact left
 
 theorem deposits : Deposits :=
   ⟨effect depositQuoteRow Reads.depositQuoteBounded, effect depositCoinRow Reads.depositCoinBounded⟩

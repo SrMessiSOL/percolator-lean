@@ -35,11 +35,8 @@ private theorem decisionRow : ((9 : UInt8), exactly Decision.count
 private theorem decisionGuard (d : Change) :
     BooksPin.Guarded d decisionHandler appliedAddress Decision.terms := by
   refine ⟨fun _ _ _ => rfl, ?_, ?_, ?_⟩
-  · intro i
-    match i with
-    | 0 => decide
-    | 1 => decide
-    | 2 => decide
+  · change ∀ i, vec3 Decision.decision Decision.config Decision.proposal i ≠ Decision.terms
+    decide
   · intro sat
     have size : UInt64.ofNat (d.inputs.acct Decision.terms).data.size = Terms.size :=
       (sat _ (.tail _ (.head _))).exactSize Terms.size rfl
@@ -99,11 +96,8 @@ private theorem additionRow : ((24 : UInt8), exactly Addition.count
 private theorem additionGuard (d : AddTarget) :
     BooksPin.Guarded d additionHandler address Addition.terms := by
   refine ⟨fun _ _ _ => rfl, ?_, ?_, ?_⟩
-  · intro i
-    match i with
-    | 0 => decide
-    | 1 => decide
-    | 2 => decide
+  · change ∀ i, vec3 Addition.decision Addition.config Addition.proposal i ≠ Addition.terms
+    decide
   · exact fun _ => ⟨trivial, trivial, trivial, trivial⟩
   · intro y keys _
     unfold PdaCheck.matchesPda PdaSeeds.canonical
