@@ -1,6 +1,7 @@
 import LeanSVM.Verify.DispatchRows
 import Percolator.RewardModule
 import Percolator.Conditional.Impl.Custody
+import Percolator.Conditional.Impl.Cleanup
 import Percolator.Conditional.Impl.Orders
 import Percolator.Conditional.Impl.Veto
 
@@ -97,7 +98,7 @@ end
 
 set_option maxHeartbeats 1200000 in
 def openBooks (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Batches.Pair.count
+  unroll_entry (CheckedDispatch.exactly Batches.Open.count
     (fun i => Handler.entry Batches.openHandler getClockSlot Err.invalidArgument (input := i))
     Err.invalidArgument input)
 
@@ -149,6 +150,31 @@ def releaseRemainder (input : Ptr) : SolanaM Unit :=
     (fun i => Handler.entry Challenge.childHold getClockSlot Err.invalidArgument (input := i))
     Err.invalidArgument input)
 
+def prepareBook (input : Ptr) : SolanaM Unit :=
+  CheckedDispatch.exactly Preparation.Prepare.count (fun i =>
+    unroll_entry (Handler.createEntry Preparation.createBook Preparation.bookHandler Err.invalidArgument i))
+    Err.invalidArgument input
+
+def prepareTicket (input : Ptr) : SolanaM Unit :=
+  CheckedDispatch.exactly Preparation.Prepare.count (fun i =>
+    unroll_entry (Handler.createEntry Preparation.createTicket Preparation.ticketHandler Err.invalidArgument i))
+    Err.invalidArgument input
+
+def cancelPreparation (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Preparation.Cancel.count
+    (fun i => Handler.entry Preparation.cancelHandler getClockSlot Err.invalidArgument (input := i))
+    Err.invalidArgument input)
+
+def closeTicket (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Cleanup.CloseTicket.count
+    (fun i => Handler.entry Cleanup.closeTicket getClockSlot Err.invalidArgument (input := i))
+    Err.invalidArgument input)
+
+def closeBook (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Cleanup.CloseBook.count
+    (fun i => Handler.entry Cleanup.closeBook getClockSlot Err.invalidArgument (input := i))
+    Err.invalidArgument input)
+
 open Percolator.Reward.Handlers in
 def rows : CheckedDispatch.OpcodeRows :=
   [(0, handleInitReward), (1, startEpochEntry), (2, handleSubmitBid),
@@ -157,7 +183,8 @@ def rows : CheckedDispatch.OpcodeRows :=
    (10, openPosition), (11, depositQuote), (12, depositCoin), (13, withdrawQuote),
    (14, withdrawCoin), (15, openBooks), (16, placeOrder), (17, sealBook),
    (18, combineBooks), (19, finishDecision), (20, postOrder), (21, openVeto), (22, finishVeto),
-   (23, releaseVeto), (24, openAddition), (25, releaseRemainder)]
+   (23, releaseVeto), (24, openAddition), (25, releaseRemainder),
+   (26, prepareBook), (27, prepareTicket), (28, cancelPreparation), (29, closeTicket), (30, closeBook)]
 
 def dispatch (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.dispatchRows rows Err.invalidInstructionData input)

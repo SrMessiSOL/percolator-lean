@@ -42,7 +42,7 @@ theorem place (now slot : UInt64) (v : Orders.Submission) (r : Orders.Reservatio
     h.targets 1 = position ∧ h.fields 1 v slot r = Orders.positionWrites v r ∧
     h.targets 2 = ticket ∧ h.fields 2 v slot r =
       Ticket.init { book := v.bookKey, position := v.positionKey, buy := v.buy, tick := v.tick,
-                    lots := v.lots, prior := r.prior, done := 0 } :=
+                    lots := v.lots, prior := r.prior, done := 0, payer := v.payer } :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 open Orders.Post in

@@ -21,13 +21,14 @@ variable (d : Call)
 def Call.Accounts : Prop :=
   (d.book.writable ∧ IsRecord d.book.old d.pid Book.size Book.marker) ∧
   (d.position.writable ∧ IsRecord d.position.old d.pid Position.size Position.marker) ∧
-  (d.ticket.writable ∧ d.ticket.signed ∧ IsRecord d.ticket.old d.pid Ticket.size 0) ∧
+  (d.ticket.writable ∧ IsRecord d.ticket.old d.pid Ticket.size Prepared.marker) ∧
   IsRecord d.decision.old d.pid Session.size Session.marker ∧
   IsRecord d.terms.old d.pid Terms.size Terms.marker ∧ d.user.signed
 
 def Call.OpenBook : Prop :=
   d.ix.size = 25 ∧ d.position.before.decision = d.decision.key ∧
-  d.position.before.user = d.user.key ∧ d.book.before.decision = d.decision.key ∧
+  d.position.before.user = d.user.key ∧
+  (Prepared.readBytes d.ticket.old.data).operator = d.user.key ∧ d.book.before.decision = d.decision.key ∧
   d.decision.before.terms = d.terms.key ∧ d.decision.before.outcome = 0 ∧ d.book.before.closed = 0
 
 /-- Read the old records and the signed side, price index and lot count. -/
@@ -41,7 +42,7 @@ def Call.order : Orders.Submission :=
     ⟨p.cash, p.stock, p.yesCash, p.noCash, p.yesCoin, p.noCoin, p.fees, p.pending,
       p.yesBatch, p.noBatch, p.yesSide, p.noSide⟩,
     b.totalBid, b.totalAsk, b.world, b.batch, b.first, b.endSlot, t.low, t.step, t.lot, t.feeRate,
-    byteArrayReadU64 d.ix 1, byteArrayReadU64 d.ix 9, byteArrayReadU64 d.ix 17⟩
+    byteArrayReadU64 d.ix 1, byteArrayReadU64 d.ix 9, byteArrayReadU64 d.ix 17, (Prepared.readBytes d.ticket.old.data).payer⟩
 
 /-- Each intermediate amount must fit the SDK's checked arithmetic. A buyer
     reserves at its limit. A seller may clear at the highest price. -/
@@ -134,7 +135,7 @@ def Effect : Prop := ∀ d : Call, d.ok →
     d.position.after = afterPosition d.position.before d.order r ∧
     d.ticket.after =
       { book := d.book.key, position := d.position.key, buy := d.order.buy,
-        tick := d.order.tick, lots := d.order.lots, prior := r.prior, done := 0 }
+        tick := d.order.tick, lots := d.order.lots, prior := r.prior, done := 0, payer := d.order.payer }
 
 def Promises : Prop := OnlyIf ∧ Works ∧ Effect
 

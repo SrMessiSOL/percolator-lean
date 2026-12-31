@@ -92,6 +92,7 @@ svm_struct Book marker "BBOK" where
   | ask5         : u64    @ 240
   | ask6         : u64    @ 248
   | ask7         : u64    @ 256
+  | payer        : pubkey @ 264
 
 svm_struct Position marker "BPOS" where
   | decision     : pubkey @ 8
@@ -117,6 +118,7 @@ svm_struct Ticket marker "BTKT" where
   | lots         : u64    @ 88
   | prior        : u64    @ 96
   | done         : u64    @ 104
+  | payer        : pubkey @ 112
 
 @[inline] def unused {ι : Type} (bytes : UInt64) : AccountSpec ι :=
   { owner := .program, minSize := bytes, exactSize := some bytes, signer := true,

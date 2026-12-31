@@ -12,6 +12,7 @@ import Percolator.Conditional.MathProofs
 import Percolator.Conditional.ClockProofs
 import Percolator.Conditional.SettlementWrites
 import Percolator.Conditional.Conservation
+import Percolator.Conditional.Proofs.BooksHistoryDepth
 import Percolator.Conditional.Proofs.GovernanceMargin
 import Percolator.Conditional.Proofs.CustodyDelivery
 import Percolator.Conditional.Proofs.BooksHistoryFIFO

@@ -135,9 +135,9 @@ theorem ticket_written {v : Orders.Submission} {r : Orders.Reservation} {slot : 
     (h : (Orders.reserve v slot).eval = .ok r) (now : UInt64) :
     (Orders.placeHandler now).fields 2 v slot r =
       Ticket.init { book := v.bookKey, position := v.positionKey, buy := v.buy, tick := v.tick,
-                    lots := v.lots, prior := bucket v.depth (v.buy == 1) v.tick, done := 0 } :=
+                    lots := v.lots, prior := bucket v.depth (v.buy == 1) v.tick, done := 0, payer := v.payer } :=
   congrArg (fun n => Ticket.init
     { book := v.bookKey, position := v.positionKey, buy := v.buy, tick := v.tick,
-      lots := v.lots, prior := n, done := 0 }) (reserve_ok h).fifo
+      lots := v.lots, prior := n, done := 0, payer := v.payer }) (reserve_ok h).fifo
 
 end Percolator.Conditional.LockProofs

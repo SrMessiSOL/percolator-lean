@@ -301,10 +301,57 @@ private theorem releaseRemainderRow : ChecksInside releaseRemainder := by
   refine .exactly _ _ (.handler _ _ fun t => ?_)
   exact releaseRemainderBounded t
 
+theorem prepareBookBounded (t : UInt64) :
+    (Preparation.bookHandler t).toUpdateN.Bounded := by
+  dsl_bounded Preparation.bookHandler t
+
+private theorem prepareBookRow : ChecksInside prepareBook := by
+  refine unrolled (congrArg (fun run => CheckedDispatch.exactly Preparation.Prepare.count run Err.invalidArgument)
+    (funext fun _ => DslEvent.verifiedBody_eq ..)) ?_
+  refine .exactly _ _ (.create _ _ _ fun t => ?_)
+  exact prepareBookBounded t
+
+theorem prepareTicketBounded (t : UInt64) :
+    (Preparation.ticketHandler t).toUpdateN.Bounded := by
+  dsl_bounded Preparation.ticketHandler t
+
+private theorem prepareTicketRow : ChecksInside prepareTicket := by
+  refine unrolled (congrArg (fun run => CheckedDispatch.exactly Preparation.Prepare.count run Err.invalidArgument)
+    (funext fun _ => DslEvent.verifiedBody_eq ..)) ?_
+  refine .exactly _ _ (.create _ _ _ fun t => ?_)
+  exact prepareTicketBounded t
+
+theorem cancelPreparationBounded (t : UInt64) :
+    (Preparation.cancelBase t).toUpdateN.Bounded := by
+  dsl_bounded Preparation.cancelBase t
+
+private theorem cancelPreparationRow : ChecksInside cancelPreparation := by
+  refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
+  refine .exactly _ _ (.handler _ _ fun t => ?_)
+  exact cancelPreparationBounded t
+
+theorem closeTicketBounded (t : UInt64) :
+    (Cleanup.closeTicketBase t).toUpdateN.Bounded := by
+  dsl_bounded Cleanup.closeTicketBase t
+
+private theorem closeTicketRow : ChecksInside closeTicket := by
+  refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
+  refine .exactly _ _ (.handler _ _ fun t => ?_)
+  exact closeTicketBounded t
+
+theorem closeBookBounded (t : UInt64) :
+    (Cleanup.closeBookBase t).toUpdateN.Bounded := by
+  dsl_bounded Cleanup.closeBookBase t
+
+private theorem closeBookRow : ChecksInside closeBook := by
+  refine unrolled (funext fun _ => DslEvent.verifiedBody_eq ..) ?_
+  refine .exactly _ _ (.handler _ _ fun t => ?_)
+  exact closeBookBounded t
+
 theorem allRows : ∀ r ∈ rows, ChecksInside r.2 := by
   intro r member
   simp only [rows, List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact Percolator.ChecksInside.Reward.initRewardRow
   · exact Percolator.ChecksInside.Reward.startEpochRow
   · exact Percolator.ChecksInside.Reward.submitBidRow
@@ -331,6 +378,11 @@ theorem allRows : ∀ r ∈ rows, ChecksInside r.2 := by
   · exact releaseVetoRow
   · exact openAdditionRow
   · exact releaseRemainderRow
+  · exact prepareBookRow
+  · exact prepareTicketRow
+  · exact cancelPreparationRow
+  · exact closeTicketRow
+  · exact closeBookRow
 
 theorem conditionalChecksInside : ChecksInside dispatch := by
   have router : dispatch = CheckedDispatch.dispatchRows rows Err.invalidInstructionData :=

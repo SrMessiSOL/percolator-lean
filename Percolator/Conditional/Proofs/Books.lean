@@ -2,6 +2,7 @@ import LeanSVM.Verify.HandlerMeets
 import Percolator.Conditional.Audit.Books
 import Percolator.Conditional.Proofs.Program
 import Percolator.Conditional.Proofs.Records
+import Percolator.Conditional.Proofs.Prepared
 import Percolator.Conditional.ReadProofs
 import Percolator.Conditional.BatchProofs
 import Percolator.Conditional.ClearingProofs
@@ -83,9 +84,9 @@ private theorem residual_ok (a b r : UInt64) :
 private theorem openBooksSafe (slot : UInt64) : (Batches.openHandler slot).toUpdateN.Safe := by
   dsl_safe Batches.openHandler slot
 
-private theorem openBooksRow : ((15 : UInt8), exactly Batches.Pair.count
+private theorem openBooksRow : ((15 : UInt8), exactly Batches.Open.count
     (Handler.entry Batches.openHandler getClockSlot Err.invalidArgument) Err.invalidArgument) ∈ rows := by
-  have eq : openBooks = exactly Batches.Pair.count
+  have eq : openBooks = exactly Batches.Open.count
       (Handler.entry Batches.openHandler getClockSlot Err.invalidArgument) Err.invalidArgument :=
     funext fun _ => DslEvent.verifiedBody_eq ..
   rw [← eq]
@@ -101,8 +102,8 @@ private theorem openBooksMeets (d : Start) :
 
 private theorem openBooksAccounts (d : Start) :
     (∀ p ∈ (Batches.openHandler d.c.slot).specs, p.2.Sat d.inputs p.1) ↔ d.Accounts := by
-  spec_facts [Batches.openHandler, Book.account, Book.accountOf, Session.account, Session.accountOf,
-    Terms.account, Terms.accountOf, unused]
+  spec_facts [Batches.openHandler, Prepared.accountOf, Session.account, Session.accountOf,
+    Terms.account, Terms.accountOf]
   exact Iff.rfl
 
 theorem openBooksReads (d : Start) (v : Schedule) :
@@ -111,7 +112,7 @@ theorem openBooksReads (d : Start) (v : Schedule) :
   rw [← d.ix_size_iff 1 (by decide)]
   simp only [Batches.openHandler]
   query_ok [Batches.live, Session.q.terms, Session.eval_q.outcome, and_assoc,
-    DslPubkeyQuery.readKey, Session.eval_q.first, Session.eval_q.endSlot,
+    Prepared.q.operator, DslPubkeyQuery.pubkeyField, DslPubkeyQuery.readKey, Session.eval_q.first, Session.eval_q.endSlot,
     Session.eval_q.created, Terms.eval_q.batches, Terms.eval_q.interval]
   exact Iff.rfl
 
@@ -149,22 +150,22 @@ theorem openBooksEffect : Start.Effect := by
   have wrote := written _ _ read plan
   have ready := (openBooksPlan _ d.c.slot _).mp plan
   have accounts := (openBooksAccounts d).mp specs
-  obtain ⟨⟨_, s⟩, _, ⟨_, _, y⟩, _, _, n⟩ := accounts
+  obtain ⟨⟨_, s⟩, _, ⟨_, y⟩, ⟨_, n⟩, _⟩ := accounts
   let ps : List Session.Put := [.created r.batch]
   change WroteBut d.c d.committed d.pid
-    [(d.decision.key, (Session.set ps).words), (d.yes.key, (Book.init (blank d.decision.key r 0)).words),
-      (d.no.key, (Book.init (blank d.decision.key r 1)).words)] [] at wrote
-  have sn := d.newData ok wrote (i := Batches.Pair.decision) (.head _) List.not_mem_nil s.1 Session.readBytes
-  have yn := d.newData ok wrote (i := Batches.Pair.yes) (.tail _ (.head _)) List.not_mem_nil y.1 Book.readBytes
-  have nn := d.newData ok wrote (i := Batches.Pair.no) (.tail _ (.tail _ (.head _))) List.not_mem_nil n.1 Book.readBytes
-  have yo := d.onlyData ok wrote (i := Batches.Pair.yes) (.tail _ (.head _)) List.not_mem_nil y.1 Book.readBytes
-  have no := d.onlyData ok wrote (i := Batches.Pair.no) (.tail _ (.tail _ (.head _))) List.not_mem_nil n.1 Book.readBytes
-  have yd : d.yes.new.data = DslLifecycle.applyWordsBytes d.yes.old.data (Book.init (blank d.decision.key r 0)).words :=
+    [(d.decision.key, (Session.set ps).words), (d.yes.key, (Book.init (blank d.decision.key r 0 d.yesPrep.payer)).words),
+      (d.no.key, (Book.init (blank d.decision.key r 1 d.noPrep.payer)).words)] [] at wrote
+  have sn := d.newData ok wrote (i := Batches.Open.decision) (.head _) List.not_mem_nil s.1 Session.readBytes
+  have yn := d.newData ok wrote (i := Batches.Open.yes) (.tail _ (.head _)) List.not_mem_nil y.1 Book.readBytes
+  have nn := d.newData ok wrote (i := Batches.Open.no) (.tail _ (.tail _ (.head _))) List.not_mem_nil n.1 Book.readBytes
+  have yo := d.onlyData ok wrote (i := Batches.Open.yes) (.tail _ (.head _)) List.not_mem_nil y.1 Book.readBytes
+  have no := d.onlyData ok wrote (i := Batches.Open.no) (.tail _ (.tail _ (.head _))) List.not_mem_nil n.1 Book.readBytes
+  have yd : d.yes.new.data = DslLifecycle.applyWordsBytes d.yes.old.data (Book.init (blank d.decision.key r 0 d.yesPrep.payer)).words :=
     (congrArg ChainAcct.data yn).trans (TypedRecord.afterWrites_eq _ _)
-  have nd : d.no.new.data = DslLifecycle.applyWordsBytes d.no.old.data (Book.init (blank d.decision.key r 1)).words :=
+  have nd : d.no.new.data = DslLifecycle.applyWordsBytes d.no.old.data (Book.init (blank d.decision.key r 1 d.noPrep.payer)).words :=
     (congrArg ChainAcct.data nn).trans (TypedRecord.afterWrites_eq _ _)
   refine ⟨calls, d.onlyChanges wrote (fun x hx => ?_) (fun _ h => nomatch h),
-    d.onlyData ok wrote (i := Batches.Pair.decision) (.head _) List.not_mem_nil s.1 Session.readBytes, yo, no,
+    d.onlyData ok wrote (i := Batches.Open.decision) (.head _) List.not_mem_nil s.1 Session.readBytes, yo, no,
     r, ready, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl | rfl
@@ -178,18 +179,18 @@ theorem openBooksEffect : Start.Effect := by
     exact Session.readBytes_set _ ps (Nat.le_of_eq s.2.2.1.symm)
   · change Book.readBytes d.yes.new.data = _
     rw [yd]
-    exact Book.readBytes_init _ (blank d.decision.key r 0) (Nat.le_of_eq y.2.2.1.symm)
+    exact Book.readBytes_init _ (blank d.decision.key r 0 d.yesPrep.payer) (Nat.le_of_eq y.2.2.1.symm)
   · change Book.readBytes d.no.new.data = _
     rw [nd]
-    exact Book.readBytes_init _ (blank d.decision.key r 1) (Nat.le_of_eq n.2.2.1.symm)
+    exact Book.readBytes_init _ (blank d.decision.key r 1 d.noPrep.payer) (Nat.le_of_eq n.2.2.1.symm)
   · refine ⟨?_, ?_, yo.2.2.trans y.2.2.1, ?_⟩
     · rw [yo.2.1]; exact y.1
     · rw [yo.2.1]; exact y.2.1
-    · rw [yd]; exact Book.init_marker _ (blank d.decision.key r 0) (Nat.le_of_eq y.2.2.1.symm)
+    · rw [yd]; exact Book.init_marker _ (blank d.decision.key r 0 d.yesPrep.payer) (Nat.le_of_eq y.2.2.1.symm)
   · refine ⟨?_, ?_, no.2.2.trans n.2.2.1, ?_⟩
     · rw [no.2.1]; exact n.1
     · rw [no.2.1]; exact n.2.1
-    · rw [nd]; exact Book.init_marker _ (blank d.decision.key r 1) (Nat.le_of_eq n.2.2.1.symm)
+    · rw [nd]; exact Book.init_marker _ (blank d.decision.key r 1 d.noPrep.payer) (Nat.le_of_eq n.2.2.1.symm)
 /-! ### 17 -/
 
 private theorem sealBookSafe (slot : UInt64) : (Batches.sealHandler slot).toUpdateN.Safe := by

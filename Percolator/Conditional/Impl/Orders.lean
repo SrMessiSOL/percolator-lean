@@ -1,4 +1,5 @@
 import Percolator.Conditional.Impl.Book
+import Percolator.Conditional.Impl.Preparation
 
 /-!
 # Collateralized orders and receipt posting
@@ -16,7 +17,7 @@ set_option maxRecDepth 4096
 namespace Percolator.Conditional
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslGenericEntry LeanSVM.Verify.DslMultiWrite
-open LeanSVM.Verify.DslPubkeyQuery (readKey)
+open LeanSVM.Verify.DslPubkeyQuery (readKey pubkeyField)
 
 namespace Orders
 
@@ -65,6 +66,7 @@ structure Submission where
   buy : UInt64
   tick : UInt64
   lots : UInt64
+  payer : Pubkey
 
 structure Reservation where
   totalBid : UInt64
@@ -80,6 +82,7 @@ open Place in
   check ((← ixLen) == 25) Err.invalidInstructionData
   check (← same (Position.q.decision position) (.account decision)) bad
   check (← same (Position.q.user position) (.account user)) bad
+  check (← same (Prepared.q.operator ticket) (.account user)) bad
   check (← same (Book.q.decision book) (.account decision)) bad
   check (← same (Session.q.terms decision) (.account terms)) bad
   check ((← Session.q.outcome decision) == 0) bad
@@ -94,7 +97,7 @@ open Place in
     ← Book.q.totalBid book, ← Book.q.totalAsk book, ← Book.q.world book,
     ← Book.q.batch book, ← Book.q.first book, ← Book.q.endSlot book,
     ← Terms.q.low terms, ← Terms.q.step terms, ← Terms.q.lot terms,
-    ← Terms.q.feeRate terms, ← arg 1, ← arg 9, ← arg 17⟩
+    ← Terms.q.feeRate terms, ← arg 1, ← arg 9, ← arg 17, ← pubkeyField ticket Prepared.payerOff⟩
 
 @[noinline] def sameSide (lastBatch lastSide batch buy : UInt64) : Bool :=
   lastBatch < batch || (lastBatch == batch && lastSide == buy)
@@ -142,7 +145,7 @@ open Place in
 @[inline] def placeHandler (_ : UInt64) : Handler 3 (Fin count) 25 Submission Reservation where
   targets := vec3 book position ticket
   specs := [(book, Book.account { writable := true }), (position, Position.account { writable := true }),
-    (ticket, unused Ticket.size), (decision, Session.account {}), (terms, Terms.account {}),
+    (ticket, Prepared.accountOf Ticket.size { writable := true }), (decision, Session.account {}), (terms, Terms.account {}),
     (user, {signer := true})]
   distinct := [(book, position), (book, ticket), (position, ticket)]
   errAlias := Err.invalidArgument
@@ -153,7 +156,7 @@ open Place in
       (addWrites v.depth (v.buy == 1) v.tick v.lots))
     (positionWrites v b)
     (Ticket.init { book := v.bookKey, position := v.positionKey, buy := v.buy, tick := v.tick,
-                   lots := v.lots, prior := b.prior, done := 0 }) i
+                   lots := v.lots, prior := b.prior, done := 0, payer := v.payer }) i
   event := fun v _ b => ⟨16, v.world, v.tick, v.lots, b.prior⟩
 
 accounts Post := book, position, ticket, decision, terms, config

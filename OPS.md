@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**76 of 102 operations are done.**
+**76 of 107 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -24,7 +24,7 @@ holds old and new code side by side, so it gets no number.
 | Reward | 5 of 5 | 1,116 | 1,235 |
 | OracleAdapter, EwmaOracle | 5 of 5 | 2,048 | 1,284 |
 | PropAmm, LimitBook | 10 of 10 | 2,039 | 1,228 |
-| Conditional | 0 of 26 | in transition | in transition |
+| Conditional | 0 of 31 | in transition | in transition |
 | **All finished** | | **10,812** | **10,827** |
 
 For comparison, their proofs, which nobody has to read: 186,692 lines.
@@ -147,6 +147,11 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Conditional 23 | ReleaseVeto | yes | - | not yet | all |
 | Conditional 24 | OpenAddition | yes | - | not yet | in review |
 | Conditional 25 | ReleaseRemainder | yes | - | not yet | all |
+| Conditional 26 | PrepareBook | yes | - | not yet | in review |
+| Conditional 27 | PrepareTicket | yes | - | not yet | in review |
+| Conditional 28 | CancelPreparation | yes | - | not yet | in review |
+| Conditional 29 | CloseTicket | yes | - | not yet | in review |
+| Conditional 30 | CloseBook | yes | - | not yet | in review |
 | OracleAdapter 0 | InitAdapter | yes | - | 058f2d7b | all |
 | OracleAdapter 1 | Crank | yes | - | 058f2d7b | all; Works if Core accepts the call |
 | OracleAdapter 2 | Record | yes | - | 058f2d7b | all |

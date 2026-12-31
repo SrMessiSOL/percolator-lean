@@ -36,11 +36,11 @@ private theorem smaller (b : Book) (buy : Bool) : sideTotal b buy < 2^64 := by
   · exact b.totalAsk.toNat_lt
   · exact b.totalBid.toNat_lt
 
-private theorem empty (k : Pubkey) (w : Batches.Window) (world : UInt64)
+private theorem empty (k : Pubkey) (w : Batches.Window) (world : UInt64) (payer : Pubkey)
     (buy : Bool) (i : UInt64) (lt : i < 8) :
-    FIFO i [] (quantity (Audit.Books.blank k w world) buy i) ∧
-    quantity (Audit.Books.blank k w world) buy i ≤ sideTotal (Audit.Books.blank k w world) buy := by
-  have zero : quantity (Audit.Books.blank k w world) buy i = 0 := by
+    FIFO i [] (quantity (Audit.Books.blank k w world payer) buy i) ∧
+    quantity (Audit.Books.blank k w world payer) buy i ≤ sideTotal (Audit.Books.blank k w world payer) buy := by
+  have zero : quantity (Audit.Books.blank k w world payer) buy i = 0 := by
     rcases eight lt with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> cases buy <;> rfl
   rw [zero]
   exact ⟨.nil, Nat.zero_le _⟩
@@ -51,11 +51,11 @@ theorem ticketOrder : TicketOrder := by
   | yes d ok _ =>
     obtain ⟨_, _, _, _, _, w, _, _, after, _⟩ := Books.openBooksEffect d ok
     rw [after]
-    exact empty _ _ _ _ _ lt
+    exact empty _ _ _ _ _ _ lt
   | no d ok _ =>
     obtain ⟨_, _, _, _, _, w, _, _, _, after, _⟩ := Books.openBooksEffect d ok
     rw [after]
-    exact empty _ _ _ _ _ lt
+    exact empty _ _ _ _ _ _ lt
   | take d t _ ok _ atPrice ticket ih =>
     obtain ⟨_, _, _, _, _, r, amounts, book, _, receipt⟩ := Place.effect d ok
     obtain ⟨side, price⟩ := atPrice

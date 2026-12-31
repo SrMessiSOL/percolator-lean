@@ -1,5 +1,6 @@
 import LeanSVM.Verify.DslArith
 import Percolator.Conditional.Impl.Book
+import Percolator.Conditional.Impl.Preparation
 import Percolator.Conditional.Impl.Math
 
 /-!
@@ -24,6 +25,7 @@ abbrev invalid := Err.invalidAccountData
   check ((← Session.q.outcome decision) == 0) invalid
 
 accounts Pair := decision, terms, yes, no
+accounts Open := decision, terms, yes, no, operator
 
 structure Schedule where
   key : Pubkey
@@ -32,30 +34,37 @@ structure Schedule where
   created : UInt64
   batches : UInt64
   interval : UInt64
+  yesPayer : Pubkey
+  noPayer : Pubkey
 
 structure Window where
   batch : UInt64
   first : UInt64
   endSlot : UInt64
 
-@[inline] def emptyBook (key : Pubkey) (w : Window) (side : UInt64) : Writes :=
+@[inline] def emptyBook (key : Pubkey) (w : Window) (side : UInt64) (payer : Pubkey) : Writes :=
   Book.init
     { decision := key, batch := w.batch, world := side, first := w.first, endSlot := w.endSlot,
       totalBid := 0, totalAsk := 0, closed := 0, tick := 0, price := 0, volume := 0, burn := 0, spent := 0,
       bid0 := 0, bid1 := 0, bid2 := 0, bid3 := 0, bid4 := 0, bid5 := 0, bid6 := 0, bid7 := 0,
-      ask0 := 0, ask1 := 0, ask2 := 0, ask3 := 0, ask4 := 0, ask5 := 0, ask6 := 0, ask7 := 0 }
+      ask0 := 0, ask1 := 0, ask2 := 0, ask3 := 0, ask4 := 0, ask5 := 0, ask6 := 0, ask7 := 0,
+      payer := payer }
 
-open Pair in
+open Open in
 @[inline] def openHandler (_ : UInt64) : Handler 3 (Fin count) 1 Schedule Window where
   targets := vec3 decision yes no
   specs := [(decision, Session.account { writable := true }), (terms, Terms.account {}),
-    (yes, unused Book.size), (no, unused Book.size)]
+    (yes, Prepared.accountOf Book.size { writable := true }),
+    (no, Prepared.accountOf Book.size { writable := true }), (operator, { signer := true })]
   distinct := [(decision, yes), (decision, no), (yes, no)]
   errAlias := Err.invalidArgument
   read := do
     live decision terms
+    check (← same (Prepared.q.operator yes) (.account operator)) invalid
+    check (← same (Prepared.q.operator no) (.account operator)) invalid
     return ⟨← readKey decision, ← Session.q.first decision, ← Session.q.endSlot decision,
-      ← Session.q.created decision, ← Terms.q.batches terms, ← Terms.q.interval terms⟩
+      ← Session.q.created decision, ← Terms.q.batches terms, ← Terms.q.interval terms,
+      ← pubkeyField yes Prepared.payerOff, ← pubkeyField no Prepared.payerOff⟩
   compute := fun v slot => do
     Scalar.require (v.created < v.batches && v.interval > 0) invalid
     let serial ← Scalar.add v.created 1
@@ -66,8 +75,8 @@ open Pair in
     return ⟨serial, first, last⟩
   fields := vec3
     (fun _ _ w => Session.set [.created w.batch])
-    (fun v _ w => emptyBook v.key w 0)
-    (fun v _ w => emptyBook v.key w 1)
+    (fun v _ w => emptyBook v.key w 0 v.yesPayer)
+    (fun v _ w => emptyBook v.key w 1 v.noPayer)
   event := fun _ _ w => ⟨15, w.batch, w.first, w.endSlot, 0⟩
 
 accounts Seal := book, decision, terms

@@ -12,7 +12,7 @@ namespace Percolator.Conditional.Audit.Books
 open LeanSVM LeanSVM.Verify
 open Percolator.Conditional.Batches
 
-svm_call Start accounts Batches.Pair entry Percolator.Conditional.dispatch opcode 15
+svm_call Start accounts Batches.Open entry Percolator.Conditional.dispatch opcode 15
   records decision : Session, terms : Terms, yes : Book, no : Book
 svm_call SealCall accounts Batches.Seal entry Percolator.Conditional.dispatch opcode 17
   records book : Book, decision : Session, terms : Terms
@@ -24,15 +24,20 @@ svm_call Combine accounts Batches.Pair entry Percolator.Conditional.dispatch opc
 def Start.Accounts (d : Start) : Prop :=
   (d.decision.writable ∧ IsRecord d.decision.old d.pid Session.size Session.marker) ∧
   IsRecord d.terms.old d.pid Terms.size Terms.marker ∧
-  (d.yes.writable ∧ d.yes.signed ∧ IsRecord d.yes.old d.pid Book.size 0) ∧
-  (d.no.writable ∧ d.no.signed ∧ IsRecord d.no.old d.pid Book.size 0)
+  (d.yes.writable ∧ IsRecord d.yes.old d.pid Book.size Prepared.marker) ∧
+  (d.no.writable ∧ IsRecord d.no.old d.pid Book.size Prepared.marker) ∧ d.operator.signed
+
+def Start.yesPrep (d : Start) := Prepared.readBytes d.yes.old.data
+def Start.noPrep (d : Start) := Prepared.readBytes d.no.old.data
 
 def Start.Ready (d : Start) : Prop :=
-  d.ix.size = 1 ∧ d.decision.before.terms = d.terms.key ∧ d.decision.before.outcome = 0
+  d.ix.size = 1 ∧ d.decision.before.terms = d.terms.key ∧ d.decision.before.outcome = 0 ∧
+  d.yesPrep.operator = d.operator.key ∧ d.noPrep.operator = d.operator.key
 
 def Start.schedule (d : Start) : Schedule :=
   ⟨d.decision.key, d.decision.before.first, d.decision.before.endSlot,
-    d.decision.before.created, d.terms.before.batches, d.terms.before.interval⟩
+    d.decision.before.created, d.terms.before.batches, d.terms.before.interval,
+    d.yesPrep.payer, d.noPrep.payer⟩
 
 def NextWindow (v : Schedule) (slot : UInt64) (w : Window) : Prop :=
   (v.created < v.batches ∧ 0 < v.interval) ∧
@@ -43,14 +48,15 @@ def NextWindow (v : Schedule) (slot : UInt64) (w : Window) : Prop :=
   (last ≤ v.deadline ∧ slot < last) ∧ (⟨serial, first, last⟩ : Window) = w
 
 def Start.Allowed (d : Start) : Prop :=
-  d.metas.length = 4 ∧ d.Distinct ∧ d.Accounts ∧ d.Ready ∧
+  d.metas.length = 5 ∧ d.Distinct ∧ d.Accounts ∧ d.Ready ∧
   ∃ w, NextWindow d.schedule d.c.slot w
 
-def blank (session : Pubkey) (w : Window) (world : UInt64) : Book :=
+def blank (session : Pubkey) (w : Window) (world : UInt64) (payer : Pubkey) : Book :=
   { decision := session, batch := w.batch, world := world, first := w.first, endSlot := w.endSlot,
     totalBid := 0, totalAsk := 0, closed := 0, tick := 0, price := 0, volume := 0, burn := 0, spent := 0,
     bid0 := 0, bid1 := 0, bid2 := 0, bid3 := 0, bid4 := 0, bid5 := 0, bid6 := 0, bid7 := 0,
-    ask0 := 0, ask1 := 0, ask2 := 0, ask3 := 0, ask4 := 0, ask5 := 0, ask6 := 0, ask7 := 0 }
+    ask0 := 0, ask1 := 0, ask2 := 0, ask3 := 0, ask4 := 0, ask5 := 0, ask6 := 0, ask7 := 0,
+    payer := payer }
 
 def Start.OnlyIf : Prop := Start.ExactlyThisManyAccounts ∧ ∀ d : Start, d.ok → d.Allowed
 def Start.Works : Prop := ∀ d : Start, d.Allowed → d.ok
@@ -59,7 +65,8 @@ def Start.Effect : Prop := ∀ d : Start, d.ok →
   d.decision.OnlyDataChanges ∧ d.yes.OnlyDataChanges ∧ d.no.OnlyDataChanges ∧
   ∃ w, NextWindow d.schedule d.c.slot w ∧
     d.decision.after = { d.decision.before with created := w.batch } ∧
-    d.yes.after = blank d.decision.key w 0 ∧ d.no.after = blank d.decision.key w 1 ∧
+    d.yes.after = blank d.decision.key w 0 d.yesPrep.payer ∧
+    d.no.after = blank d.decision.key w 1 d.noPrep.payer ∧
     IsRecord d.yes.new d.pid Book.size Book.marker ∧ IsRecord d.no.new d.pid Book.size Book.marker
 
 /-! ### Op 17. Users set the tick. Reward takes only residual offers. -/

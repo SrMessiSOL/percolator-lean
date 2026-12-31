@@ -1,6 +1,7 @@
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Conditional.Audit.Place
 import Percolator.Conditional.Proofs.Records
+import Percolator.Conditional.Proofs.Prepared
 import Percolator.Conditional.Proofs.OrderSafety
 import Percolator.Conditional.LockProofs
 
@@ -16,7 +17,7 @@ open Percolator.Conditional.Audit.Place
 theorem accounts_iff (d : Call) :
     (∀ p ∈ (Orders.placeHandler d.c.slot).specs, p.2.Sat d.inputs p.1) ↔ d.Accounts := by
   spec_facts [Orders.placeHandler, Book.account, Book.accountOf, Position.account, Position.accountOf,
-    unused, Session.account, Session.accountOf, Terms.account, Terms.accountOf]
+    Prepared.accountOf, Session.account, Session.accountOf, Terms.account, Terms.accountOf]
   exact Iff.rfl
 
 theorem read_iff (d : Call) (v : Orders.Submission) :
@@ -24,7 +25,7 @@ theorem read_iff (d : Call) (v : Orders.Submission) :
   unfold Call.OpenBook
   rw [← d.ix_size_iff 25 (by decide)]
   query_ok [Orders.submission, readDepth, DslPubkeyQuery.readKey, Query.arg,
-    Position.q.decision, Position.q.user, Book.q.decision, Session.q.terms,
+    Position.q.decision, Position.q.user, Prepared.q.operator, DslPubkeyQuery.pubkeyField, Book.q.decision, Session.q.terms,
     Position.eval_q.cash, Position.eval_q.stock, Position.eval_q.yesCash,
     Position.eval_q.noCash, Position.eval_q.yesCoin, Position.eval_q.noCoin,
     Position.eval_q.fees, Position.eval_q.pending, Position.eval_q.yesBatch,
@@ -104,12 +105,12 @@ def locks (v : Orders.Submission) (r : Orders.Reservation) : List Position.Put :
    .yesSide l.yesSide, .noSide l.noSide]
 
 def receipt (v : Orders.Submission) (r : Orders.Reservation) : Ticket :=
-  ⟨v.bookKey, v.positionKey, v.buy, v.tick, v.lots, r.prior, 0⟩
+  ⟨v.bookKey, v.positionKey, v.buy, v.tick, v.lots, r.prior, 0, v.payer⟩
 
 theorem effect : Effect := by
   intro d ok
   obtain ⟨_, _, accounts, _⟩ := (success d).mp ok
-  obtain ⟨⟨_, b⟩, ⟨_, p⟩, ⟨_, _, t⟩, _⟩ := accounts
+  obtain ⟨⟨_, b⟩, ⟨_, p⟩, ⟨_, t⟩, _⟩ := accounts
   obtain ⟨quiet, v, r, read, plan, wrote⟩ := OrderSafety.placeWrote d ok
   obtain ⟨_, rfl⟩ := (read_iff d v).mp read
   have amounts := LockProofs.reserve_ok plan
