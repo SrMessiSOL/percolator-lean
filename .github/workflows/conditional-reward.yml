@@ -15,7 +15,7 @@ jobs:
   proofs:
     concurrency:
       group: conditional-proof-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

@@ -17,17 +17,17 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 23 of 23 | 4,098 | 3,997 |
-| Insurance | 9 of 9 | 986 | 1,173 |
+| Core | 23 of 23 | 4,119 | 4,044 |
+| Insurance | 9 of 9 | 987 | 1,181 |
 | Governance | 10 of 10 | 810 | 701 |
-| Incentives | 14 of 14 | 1,714 | 1,209 |
-| Reward | 5 of 5 | 1,116 | 1,235 |
-| OracleAdapter, EwmaOracle | 5 of 5 | 2,048 | 1,284 |
-| PropAmm, LimitBook | 10 of 10 | 2,039 | 1,228 |
+| Incentives | 14 of 14 | 1,715 | 1,209 |
+| Reward | 5 of 5 | 1,117 | 1,235 |
+| OracleAdapter, EwmaOracle | 5 of 5 | 2,049 | 1,284 |
+| PropAmm, LimitBook | 10 of 10 | 2,040 | 1,228 |
 | Conditional | 0 of 31 | in transition | in transition |
-| **All finished** | | **10,812** | **10,827** |
+| **All finished** | | **10,833** | **10,882** |
 
-For comparison, their proofs, which nobody has to read: 186,692 lines.
+For comparison, their proofs, which nobody has to read: 187,084 lines.
 <!-- end lines -->
 
 ## The operations
