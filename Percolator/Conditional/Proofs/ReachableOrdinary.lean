@@ -32,7 +32,9 @@ private theorem paying (links : Linked gov c) {a : Nat}
       (by decide) (by decide) (by decide) (by decide) (by decide)
   refine stable links ((congrArg ChainAcct.data eq).trans rfl) ((congrArg ChainAcct.owner eq).trans rfl) ?_
   intro was now
-  exact was (UInt64.toNat_inj.mp (by rw [now] at count; simp at count; omega))
+  have amount : a = 0 := by omega
+  rw [now, amount, Nat.add_zero] at count
+  exact was (UInt64.toNat_inj.mp count.symm)
 
 private theorem received (d : Attempt dispatch op n) (ok : d.ok) (links : Linked d.pid d.c)
     (p : Pubkey) {l : UInt64}

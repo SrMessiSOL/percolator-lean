@@ -106,8 +106,9 @@ private theorem burn {ι : Type} (dst : TargetKey ι) (program : AccountView) (i
     seq (reserve 16 (by decide)) fun ixBuf => packet _ _ _ (seq (signature sig p) fun groups => ?_)
   · rw [((requireProgTarget_ok_iff ..).mp run).1]
     exact sp
-  · rw [invokeBody_eq_invokeSigned 256 program ixBuf ix.len entries groups 1 p]
-    exact body ixBuf groups 1
+  · have last := body ixBuf groups 1
+    rw [← invokeBody_eq_invokeSigned 256 program ixBuf ix.len entries groups 1 p] at last
+    exact last
 
 theorem room (d : Call) (s : Challenge.State) (r : Close.Result) (before mid : SvmState)
     (prepared : BeforeCalls d s r before)
