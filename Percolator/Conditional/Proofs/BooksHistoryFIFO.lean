@@ -14,7 +14,9 @@ def delta (v : Orders.Submission) (buy : Bool) :=
   if buy then Depth.pick (v.buy == 1) v.lots 0 else Depth.pick (v.buy == 1) 0 v.lots
 
 theorem eight {i : UInt64} (h : i < 8) :
-    i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
+    i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by
+  simp only [UInt64.lt_iff_toNat_lt, ← UInt64.toNat_inj, UInt64.reduceToNat] at h ⊢
+  omega
 
 private theorem cell (b : Book) (v : Orders.Submission) (r : Orders.Reservation)
     (buy : Bool) (i : UInt64) (lt : i < 8) :
@@ -38,9 +40,9 @@ private theorem smaller (b : Book) (buy : Bool) : sideTotal b buy < 2^64 := by
 
 private theorem empty (k : Pubkey) (w : Batches.Window) (world : UInt64) (payer : Pubkey)
     (buy : Bool) (i : UInt64) (lt : i < 8) :
-    FIFO i [] (quantity (Audit.Books.blank k w world payer) buy i) ∧
-    quantity (Audit.Books.blank k w world payer) buy i ≤ sideTotal (Audit.Books.blank k w world payer) buy := by
-  have zero : quantity (Audit.Books.blank k w world payer) buy i = 0 := by
+    FIFO i [] (levelQty (Audit.Books.blank k w world payer) buy i) ∧
+    levelQty (Audit.Books.blank k w world payer) buy i ≤ sideTotal (Audit.Books.blank k w world payer) buy := by
+  have zero : levelQty (Audit.Books.blank k w world payer) buy i = 0 := by
     rcases eight lt with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> cases buy <;> rfl
   rw [zero]
   exact ⟨.nil, Nat.zero_le _⟩
@@ -65,10 +67,10 @@ theorem ticketOrder : TicketOrder := by
       cases buy <;> rfl
     rw [added] at sum
     have bound := smaller d.book.after buy
-    have fit : quantity d.book.before buy i + d.order.lots.toNat < 2^64 :=
+    have fit : levelQty d.book.before buy i + d.order.lots.toNat < 2^64 :=
       Nat.lt_of_le_of_lt (Nat.add_le_add_right ih.2 _) (sum ▸ bound)
-    have changed : quantity d.book.after buy i = quantity d.book.before buy i + d.order.lots.toNat := by
-      unfold quantity
+    have changed : levelQty d.book.after buy i = levelQty d.book.before buy i + d.order.lots.toNat := by
+      unfold levelQty
       rw [book, cell _ _ _ _ _ lt, price, added, Depth.increase, beq_self_eq_true, if_pos rfl,
         UInt64.toNat_add, Nat.mod_eq_of_lt fit]
     obtain ⟨_, tick, size, offset⟩ := ticket
@@ -88,8 +90,8 @@ theorem ticketOrder : TicketOrder := by
   | skip d _ ok _ elsewhere ih =>
     obtain ⟨_, _, _, _, _, r, amounts, book, _⟩ := Place.effect d ok
     have sum := total d amounts book buy
-    have kept : quantity d.book.after buy i = quantity d.book.before buy i := by
-      unfold quantity
+    have kept : levelQty d.book.after buy i = levelQty d.book.before buy i := by
+      unfold levelQty
       rw [book, cell _ _ _ _ _ lt]
       by_cases price : d.order.tick = i
       · have side : (d.order.buy == 1) ≠ buy := fun equal => elsewhere ⟨equal, price⟩

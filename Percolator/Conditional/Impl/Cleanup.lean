@@ -11,7 +11,7 @@ set_option autoImplicit false
 
 namespace Percolator.Conditional.Cleanup
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
-open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMultiWrite
+open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslBranch
 
 accounts CloseTicket := ticket, book, decision, payer
 accounts CloseBook := book, decision, payer

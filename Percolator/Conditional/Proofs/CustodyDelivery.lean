@@ -35,7 +35,7 @@ private theorem flows {m : Pool} {c last : Chain} {ds : List Audit.Post.Call}
     | cons t ts =>
       simp only [History.Linked] at link
       obtain ⟨seen, clock, rest⟩ := link
-      obtain ⟨_, _, _, _, _, r, _, computed, update, config⟩ := Post.effect d ok
+      obtain ⟨_, _, _, _, _, _, r, _, computed, update, config⟩ := Post.effect d ok
       have plan := t.ok
       rw [seen, clock] at plan
       have result := Except.ok.inj (plan.symm.trans computed)

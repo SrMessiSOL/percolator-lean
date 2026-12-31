@@ -14,7 +14,7 @@ namespace Percolator.Conditional.Audit.BooksHistory
 open LeanSVM LeanSVM.Verify
 open Percolator.Conditional.Flow
 
-def quantity (b : Book) (buy : Bool) (tick : UInt64) :=
+def levelQty (b : Book) (buy : Bool) (tick : UInt64) :=
   (bucket (Post.depth b) buy tick).toNat
 
 def sideTotal (b : Book) (buy : Bool) := if buy then b.totalBid.toNat else b.totalAsk.toNat
@@ -52,6 +52,6 @@ inductive FIFO (tick : UInt64) : List TicketRow → Nat → Prop where
 def TicketOrder : Prop :=
   ∀ (key : Pubkey) (buy : Bool) (i : UInt64) (b : Book) (ds : List Place.Call) (rows : List TicketRow),
     i < 8 → Band key buy i b ds rows →
-      FIFO i rows (quantity b buy i) ∧ quantity b buy i ≤ sideTotal b buy
+      FIFO i rows (levelQty b buy i) ∧ levelQty b buy i ≤ sideTotal b buy
 
 end Percolator.Conditional.Audit.BooksHistory

@@ -139,7 +139,9 @@ private theorem burnSized : Handler.WellSized burnCall := by
       | exact Nat.le_of_ble_eq_true rfl
 
 private theorem revokeSized (op : UInt8) : Handler.WellSized (Challenge.revoke op) := by
-  refine ⟨rfl, fun _ _ _ => ?_, rfl, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
+  have aligned : (((352 : UInt64) + 7) &&& 0xfffffffffffffff8) = 352 := by decide
+  have ixAligned : (((8 : UInt64) + 7) &&& 0xfffffffffffffff8) = 8 := by decide
+  refine ⟨ixAligned, fun _ _ _ => ?_, aligned, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
   all_goals
     simp only [Challenge.revoke, BoundCpiSpecExt.unsigned]
     first

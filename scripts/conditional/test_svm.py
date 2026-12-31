@@ -28,6 +28,8 @@ class Market(ConditionalBank):
         super().setUp()
         self.terms = address(PROGRAM, b"BTRM", self.realm)
         self.configure()
+        self.nonce, self.sponsor = 0, self.key()
+        self.vm.airdrop(self.sponsor, 500_000_000)
 
     def configure_ix(self):
         return self.ix(8, [
@@ -67,14 +69,32 @@ class Market(ConditionalBank):
         self.assertEqual(self.word(self.cfg, 304), available - reserve)
         return decision
 
+    def prepare(self, op, operator, payer=None):
+        payer = payer or self.sponsor
+        self.nonce += 1
+        seq = pack("<Q", self.nonce)
+        tag, size = {26: (b"BPRB", 296), 27: (b"BPRT", 144)}[op]
+        account = address(PROGRAM, tag, payer, seq)
+        self.send(self.ix(op, [meta(account, "w"), meta(payer, "sw"), meta(SYSTEM)],
+                          seq + bytes(operator)))
+        raw = self.data(account)
+        self.assertEqual((len(raw), raw[:4], raw[8:72]),
+                         (size, b"BPRE", bytes(payer) + bytes(operator)))
+        return account
+
+    def books_ix(self, decision, yes, no, operator):
+        return self.ix(15, [meta(decision, "w"), meta(self.terms), meta(yes, "w"),
+                            meta(no, "w"), meta(operator, "s")])
+
     def open_books(self, decision):
-        yes, no = self.create(264), self.create(264)
-        self.send(self.ix(15, [meta(decision, "w"), meta(self.terms), meta(yes, "sw"), meta(no, "sw")]))
+        yes, no = self.prepare(26, self.dao), self.prepare(26, self.dao)
+        self.send(self.books_ix(decision, yes, no, self.dao))
         batch = self.word(decision, 208)
         first = self.word(decision, 144) + (batch - 1) * self.interval
         for side, book in enumerate((yes, no)):
             data = self.data(book)
             self.assertEqual(data[:4], b"BBOK")
+            self.assertEqual(data[264:], bytes(self.sponsor))
             self.assertEqual(data[8:40], bytes(decision))
             self.assertEqual(unpack_from("<4Q", data, 40), (batch, side, first, first + self.interval))
         return yes, no
@@ -126,7 +146,7 @@ class Market(ConditionalBank):
 
     def order_ix(self, decision, book, trader, buy, price, lots):
         return self.ix(16, [
-            meta(book, "w"), meta(self.position(decision, trader), "w"), meta(self.create(112), "sw"),
+            meta(book, "w"), meta(self.position(decision, trader), "w"), meta(self.prepare(27, trader[0]), "w"),
             meta(decision), meta(self.terms), meta(trader[0], "s")], pack("<3Q", buy, price - 1, lots))
 
     def order(self, decision, book, trader, buy, price, lots):
@@ -136,6 +156,7 @@ class Market(ConditionalBank):
         self.send(ix)
         raw = self.data(ticket)
         self.assertEqual(raw[:4], b"BTKT")
+        self.assertEqual(raw[112:], bytes(self.sponsor))
         self.assertEqual(raw[8:72], bytes(book) + bytes(self.position(decision, trader)))
         self.assertEqual(unpack_from("<5Q", raw, 72), (buy, price - 1, lots, prior, 0))
         return ticket
@@ -177,6 +198,88 @@ class Market(ConditionalBank):
             meta(decision), meta(self.terms), meta(self.cfg, "w")])
 
 
+class RentRefund(Market):
+    """The transaction fee payer, rent funder and order signer are distinct."""
+
+    def refund(self, ix, cell, payer):
+        before = self.vm.get_balance(payer)
+        rent = self.vm.get_balance(cell)
+        self.assertGreater(rent, 0)
+        self.send(ix)
+        self.assertEqual(self.vm.get_balance(payer), before + rent)
+        self.assertFalse(self.vm.get_balance(cell))
+        self.send(ix, reject=True)
+
+    def ticket_close(self, decision, book, ticket):
+        return self.ix(29, [meta(ticket, "w"), meta(book, "w"), meta(decision), meta(self.sponsor, "w")])
+
+    def book_close(self, decision, book, payer):
+        return self.ix(30, [meta(book, "w"), meta(decision), meta(payer, "w")])
+
+    def test_cancel_only_before_activation(self):
+        for op in (26, 27):
+            cell = self.prepare(op, self.dao)
+            cancel = self.ix(28, [meta(cell, "w"), meta(self.sponsor, "sw")])
+            self.send(replace(cancel, 1, meta(self.alice, "sw")), reject=True)
+            self.send(replace(cancel, 1, meta(self.sponsor, "w")), reject=True)
+            self.refund(cancel, cell, self.sponsor)
+
+    def test_void_without_posts_two_different_payers(self):
+        p = self.propose()
+        d = self.open_decision(p)
+        other = self.key()
+        self.vm.airdrop(other, 10_000_000)
+        a, b = self.prepare(26, self.dao), self.prepare(26, self.dao, other)
+        self.send(self.books_ix(d, a, b, self.alice), reject=True)
+        self.send(self.books_ix(d, a, b, self.dao))
+        self.assertEqual(self.data(b)[264:], bytes(other))
+        self.send(self.ix(28, [meta(a, "w"), meta(self.sponsor, "sw")]), reject=True)
+        trader = self.user(0, 10)
+        self.deposit(d, trader, quote=10)
+        ix = self.order_ix(d, a, trader, True, 2, 1)
+        self.send(replace(ix, 2, meta(self.prepare(27, self.bob), "w")), reject=True)
+        self.send(ix)
+        ticket = ix.accounts[2].pubkey
+        cleanup = self.ticket_close(d, a, ticket)
+        self.send(cleanup, reject=True)
+        self.send(self.book_close(d, b, other), reject=True)
+        self.seal(d, a, b)
+        self.send(self.finalize_ix(d, p))
+        self.assertEqual(self.word(d, 200), VOID)
+        self.send(self.book_close(d, a, self.sponsor), reject=True)
+        self.send(self.book_close(d, b, self.sponsor), reject=True)
+        self.send(replace(cleanup, 1, meta(b, "w")), reject=True)
+        self.send(replace(cleanup, 3, meta(other, "w")), reject=True)
+        self.refund(cleanup, ticket, self.sponsor)
+        self.refund(self.book_close(d, a, self.sponsor), a, self.sponsor)
+        self.refund(self.book_close(d, b, other), b, other)
+        self.withdraw(d, trader, 0, 10)
+
+    def test_interleave_ticket_close_and_fills(self):
+        p = self.propose()
+        d = self.open_decision(p)
+        yes, no = self.open_books(d)
+        buyer, seller = self.user(0, 10), self.user(1, 2)
+        self.deposit(d, buyer, quote=10)
+        self.deposit(d, seller, coin=1, quote=2)
+        tickets = [(book, trader, self.order(d, book, trader, buy, price, 1))
+                   for book, price in ((yes, 6), (no, 5))
+                   for trader, buy in ((buyer, True), (seller, False))]
+        self.seal(d, yes, no)
+        self.send(self.finalize_ix(d, p))
+        self.assertEqual(self.word(d, 200), PASS)
+        for book, trader, ticket in tickets:
+            close = self.ticket_close(d, book, ticket)
+            self.send(close, reject=True)
+            self.send(self.book_close(d, book, self.sponsor), reject=True)
+            self.send(self.post_ix(d, book, trader, ticket))
+            self.refund(close, ticket, self.sponsor)
+        for book in (yes, no):
+            self.refund(self.book_close(d, book, self.sponsor), book, self.sponsor)
+        self.withdraw(d, buyer, 1, 2)
+        self.withdraw(d, seller, 0, 6)
+
+
 class SignedAuctions(Market):
     def test_config_binding_deposits_and_orders(self):
         self.send(self.configure_ix(), reject=True)
@@ -188,8 +291,8 @@ class SignedAuctions(Market):
         self.send(self.open_decision_ix(p), reject=True)
         other = self.open_decision(self.propose())
         yes, no = self.open_books(d)
-        self.send(self.ix(15, [meta(d, "w"), meta(self.terms), meta(self.create(264), "sw"),
-                               meta(self.create(264), "sw")]), reject=True)
+        self.send(self.books_ix(d, self.prepare(26, self.dao), self.prepare(26, self.dao),
+                                self.dao), reject=True)
         trader = self.user(2, 7)
         self.send(replace(self.position_ix(d, trader), 0, meta(self.key(), "w")), reject=True)
         pos = self.deposit(d, trader, coin=2)

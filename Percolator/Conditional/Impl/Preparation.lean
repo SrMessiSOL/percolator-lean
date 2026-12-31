@@ -56,12 +56,17 @@ open Prepare in
 @[inline] def bookHandler := prepare 26
 @[inline] def ticketHandler := prepare 27
 
+@[inline] def cancelSpec : AccountSpec (Fin Cancel.count) where
+  writable := true
+  owner := .program
+  minSize := Prepared.size
+  tag := some (0, Prepared.marker)
+  errTag := Err.invalidAccountData
+
 open Cancel in
 @[inline] def cancelBase (_ : UInt64) : Handler 1 (Fin count) 1 Unit Unit where
   targets := fun _ => cell
-  specs := [(cell, { writable := true, owner := .program, minSize := Prepared.size,
-                    tag := some (0, Prepared.marker), errTag := Err.invalidAccountData }),
-    (payer, { signer := true, writable := true })]
+  specs := [(cell, cancelSpec), (payer, { signer := true, writable := true })]
   errAlias := Err.invalidArgument
   read := do
     check ((← ixLen) == 1) Err.invalidInstructionData
