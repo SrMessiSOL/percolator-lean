@@ -63,9 +63,9 @@ theorem young_iff {c : Chain} {m : Rec.Market} : young m.markPrice c.slot m.last
 def positionOf (l : Rec.Leg) (m : Rec.Market) (slot : UInt64) : Position where
   terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
   side := ⟨if l.side = SIDE_FLAT then l.entryK else index m l.side, sideContracts l m, sideUnits l m⟩
-  pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩
+  pool := ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
   rest := ⟨if l.side = SIDE_LONG then m.oiShort else m.oiLong, if l.side = SIDE_LONG then m.rawBasisShort
-      else m.rawBasisLong, m.buffer, m.activeLegs,
+      else m.rawBasisLong, m.bankruptcyBuffer, m.activeLegs,
     m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
   trader := ⟨l.lockedMm, l.rawBasis, l.entryK, l.posPnl, 0, 0⟩
@@ -81,9 +81,9 @@ theorem whole_eq (l : Place) (d : ByteArray) (slot : UInt64) :
       { terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
         side := ⟨if l.side == SIDE_FLAT then l.entryK else pairAt d short Rec.Market.kLongOff.toNat,
           pairAt d short Rec.Market.oiLongOff.toNat, pairAt d short Rec.Market.rawBasisLongOff.toNat⟩
-        pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩
+        pool := ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
         rest := ⟨pairAt d (!short) Rec.Market.oiLongOff.toNat, pairAt d (!short) Rec.Market.rawBasisLongOff.toNat,
-          m.buffer, m.activeLegs,
+          m.bankruptcyBuffer, m.activeLegs,
           m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
         trader := ⟨l.lock, l.units, l.entryK, l.unpaid, 0, 0⟩

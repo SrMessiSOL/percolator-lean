@@ -11,7 +11,7 @@ import Percolator.Core.Abi.Fixtures
 
 What `Headline.KeepsSane` assumes of a payout of a pot and of a claim on a resolved market, met together
 for the DEX of the call. The three pots are paid out of the history after Ann has taken out money. The
-signature of a pot's key is given here by hand: it is an address of the Insurance program, which signs by calling.
+signature of a pot's key is given here by hand: it is an address of the BufferPools program, which signs by calling.
 The claim is on a market made by hand, with a gain of 5 and a pool of 4.
 -/
 set_option autoImplicit false
@@ -65,8 +65,8 @@ theorem reward_paid : reward.ok ∧ Sane reward.c reward.pid reward.dex.key ∧ 
 /-! ### A part of each pot -/
 
 def potKey : PotPayout.Pot → Pubkey
-  | .insurance => insuranceKey
-  | .buffer => bufferKey
+  | .crossMarginBuffer => crossMarginBufferKey
+  | .bankruptcyBuffer => bankruptcyBufferKey
   | .reward => rewardKey
 
 def payout (pot : PotPayout.Pot) : PotPayout.Call pot :=

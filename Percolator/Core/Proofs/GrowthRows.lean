@@ -200,8 +200,8 @@ theorem deposit_growth (kind : Audit.PayIn.Goal) : GrowthOpStep kind.op :=
           ⟨takes.1.2.1, takes.1.2.2.1, takes.1.2.2.2, rfl⟩ ?_ fun j within => legs rfl j within
         change (Rec.Portfolio.readBytes call.goal.new.data).dex = (Rec.Portfolio.readBytes call.goal.old.data).dex
         rw [gained]
-      | insurance => exact .none (not_portfolio (.inr (.inr (.inr after.1.2.2.1))))
-      | buffer => exact .none (not_portfolio (.inr (.inr (.inr after.1.2.2.1))))
+      | crossMarginBuffer => exact .none (not_portfolio (.inr (.inr (.inr after.1.2.2.1))))
+      | bankruptcyBuffer => exact .none (not_portfolio (.inr (.inr (.inr after.1.2.2.1))))
     · exact token done (moves.sourceBytes.2.1.trans moves.source.2.1)
     · exact token done (moves.destinationBytes.2.1.trans moves.destination.2.1)
 
@@ -450,8 +450,8 @@ theorem growthOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GrowthOpSt
     | exact newPfl_growth
     | exact deposit_growth .portfolio
     | exact withdraw_growth
-    | exact deposit_growth .insurance
-    | exact potPayout_growth .insurance
+    | exact deposit_growth .crossMarginBuffer
+    | exact potPayout_growth .crossMarginBuffer
     | exact refresh_growth
     | exact TradeSignedAttempts.laterRows.growth
     | exact liquidate_growth
@@ -465,8 +465,8 @@ theorem growthOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GrowthOpSt
     | exact potPayout_growth .reward
     | exact matcher_growth
     | exact TradeWithMatcherAttempts.laterRows.growth
-    | exact deposit_growth .buffer
-    | exact potPayout_growth .buffer
+    | exact deposit_growth .bankruptcyBuffer
+    | exact potPayout_growth .bankruptcyBuffer
     | exact closeMarket_growth
 
 /-- **Sentence 6 of the never page.** -/

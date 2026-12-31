@@ -44,7 +44,7 @@ private theorem market_of {c : Chain} {pid k : Pubkey}
 private theorem counters {c c' : Chain} {pid dex k : Pubkey} (statuses : Statuses c pid) (was : MarketOf c pid dex k)
     (owner : (c'.acctOrEmpty k).owner = pid) (size : (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat)
     (marker : byteArrayReadU32 (c'.acctOrEmpty k).data 0 = Rec.Market.marker) {p i r : UInt64}
-    (now : marketAt c' k = { marketAt c k with buffer := p, insurance := i, rewardAccrued := r }) :
+    (now : marketAt c' k = { marketAt c k with bankruptcyBuffer := p, crossMarginBuffer := i, rewardAccrued := r }) :
     Last c c' pid k :=
   .market statuses was owner size marker (by rw [now]; rfl) (.inl (by rw [now]; exact ⟨rfl, rfl⟩))
 
@@ -133,13 +133,13 @@ theorem deposit_market (kind : Audit.PayIn.Goal) :
       | portfolio =>
         exact .none (not_market (.inr (.inr (.inl takes.1.2.2.1))))
           (not_market (.inr (.inr (.inl after.1.2.2.1))))
-      | insurance =>
+      | crossMarginBuffer =>
         have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
-            insurance := (marketAt call.c call.goal.key).insurance + call.amount } := got
+            crossMarginBuffer := (marketAt call.c call.goal.key).crossMarginBuffer + call.amount } := got
         exact counters statuses (market_of takes.1) after.1.2.1 after.1.2.2.1 after.1.2.2.2 gained
-      | buffer =>
+      | bankruptcyBuffer =>
         have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
-            buffer := (marketAt call.c call.goal.key).buffer + call.amount } := got
+            bankruptcyBuffer := (marketAt call.c call.goal.key).bankruptcyBuffer + call.amount } := got
         exact counters statuses (market_of takes.1) after.1.2.1 after.1.2.2.1 after.1.2.2.2 gained
     · exact token_none done moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
     · exact token_none done moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)

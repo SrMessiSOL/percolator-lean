@@ -9,8 +9,8 @@ import Percolator.Core.Proofs.StoryShown
 In the history there is one: `otherDex` with `otherVault`. Here are all its premises together, for every kind of
 payment, in one state: where Cleo has paid into the portfolio of Ann (`helped`).
 
-The keys of the insurance and of the buffer are addresses of the Insurance program. They sign when that program calls
-Core, so the two payouts from them are such calls.
+The keys of the cross-margin buffer and of the bankruptcy buffer are addresses of the BufferPools program. They sign
+when that program calls Core, so the two payouts from them are such calls.
 -/
 set_option autoImplicit false
 
@@ -75,8 +75,8 @@ theorem withdraw : ∃ d : Withdraw.Call, d.ok ∧ FundedTransfer d.vault.old d.
 
 /-- The key of this pot. -/
 def keyOf : PotPayout.Pot → Pubkey
-  | .insurance => insuranceKey
-  | .buffer => bufferKey
+  | .crossMarginBuffer => crossMarginBufferKey
+  | .bankruptcyBuffer => bankruptcyBufferKey
   | .reward => rewardKey
 
 def potMetas (pot : PotPayout.Pot) : List TxAccMeta :=

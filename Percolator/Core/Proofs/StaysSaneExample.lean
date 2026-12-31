@@ -4,9 +4,9 @@ import Percolator.Core.Proofs.ClearPositionExamples
 /-!
 # The first sentence of the headline page says something
 
-One chain with real bytes and money in every place that records some: a market's pool, insurance, trading fees and
-buffer (1 each), and a portfolio's free money (3) and locks (5). With the 12 tokens in the vault it is `Sane` and
-`VaultCovers` holds. With 11 it is still `Sane` and `VaultCovers` fails.
+One chain with real bytes and money in every place that records some: a market's pool, cross-margin buffer, trading fees
+and bankruptcy buffer (1 each), and a portfolio's free money (3) and locks (5). With the 12 tokens in the vault it is
+`Sane` and `VaultCovers` holds. With 11 it is still `Sane` and `VaultCovers` fails.
 -/
 set_option autoImplicit false
 

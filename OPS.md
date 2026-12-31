@@ -17,17 +17,17 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 24 of 24 | 4,175 | 4,237 |
-| Insurance | 9 of 9 | 993 | 1,181 |
+| Core | 24 of 24 | 4,187 | 4,265 |
+| BufferPools | 9 of 9 | 1,001 | 1,198 |
 | Governance | 10 of 10 | 816 | 714 |
-| Incentives | 14 of 14 | 1,721 | 1,209 |
-| Reward | 5 of 5 | 1,123 | 1,235 |
-| OracleAdapter, EwmaOracle | 5 of 5 | 2,055 | 1,284 |
-| PropAmm, LimitBook | 10 of 10 | 2,046 | 1,228 |
-| Conditional | 31 of 31 | 3,556 | 2,182 |
-| **All finished** | | **12,811** | **13,270** |
+| Incentives | 14 of 14 | 1,725 | 1,210 |
+| Reward | 5 of 5 | 1,124 | 1,235 |
+| OracleAdapter, EwmaOracle | 5 of 5 | 2,057 | 1,284 |
+| PropAmm, LimitBook | 10 of 10 | 2,047 | 1,228 |
+| Conditional | 31 of 31 | 3,557 | 2,182 |
+| **All finished** | | **12,830** | **13,316** |
 
-For comparison, their proofs, which nobody has to read: 195,993 lines.
+For comparison, their proofs, which nobody has to read: 196,310 lines.
 <!-- end lines -->
 
 ## The operations
@@ -70,8 +70,8 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 5 | InitPortfolio | yes | - | 058f2d7b | all |
 | Core 6 | DepositCollateral | yes | - | 058f2d7b | all |
 | Core 7 | WithdrawCollateral | yes | - | 058f2d7b | all |
-| Core 8 | DepositInsurance | yes | - | 058f2d7b | all |
-| Core 9 | WithdrawInsurance | yes | - | 058f2d7b | all |
+| Core 8 | DepositCrossMarginBuffer | yes | - | 058f2d7b | all |
+| Core 9 | WithdrawCrossMarginBuffer | yes | - | 058f2d7b | all |
 | Core 10 | RefreshLeg | yes | - | 058f2d7b | all; Works in the states of `OneOfThemWorks` |
 | Core 11 | Trade | yes, loop of calls | - | 058f2d7b | all; Works for a trade that the traders can afford (`CanTrade`) |
 | Core 12 | Liquidate | yes | - | 058f2d7b | all; Works in the states of `OneOfThemWorks` |
@@ -84,19 +84,19 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 21 | ClaimReward | yes | - | 058f2d7b | all |
 | Core 22 | SetPortfolioMatcher | yes | - | 058f2d7b | all |
 | Core 23 | TradeWithMatcher | yes, loop of calls | - | 058f2d7b | all; Works if the matcher answers well (`AnsweredTradesWork`) |
-| Core 24 | DepositBuffer | yes | - | 058f2d7b | all |
-| Core 25 | WithdrawBuffer | yes | - | 058f2d7b | all |
+| Core 24 | DepositBankruptcyBuffer | yes | - | 058f2d7b | all |
+| Core 25 | WithdrawBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Core 26 | CloseMarket | yes | - | 058f2d7b | all |
 | Core 27 | CloseEmptied | yes | - | 86970a2e | all |
-| Insurance 0 | InitPool | yes | - | 058f2d7b | all |
-| Insurance 1 | Deposit | yes | - | 058f2d7b | all |
-| Insurance 2 | Withdraw | yes | - | 058f2d7b | all |
-| Insurance 3 | CloseReceipt | yes | - | 3e858059 | all |
-| Insurance 4 | RequestWithdraw | yes | - | 058f2d7b | all |
-| Insurance 5 | CancelWithdraw | yes | - | 058f2d7b | all |
-| Insurance 6 | Forfeit | yes | - | 058f2d7b | all |
-| Insurance 7 | InitBufferPool | yes | - | 058f2d7b | all |
-| Insurance 8 | WithdrawBuffer | yes | - | 058f2d7b | all |
+| BufferPools 0 | InitPool | yes | - | 058f2d7b | all |
+| BufferPools 1 | Deposit | yes | - | 058f2d7b | all |
+| BufferPools 2 | Withdraw | yes | - | 058f2d7b | all |
+| BufferPools 3 | CloseReceipt | yes | - | 3e858059 | all |
+| BufferPools 4 | RequestWithdraw | yes | - | 058f2d7b | all |
+| BufferPools 5 | CancelWithdraw | yes | - | 058f2d7b | all |
+| BufferPools 6 | Forfeit | yes | - | 058f2d7b | all |
+| BufferPools 7 | InitBankruptcyBufferPool | yes | - | 058f2d7b | all |
+| BufferPools 8 | WithdrawBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Governance 0 | InitGovRealm | yes | - | 6a6eb3ff | all |
 | Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |

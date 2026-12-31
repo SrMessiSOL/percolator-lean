@@ -18,7 +18,7 @@ theorem small_lent : Small lent := small_of (by decide +kernel)
 theorem small_broken : Small broken := small_of (by decide +kernel)
 theorem small_cleared : Small cleared := small_of (by decide +kernel)
 
-/-! ### The insurance lends the whole gain -/
+/-! ### The cross-margin buffer lends the whole gain -/
 
 def lentMoves : List Move := [⟨market, top.market, lent.market⟩, ⟨ann, top.ann, lent.ann⟩]
 
@@ -80,8 +80,8 @@ theorem to_broken : Leads lent (refreshMetas .two) [] (settleData .close) broken
 
 /-! ### The way there -/
 
-theorem goes_buffered : Goes dep nothingYet buffered :=
-  let ⟨_, path⟩ := way_withMarket.trans way_buffered
+theorem goes_bankruptcyBacked : Goes dep nothingYet bankruptcyBacked :=
+  let ⟨_, path⟩ := way_withMarket.trans way_bankruptcyBacked
   ⟨_, path_mono (fun _ _ _ good => good.2) path⟩
 
 theorem goes_moved : Goes dep nothingYet (climbed 1010 1010 1080000) :=

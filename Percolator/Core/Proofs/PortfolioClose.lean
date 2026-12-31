@@ -68,21 +68,21 @@ theorem staysActive_iff {a : Bool} {b had n u v : UInt64} (hn : n.toNat < 2 ^ 50
   refine and_congr_right fun _ => and_congr_right fun _ => ?_
   omega
 
-/-- Closing one position. The buffer pays, the pool gets it, the position is gone. The other side keeps its units and
-    gives up its contracts only while the market stays active. -/
+/-- Closing one position. The bankruptcy buffer pays, the pool gets it, the position is gone. The other side keeps its
+    units and gives up its contracts only while the market stays active. -/
 theorem close_ok {q q' : Position} (hn : q.side.contracts.toNat < 2 ^ 50) (h : (close q).eval = .ok q') :
     let gone := contractsDown q.side q.trader.units
     let left := q.side.contracts.toNat - gone
-    let paid := min q.debt.toNat q.rest.buffer.toNat
+    let paid := min q.debt.toNat q.rest.bankruptcyBuffer.toNat
     q.rest.mayClose = true ∧ q'.trader = ⟨0, 0, 0, 0, 0, 0⟩ ∧ q'.debt.toNat = q.debt.toNat - paid ∧
-    q'.rest.buffer.toNat = q.rest.buffer.toNat - paid ∧
-    q'.pool.cash.toNat + q'.pool.insurance.toNat = q.pool.cash.toNat + q.pool.insurance.toNat + paid ∧
+    q'.rest.bankruptcyBuffer.toNat = q.rest.bankruptcyBuffer.toNat - paid ∧
+    q'.pool.cash.toNat + q'.pool.crossMarginBuffer.toNat = q.pool.cash.toNat + q.pool.crossMarginBuffer.toNat + paid ∧
     q'.pool.lent.toNat = q.pool.lent.toNat - paid ∧ q'.pool.owed = q.pool.owed ∧
-    q'.pool.insurance.toNat + q'.pool.lent.toNat = q.pool.insurance.toNat + q.pool.lent.toNat ∧
+    q'.pool.crossMarginBuffer.toNat + q'.pool.lent.toNat = q.pool.crossMarginBuffer.toNat + q.pool.lent.toNat ∧
     gone ≤ q.side.contracts.toNat ∧ q'.side.contracts.toNat = left ∧
     q'.side.units.toNat + q.trader.units.toNat = q.side.units.toNat ∧ q'.side.k = q.side.k ∧
     q'.rest.openPositions.toNat + 1 = q.rest.openPositions.toNat ∧ q'.rest.units = q.rest.units ∧
-    (q'.terms.active = true ↔ q.terms.active = true ∧ q'.rest.buffer.toNat ≠ 0 ∧
+    (q'.terms.active = true ↔ q.terms.active = true ∧ q'.rest.bankruptcyBuffer.toNat ≠ 0 ∧
       ¬ (q.side.contracts.toNat ≠ 0 ∧ TooFar left q'.side.units.toNat q.rest.units.toNat)) ∧
     q'.rest.contracts.toNat + (if q'.terms.active then gone else 0) = q.rest.contracts.toNat := by
   simp only [close, collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
@@ -95,12 +95,13 @@ theorem close_ok {q q' : Position} (hn : q.side.contracts.toNat < 2 ^ 50) (h : (
       exact congrArg UInt64.toNat (Except.ok.inj h4).symm
     · simp only [hh, decide_false, Bool.false_eq_true, ↓reduceIte] at h4 ⊢
       exact (mulDivFloor_exact h4).2.2.1
-  have m1 := least_toNat q.debt q.rest.buffer
-  have s1 := sub_toNat (a := q.rest.buffer) (b := least q.debt q.rest.buffer) (by omega)
-  have s2 := sub_toNat (a := q.debt) (b := least q.debt q.rest.buffer) (by omega)
-  have m2 := least_toNat (least q.debt q.rest.buffer) q.pool.lent
-  have s3 := sub_toNat (a := q.pool.lent) (b := least (least q.debt q.rest.buffer) q.pool.lent) (by omega)
-  have s4 := sub_toNat (a := least q.debt q.rest.buffer) (b := least (least q.debt q.rest.buffer) q.pool.lent)
+  have m1 := least_toNat q.debt q.rest.bankruptcyBuffer
+  have s1 := sub_toNat (a := q.rest.bankruptcyBuffer) (b := least q.debt q.rest.bankruptcyBuffer) (by omega)
+  have s2 := sub_toNat (a := q.debt) (b := least q.debt q.rest.bankruptcyBuffer) (by omega)
+  have m2 := least_toNat (least q.debt q.rest.bankruptcyBuffer) q.pool.lent
+  have s3 := sub_toNat (a := q.pool.lent) (b := least (least q.debt q.rest.bankruptcyBuffer) q.pool.lent) (by omega)
+  have s4 := sub_toNat (a := least q.debt q.rest.bankruptcyBuffer) (b :=
+      least (least q.debt q.rest.bankruptcyBuffer) q.pool.lent)
     (by omega)
   have a2 := (checkedAdd_exact h2).2.2
   have a3 := (checkedAdd_exact h3).2.2
@@ -110,7 +111,8 @@ theorem close_ok {q q' : Position} (hn : q.side.contracts.toNat < 2 ^ 50) (h : (
   obtain ⟨l8, -, a8⟩ := checkedSub_exact h8
   have one : (1 : UInt64).toNat = 1 := rfl
   have zero : (0 : UInt64).toNat = 0 := rfl
-  have act := staysActive_iff (a := q.terms.active) (b := q.rest.buffer - least q.debt q.rest.buffer) (u := units)
+  have act := staysActive_iff (a := q.terms.active) (b :=
+      q.rest.bankruptcyBuffer - least q.debt q.rest.bankruptcyBuffer) (u := units)
     (had := q.side.contracts) (v := q.rest.units) (n := own) (by omega)
   generalize staysActive _ _ _ _ _ _ = active at *
   intro gone left paid

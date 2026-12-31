@@ -33,14 +33,14 @@ svm_call Call (op : UInt8) accounts Accounts entry Core.program opcode op
 /-- The smaller of the takeover fee and one price step, of the value of the position. -/
 def leastOf (m : Rec.Market) (l : Rec.Leg) : Nat :=
   contractsUp l m * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat / BPS_DEN.toNat
-/-- The market stays active when the position goes and `lock` moves to the buffer: the buffer is not empty afterwards,
-    and no side is cut too far. -/
+/-- The market stays active when the position goes and `lock` moves to the bankruptcy buffer: the bankruptcy buffer is
+    not empty afterwards, and no side is cut too far. -/
 def StaysWithout (m : Rec.Market) (l : Rec.Leg) (lock : Nat) : Prop :=
   let long := l.side = SIDE_LONG
   let own := if long then m.rawBasisLong.toNat else m.rawBasisShort.toNat
   let other := if long then m.rawBasisShort.toNat else m.rawBasisLong.toNat
   let had := if long then m.oiLong.toNat else m.oiShort.toNat
-  m.buffer.toNat + lock ≠ 0 ∧ (had ≠ 0 → ¬ CutTooFar (had - contracts l m) (own - l.rawBasis.toNat) other)
+  m.bankruptcyBuffer.toNat + lock ≠ 0 ∧ (had ≠ 0 → ¬ CutTooFar (had - contracts l m) (own - l.rawBasis.toNat) other)
 
 namespace Call
 variable {op : UInt8} (r : Call op)
@@ -167,7 +167,7 @@ def LocksAreSeparate : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r
 
 /-- 5. A gain is paid at once and in full if the market is active and can pay everything that it owes. If it is active
     and cannot, I am paid what its pool holds beyond what it owes everybody else, and the rest stays booked for me
-    (`paid`). Insurance is lent only to pay in full.
+    (`paid`). The cross-margin buffer is lent only to pay in full.
     WARNING: so who is refreshed first can be paid where a later winner is not. Anybody may refresh any winner.
     `Headline`, "WHAT IS LEFT", says who can get less. -/
 def GainsPaidOrKept : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
@@ -187,21 +187,23 @@ def OnlyTheseAccounts : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ 
   r.OnlyChanges (r.portfolio.key :: r.markets.map (·.key)) ∧ r.portfolio.OnlyDataChanges ∧
   ∀ m ∈ r.markets, m.OnlyDataChanges
 
-/-- 8. In each market, exactly this happens, in this order. (a) What I pay for my loss, and what the buffer pays for the
-    part that I could not pay, first gives back lent insurance. The rest goes to the pool. (b) If my gain is paid, the
-    pool pays it. Insurance is lent only for what the pool lacks. Nothing else moves. -/
+/-- 8. In each market, exactly this happens, in this order. (a) What I pay for my loss, and what the bankruptcy buffer
+    pays for the part that I could not pay, first gives back lent cross-margin buffer. The rest goes to the pool. (b) If
+    my gain is paid, the pool pays it. The cross-margin buffer is lent only for what the pool lacks. Nothing else moves.
+    -/
 def MarketMoney : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened → ∀ l ∈ r.mine,
-  let m := r.m l; let m' := marketAt r.after l.market; let fromBuffer := min (r.missing l) m.buffer.toNat
-  let paidIn := r.loss l - r.missing l + fromBuffer
-  let givenBack := min paidIn m.insFronted.toNat
+  let m := r.m l; let m' := marketAt r.after l.market
+  let fromBankruptcyBuffer := min (r.missing l) m.bankruptcyBuffer.toNat
+  let paidIn := r.loss l - r.missing l + fromBankruptcyBuffer
+  let givenBack := min paidIn m.crossMarginLent.toNat
   let pool := m.realizedPool.toNat + (paidIn - givenBack)
   let lent := r.paid l - pool
   m'.realizedPool.toNat = pool - r.paid l ∧
-  m'.insurance.toNat + lent = m.insurance.toNat + givenBack ∧
-  m'.insFronted.toNat + givenBack = m.insFronted.toNat + lent ∧
-  (¬ r.Spent l → m'.buffer.toNat + fromBuffer = m.buffer.toNat) ∧
-  -- what is left of a thin lock goes to the buffer
-  (r.Spent l → m'.buffer.toNat = m.buffer.toNat + r.kept l) ∧
+  m'.crossMarginBuffer.toNat + lent = m.crossMarginBuffer.toNat + givenBack ∧
+  m'.crossMarginLent.toNat + givenBack = m.crossMarginLent.toNat + lent ∧
+  (¬ r.Spent l → m'.bankruptcyBuffer.toNat + fromBankruptcyBuffer = m.bankruptcyBuffer.toNat) ∧
+  -- what is left of a thin lock goes to the bankruptcy buffer
+  (r.Spent l → m'.bankruptcyBuffer.toNat = m.bankruptcyBuffer.toNat + r.kept l) ∧
   m'.totalPosPnl.toNat + l.posPnl.toNat = m.totalPosPnl.toNat + (r.gain l - r.paid l)
 
 /-- 9. A position that is not broke and not spent stays, in both calls: its market, its side and its units. Only
@@ -243,13 +245,13 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
   ∃ l' ∈ r.mine', l'.marketId = l.marketId ∧
     l'.lockedMm.toNat = min (l.lockedMm.toNat - r.loss l) (mm l (r.m l))
 
-/-- 13. What the others in the market of a closed position notice. The buffer pays first (sentence 8). The rest is
-    missing when the market pays its winners. The other side keeps its units, but in an active market its contracts
-    fall by as many as were closed. If the buffer is empty afterwards, or a side is cut too far, the market winds
-    down, for no other reason, and then only my side falls. A wind-down that starts here is dated
+/-- 13. What the others in the market of a closed position notice. The bankruptcy buffer pays first (sentence 8). The
+    rest is missing when the market pays its winners. The other side keeps its units, but in an active market its
+    contracts fall by as many as were closed. If the bankruptcy buffer is empty afterwards, or a side is cut too far,
+    the market winds down, for no other reason, and then only my side falls. A wind-down that starts here is dated
     with this slot; one that had started keeps its date. A side that had no contract before cannot be cut further.
-    Closing one of its positions can still cost the buffer, and only an empty buffer ends the market then. Prices and
-    the market's rules stay.
+    Closing one of its positions can still cost the bankruptcy buffer, and only an empty bankruptcy buffer ends the
+    market then. Prices and the market's rules stay.
     WARNING: if the closed position held every contract of its side, the holders of the other side are out too. Their
     units are worth nothing, and the market takes no new position until every one of them is cleared (`ClearPosition`,
     anybody may). -/
@@ -260,7 +262,7 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
   OnlyMoneyAndSides m m' ∧ m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
   (m'.status = m.status ∨ m'.status = STATUS_WINDDOWN) ∧
   m'.windDownSlot = (if m.status = STATUS_ACTIVE ∧ m'.status = STATUS_WINDDOWN then r.c.slot else m.windDownSlot) ∧
-  (m'.status = STATUS_WINDDOWN ↔ m.status = STATUS_WINDDOWN ∨ m'.buffer = 0 ∨
+  (m'.status = STATUS_WINDDOWN ↔ m.status = STATUS_WINDDOWN ∨ m'.bankruptcyBuffer = 0 ∨
     (if long then m.oiLong else m.oiShort) ≠ 0 ∧
       CutTooFar (m.oiLong.toNat - contracts l m) own.toNat other.toNat) ∧
   m'.rawBasisLong.toNat = m.rawBasisLong.toNat - (if long then l.rawBasis.toNat else 0) ∧

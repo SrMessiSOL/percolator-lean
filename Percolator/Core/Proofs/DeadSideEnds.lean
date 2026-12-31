@@ -36,7 +36,7 @@ theorem worthless {l : Rec.Leg} {m : Rec.Market} (none : NoContracts m) (units :
 /-! ### One call -/
 
 /-- A refresh or Op 12 leaves a market without contracts without contracts, and it winds down only
-with an empty buffer. -/
+with an empty bankruptcy buffer. -/
 theorem stays_or_winds {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isClose) (h : r.Happened)
     (mkt : Pubkey) (is : MarketOf r.c r.pid r.dex.key mkt) (none : NoContracts (marketAt r.c mkt)) :
     NoContracts (marketAt r.after mkt) ∨ WindsDown r.after mkt := by
@@ -274,14 +274,16 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
       rw [outside vault notVault]
     have market : owedBy r.after pid dex mkt = owedBy c pid dex mkt := by
       refine (ite_eq_left ((marketIff mkt).mpr is)).trans (Eq.trans ?_ (ite_eq_left is).symm)
-      change (marketAt r.after mkt).realizedPool.toNat + (marketAt r.after mkt).insurance.toNat +
-        (marketAt r.after mkt).rewardAccrued.toNat + (marketAt r.after mkt).buffer.toNat = _
+      change (marketAt r.after mkt).realizedPool.toNat + (marketAt r.after mkt).crossMarginBuffer.toNat +
+        (marketAt r.after mkt).rewardAccrued.toNat + (marketAt r.after mkt).bankruptcyBuffer.toNat = _
       rw [show (marketAt r.after mkt).realizedPool = (marketAt c mkt).realizedPool from
           (congrArg (·.realizedPool) shape :),
-        show (marketAt r.after mkt).insurance = (marketAt c mkt).insurance from (congrArg (·.insurance) shape :),
+        show (marketAt r.after mkt).crossMarginBuffer =
+            (marketAt c mkt).crossMarginBuffer from (congrArg (·.crossMarginBuffer) shape :),
         show (marketAt r.after mkt).rewardAccrued = (marketAt c mkt).rewardAccrued from
           (congrArg (·.rewardAccrued) shape :),
-        show (marketAt r.after mkt).buffer = (marketAt c mkt).buffer from (congrArg (·.buffer) shape :)]
+        show (marketAt r.after mkt).bankruptcyBuffer =
+            (marketAt c mkt).bankruptcyBuffer from (congrArg (·.bankruptcyBuffer) shape :)]
     have one : ∀ d : Chain, PortfolioOf d pid dex p → owedBy d pid dex p = Headline.money d p := fun d x =>
       (Booked.owedBy_portfolio x).trans (ite_eq_left rfl)
     simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at books

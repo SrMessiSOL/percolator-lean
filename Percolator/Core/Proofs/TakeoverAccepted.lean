@@ -420,8 +420,8 @@ theorem market_written {d : ByteArray} (size : d.size = 472) (marker : byteArray
       byteArrayReadU32 d' 0 = Rec.Market.marker := by
   intro d'
   let ps : List Rec.Market.Put := [.oiLong b.long.contracts, .rawBasisLong b.long.units, .oiShort b.short.contracts,
-    .rawBasisShort b.short.units, .realizedPool b.pool.cash, .insurance b.pool.insurance,
-    .totalPosPnl b.pool.owed, .insFronted b.pool.lent, .activeLegs b.openLegs, .rewardAccrued b.fees,
+    .rawBasisShort b.short.units, .realizedPool b.pool.cash, .crossMarginBuffer b.pool.crossMarginBuffer,
+    .totalPosPnl b.pool.owed, .crossMarginLent b.pool.lent, .activeLegs b.openLegs, .rewardAccrued b.fees,
     .premiumEwma b.premium, .premiumSlot b.premiumSlot, .fundingOwed b.fundingOwed]
   have is : d' = Words.put d (Rec.Market.set ps).words := by
     change OfferCall.put d 0 (Impl.TradeRecords.bookWords b) = _

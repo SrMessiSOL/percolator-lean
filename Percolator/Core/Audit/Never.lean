@@ -19,16 +19,16 @@ def vaultOf (c : Chain) (dex : Pubkey) : Pubkey := (dexAt c dex).vaultPda
 def Next (dep : Deployment) (dex : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
   Reached Percolator.Core.program dep c ∧ DexOf c dep.progId dex ∧ EntryStep dep c e c'
 
-/-- What the signers may take out, from the accounts of the call: an owner what their portfolio gives up; the insurance,
-    buffer and reward key what their own pot of a market gives up. -/
+/-- What the signers may take out, from the accounts of the call: an owner what their portfolio gives up; the
+    cross-margin buffer, bankruptcy buffer and reward key what their own pot of a market gives up. -/
 def signedAway (c c' : Chain) (pid dex : Pubkey) (sg : List Pubkey) (k : Pubkey) : Nat :=
   if PortfolioOf c pid dex k then
     if (portfolioAt c k).owner ∈ sg then owedBy c pid dex k - owedBy c' pid dex k else 0
   else if MarketOf c pid dex k then
     let m := marketAt c k
     let m' := marketAt c' k
-    (if m.insuranceAuth ∈ sg then m.insurance.toNat - m'.insurance.toNat else 0) +
-    (if m.bufferAuth ∈ sg then m.buffer.toNat - m'.buffer.toNat else 0) +
+    (if m.crossMarginBufferAuth ∈ sg then m.crossMarginBuffer.toNat - m'.crossMarginBuffer.toNat else 0) +
+    (if m.bankruptcyBufferAuth ∈ sg then m.bankruptcyBuffer.toNat - m'.bankruptcyBuffer.toNat else 0) +
     (if m.rewardRecipient ∈ sg then m.rewardAccrued.toNat - m'.rewardAccrued.toNat else 0)
   else 0
 
@@ -44,11 +44,11 @@ def VaultFallsOnlyForSigners : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c 
     `reserved` is bytes without meaning. -/
 def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   status := b.status, markPrice := b.markPrice, lastOracleSlot := b.lastOracleSlot, realizedPool := b.realizedPool,
-  insurance := b.insurance, totalPosPnl := b.totalPosPnl, oiLong := b.oiLong, oiShort := b.oiShort,
+  crossMarginBuffer := b.crossMarginBuffer, totalPosPnl := b.totalPosPnl, oiLong := b.oiLong, oiShort := b.oiShort,
   rawBasisLong := b.rawBasisLong, rawBasisShort := b.rawBasisShort,
   kLong := b.kLong, kShort := b.kShort, resolvedNum := b.resolvedNum, resolvedDen := b.resolvedDen,
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
-  insFronted := b.insFronted, buffer := b.buffer, reserved := b.reserved,
+  crossMarginLent := b.crossMarginLent, bankruptcyBuffer := b.bankruptcyBuffer, reserved := b.reserved,
   premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed,
   remLong := b.remLong, remShort := b.remShort, windDownSlot := b.windDownSlot }
 
@@ -73,8 +73,8 @@ def NumbersAreNew : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chai
 
 /-- Resolved, with no open position and nothing left in any pot. -/
 def Ended (m : Rec.Market) : Prop :=
-  m.status = STATUS_RESOLVED ∧ m.activeLegs = 0 ∧ m.totalPosPnl = 0 ∧ m.realizedPool = 0 ∧ m.insurance = 0 ∧
-  m.buffer = 0 ∧ m.rewardAccrued = 0
+  m.status = STATUS_RESOLVED ∧ m.activeLegs = 0 ∧ m.totalPosPnl = 0 ∧ m.realizedPool = 0 ∧ m.crossMarginBuffer = 0 ∧
+  m.bankruptcyBuffer = 0 ∧ m.rewardAccrued = 0
 
 /-- **2d. A market stays, with its rules and keys, until it has ended.** Its status only moves forward: active,
     winding down, resolved, and never further. So no operation changes a key or a rule, and a market goes only when
@@ -155,14 +155,15 @@ def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubke
   Next dep dex c e c' → PortfolioOf c' dep.progId dex p → Grew c c' p →
   PortfolioOf c dep.progId dex p ∧ Consented c p e
 
-/-- **7. A market lends no more of its insurance than its limit.** Whenever what it has lent grows, it is afterwards at
-    most `maxFrontBps` of what lies there and what is lent. Also in a market without an insurance key. -/
+/-- **7. A market lends no more of its cross-margin buffer than its limit.** Whenever what it has lent grows, it is
+    afterwards at most `maxFrontBps` of what lies there and what is lent. Also in a market without a cross-margin buffer
+    key. -/
 def LendsOnlyUpToTheLimit : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
-  (marketAt c k).insFronted.toNat < (marketAt c' k).insFronted.toNat →
+  (marketAt c k).crossMarginLent.toNat < (marketAt c' k).crossMarginLent.toNat →
   let m := marketAt c' k
-  m.insFronted.toNat ≤
-    min (m.insurance.toNat + m.insFronted.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
+  m.crossMarginLent.toNat ≤
+    min (m.crossMarginBuffer.toNat + m.crossMarginLent.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
 
 /-- **8. Prices move only in a price update.** A market's price, the slot of that price, and the two indices that count
     the gains, losses and funding of its sides change only in Op 4, while the market is active, and only if its price

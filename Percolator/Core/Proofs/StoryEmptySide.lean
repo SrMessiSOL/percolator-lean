@@ -5,8 +5,8 @@ import Percolator.Core.Proofs.StoryCrashEnd
 # Another end: a market without contracts
 
 As in the crash, the price rises and nobody is refreshed, but it stops at 1.65. Bob has lost 650 dollars and has 609.
-Anybody closes his position, and the buffer pays the missing 41 of its 100. So the market stays active. Nobody has a
-contract now, but Ann still has all her units, so the market takes no new position until hers is cleared.
+Anybody closes his position, and the bankruptcy buffer pays the missing 41 of its 100. So the market stays active.
+Nobody has a contract now, but Ann still has all her units, so the market takes no new position until hers is cleared.
 `Exit.MarketOpensAgain` asks nothing more there, so at most two calls that nobody signs do that (`opensAgain`).
 -/
 set_option autoImplicit false
@@ -18,7 +18,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 /-- The last price is 1.65. -/
 def halted : World := climbed 1022 1022 1650000
 
-/-- Op 12: Bob is broke, and his position is closed. The buffer has 59 dollars left. -/
+/-- Op 12: Bob is broke, and his position is closed. The bankruptcy buffer has 59 dollars left. -/
 def emptied : World := { halted with
     market := marketOf 1 [(280, 1650000), (288, 1022), (296, 2 ^ 62), (304, 2 ^ 62 + 16500000000),
       (312, 2 ^ 62 - 16500000000), (336, 1000000000), (352, 1), (360, 650000000), (368, 1600000000), (392, 59000000),
@@ -66,12 +66,12 @@ theorem to_emptied : Leads halted (refreshMetas .two) [] (settleData .close) emp
 theorem goes_emptied : Goes dep nothingYet emptied := goes_halted.leads to_emptied
 
 /-- **A history reaches a market without contracts in which units are left.** It is active, its price is young and its
-buffer is not empty. -/
+bankruptcy buffer is not empty. -/
 theorem noContractsLeft : Reached Percolator.Core.program dep (chain emptied) ∧ DexOf (chain emptied) program dex ∧
     MarketOf (chain emptied) program dex market ∧
     let m := marketAt (chain emptied) market
     m.status = STATUS_ACTIVE ∧ Young (chain emptied) m ∧ m.oiLong = 0 ∧ m.oiShort = 0 ∧
-    m.rawBasisLong = 1000000000 ∧ m.rawBasisShort = 0 ∧ m.buffer = 59000000 := by
+    m.rawBasisLong = 1000000000 ∧ m.rawBasisShort = 0 ∧ m.bankruptcyBuffer = 59000000 := by
   refine ⟨goes_emptied.reached, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · unfold DexOf
     decide +kernel

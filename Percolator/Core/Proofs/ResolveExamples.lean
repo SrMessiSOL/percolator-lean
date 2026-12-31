@@ -56,7 +56,7 @@ theorem resolve_accepts : resolveCall.ok := by
 /-! ### Op 17: a gain of 5, for which the pool has 4. The owner gets 4. -/
 def ended : ChainAcct := record (key 11) Rec.Market.size
   [(0, Rec.Market.marker.toUInt64), (Rec.Market.totalPosPnlOff, 5), (Rec.Market.realizedPoolOff, 4),
-    (Rec.Market.resolvedNumOff, 4), (Rec.Market.resolvedDenOff, 5), (Rec.Market.insuranceAuthOff, 9)]
+    (Rec.Market.resolvedNumOff, 4), (Rec.Market.resolvedDenOff, 5), (Rec.Market.crossMarginBufferAuthOff, 9)]
   [(Rec.Market.statusOff, STATUS_RESOLVED)]
 def winner : ChainAcct := record (key 12) Rec.Portfolio.accountSize
   [(0, Rec.Portfolio.marker.toUInt64), (Rec.Portfolio.size + Rec.Leg.posPnlOff, 5),

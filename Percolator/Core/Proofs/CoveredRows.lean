@@ -100,8 +100,8 @@ theorem deposit_quiet (kind : Audit.PayIn.Goal) : QuietStep kind.op :=
       | portfolio =>
         rw [here]
         exact .places fun j within => legs rfl j within
-      | insurance => exact absurd here (not_size is takes.1.2.2.1 sizes.2.1)
-      | buffer => exact absurd here (not_size is takes.1.2.2.1 sizes.2.1)
+      | crossMarginBuffer => exact absurd here (not_size is takes.1.2.2.1 sizes.2.1)
+      | bankruptcyBuffer => exact absurd here (not_size is takes.1.2.2.1 sizes.2.1)
     · exact absurd here (not_size is moves.source.2.1 sizes.1)
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)⟩
 
@@ -308,8 +308,8 @@ theorem quietSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, op ≠ IxOp.r
     | exact newPfl_quiet
     | exact deposit_quiet .portfolio
     | exact withdraw_quiet
-    | exact deposit_quiet .insurance
-    | exact potPayout_quiet .insurance
+    | exact deposit_quiet .crossMarginBuffer
+    | exact potPayout_quiet .crossMarginBuffer
     | exact clear_quiet
     | exact windDown_quiet
     | exact resolve_quiet
@@ -318,8 +318,8 @@ theorem quietSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, op ≠ IxOp.r
     | exact closeEmptied_quiet
     | exact potPayout_quiet .reward
     | exact matcher_quiet
-    | exact deposit_quiet .buffer
-    | exact potPayout_quiet .buffer
+    | exact deposit_quiet .bankruptcyBuffer
+    | exact potPayout_quiet .bankruptcyBuffer
     | exact closeMarket_quiet
 
 /-- A new row of the table makes this fail until it has its own. -/

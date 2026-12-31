@@ -2,7 +2,7 @@
 
 The four program artifacts are checked against programs.json.
 SPL creates the mints and wallets. Only Incentives issues COIN, beginning
-with the first completed insurance epoch. No synthetic account writes.
+with the first completed cross-margin buffer epoch. No synthetic account writes.
 """
 import json
 import unittest
@@ -155,9 +155,9 @@ class ConditionalBank(unittest.TestCase):
         self.vm, self.keys = LiteSVM(), {}
         self.payer, self.dao, self.alice, self.bob = [self.key() for _ in range(4)]
         self.assertIsInstance(self.vm.airdrop(self.payer, 1_000_000_000), TransactionMetadata)
-        self.ins, self.inc = Pubkey.new_unique(), Pubkey.new_unique()
+        self.buffer_pools, self.inc = Pubkey.new_unique(), Pubkey.new_unique()
         self.load_pinned(CORE, "percolator.so")
-        self.load_pinned(self.ins, "insurance_module.so")
+        self.load_pinned(self.buffer_pools, "buffer_pools.so")
         self.load_pinned(self.inc, "incentives_module.so")
         self.load_pinned(PROGRAM, "conditional.so")
         self.period = PERIOD
@@ -178,8 +178,8 @@ class ConditionalBank(unittest.TestCase):
         self.create(88, key=self.dao)
         self.realm = self.dao
         self.assertEqual(self.supply(), 0)
-        self.insurance_receipt = self._insurance_receipt()
-        self.distributor, self.target = self._first_claim(self.insurance_receipt)
+        self.cross_margin_receipt = self._cross_margin_receipt()
+        self.distributor, self.target = self._first_claim(self.cross_margin_receipt)
         self.length, self.origin, self.delay = unpack_from("<3Q", self.data(self.distributor), 128)
         self.genesis = self.origin
         self.assertEqual(self.data(self.distributor)[40:104], bytes(PROGRAM) + bytes(self.realm))
@@ -202,10 +202,10 @@ class ConditionalBank(unittest.TestCase):
         self.send(Instruction(CORE, bytes(2), [
             meta(self.dex, "sw"), meta(self.payer, "sw"), meta(self.quote), meta(self.vault, "w"),
             meta(TOKEN), meta(SYSTEM)]))
-        self.insurance = address(self.ins, b"insp", self.market, bytes(8), bytes(8))
-        self.buffer = address(self.ins, b"bufp", self.market, bytes(8), bytes(8))
+        self.cross_margin = address(self.buffer_pools, b"insp", self.market, bytes(8), bytes(8))
+        self.bankruptcy_buffer = address(self.buffer_pools, b"bufp", self.market, bytes(8), bytes(8))
         terms = pack("<B10Q", 2, 1000, 500, 50, 20, 75, 10**12, 50, 1, 0, 10_000)
-        terms += bytes(self.reward) + bytes(self.insurance) + bytes(self.buffer) + bytes(self.payer)
+        terms += bytes(self.reward) + bytes(self.cross_margin) + bytes(self.bankruptcy_buffer) + bytes(self.payer)
         # Same test value as upstream Terms::new. The market creator chooses this on chain.
         terms += pack("<Q", 0)
         self.assertEqual(len(terms), 217)
@@ -213,14 +213,14 @@ class ConditionalBank(unittest.TestCase):
             meta(self.dex, "w"), meta(self.market, "sw"), meta(self.quote), meta(self.payer)]))
         self.assertEqual(self.data(self.market)[80:112], bytes(self.reward))
 
-    def _insurance_receipt(self):
-        self.send(Instruction(self.ins, pack("<B2Q", 0, 0, 0), [
-            meta(self.insurance, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
+    def _cross_margin_receipt(self):
+        self.send(Instruction(self.buffer_pools, pack("<B2Q", 0, 0, 0), [
+            meta(self.cross_margin, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
             meta(self.quote), meta(CORE), meta(SYSTEM)]))
-        receipt = self.create(128, self.ins)
+        receipt = self.create(128, self.buffer_pools)
         funds = self.wallet(self.quote, self.alice, 100_000)
-        self.send(Instruction(self.ins, pack("<B2Q", 1, 100_000, 1), [
-            meta(self.insurance, "w"), meta(receipt, "sw"), meta(self.alice, "s"),
+        self.send(Instruction(self.buffer_pools, pack("<B2Q", 1, 100_000, 1), [
+            meta(self.cross_margin, "w"), meta(receipt, "sw"), meta(self.alice, "s"),
             meta(self.dex, "w"), meta(self.market, "w"), meta(funds, "w"), meta(self.quote),
             meta(self.vault, "w"), meta(TOKEN), meta(CORE)]))
         self.assertEqual(self.data(receipt)[:4], b"INSR")
@@ -234,13 +234,13 @@ class ConditionalBank(unittest.TestCase):
         self.send(Instruction(TOKEN, bytes([6, 0, 1]) + bytes(auth),
                               [meta(self.coin, "w"), meta(self.dao, "s")]))
         self.assertEqual(Mint.from_bytes(self.data(self.coin)).mint_authority, auth)
-        # The first insurance target receives 10k atoms per epoch in these fixtures.
+        # The first cross-margin buffer target receives 10k atoms per epoch in these fixtures.
         schedule = pack("<B6Q", 0, 12_500, 0, 12_500, 32, 5, 2)
         self.send(Instruction(self.inc, schedule + bytes(PROGRAM) + bytes(self.dao),
                               [meta(cfg, "sw"), meta(self.coin), meta(auth)]))
-        target = address(self.inc, b"inct", cfg, self.insurance)
-        self.send(Instruction(self.inc, pack("<BB32sQB", 5, 1, bytes(self.ins), 8_000, 1), [
-            meta(cfg, "sw"), meta(target, "w"), meta(self.payer, "sw"), meta(SYSTEM), meta(self.insurance)]))
+        target = address(self.inc, b"inct", cfg, self.cross_margin)
+        self.send(Instruction(self.inc, pack("<BB32sQB", 5, 1, bytes(self.buffer_pools), 8_000, 1), [
+            meta(cfg, "sw"), meta(target, "w"), meta(self.payer, "sw"), meta(SYSTEM), meta(self.cross_margin)]))
         start = self.word(cfg, 136)
         epoch = address(self.inc, b"incp", target, bytes(8))
         self.send(Instruction(self.inc, pack("<BQ", 1, 0), [
@@ -348,7 +348,7 @@ class ConditionalBank(unittest.TestCase):
         deadline = self.vm.get_clock().slot + self.period
         payload = pack("<BBQ", kind, 2 if kind == ADD_TARGET else 1, value)
         self.send(self.ix(7, [meta(self.realm, "w"), meta(proposal, "sw"), meta(self.coin)],
-                          payload + bytes(target) + bytes(self.ins)))
+                          payload + bytes(target) + bytes(self.buffer_pools)))
         raw = self.data(proposal)
         self.assertEqual(raw[:6], b"GVRP" + bytes([0, kind]))
         self.assertEqual(raw[8:40], bytes(self.realm))

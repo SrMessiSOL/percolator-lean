@@ -234,12 +234,12 @@ theorem clear_market (r : Audit.ClearPosition.Call) (happ : r.Happened) {vault :
   have mktAfter : MarketOf r.after r.pid r.dex r.mkt.key := market'
   have market : owedBy r.after r.pid r.dex r.mkt.key = owedBy r.c r.pid r.dex r.mkt.key := by
     refine (ite_eq_left mktAfter).trans (Eq.trans ?_ (ite_eq_left isM).symm)
-    change (marketAt r.after r.mkt.key).realizedPool.toNat + (marketAt r.after r.mkt.key).insurance.toNat +
-      (marketAt r.after r.mkt.key).rewardAccrued.toNat + (marketAt r.after r.mkt.key).buffer.toNat = _
+    change (marketAt r.after r.mkt.key).realizedPool.toNat + (marketAt r.after r.mkt.key).crossMarginBuffer.toNat +
+      (marketAt r.after r.mkt.key).rewardAccrued.toNat + (marketAt r.after r.mkt.key).bankruptcyBuffer.toNat = _
     rw [m', m, show r.m'.realizedPool = r.m.realizedPool from (congrArg (·.realizedPool) shape :),
-      show r.m'.insurance = r.m.insurance from (congrArg (·.insurance) shape :),
+      show r.m'.crossMarginBuffer = r.m.crossMarginBuffer from (congrArg (·.crossMarginBuffer) shape :),
       show r.m'.rewardAccrued = r.m.rewardAccrued from (congrArg (·.rewardAccrued) shape :),
-      show r.m'.buffer = r.m.buffer from (congrArg (·.buffer) shape :)]
+      show r.m'.bankruptcyBuffer = r.m.bankruptcyBuffer from (congrArg (·.bankruptcyBuffer) shape :)]
   have one : ∀ d : Chain, PortfolioOf d r.pid r.dex r.pfl.key →
       owedBy d r.pid r.dex r.pfl.key = Headline.money d r.pfl.key := fun d x =>
     (Booked.owedBy_portfolio x).trans (ite_eq_left rfl)

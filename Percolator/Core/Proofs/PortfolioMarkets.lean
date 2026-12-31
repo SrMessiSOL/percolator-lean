@@ -14,13 +14,15 @@ open Percolator.Core.Impl.PortfolioWalk (Written poolWords refresh)
 
 /-- The market `m` with the money `p`. -/
 def withPool (m : Rec.Market) (p : Pool) : Rec.Market :=
-  { m with realizedPool := p.cash, insurance := p.insurance, totalPosPnl := p.owed, insFronted := p.lent }
+  { m with realizedPool := p.cash, crossMarginBuffer := p.crossMarginBuffer,
+           totalPosPnl := p.owed, crossMarginLent := p.lent }
 
 /-- The four words of the refresh change only the market's money. -/
 theorem market_pool {d : ByteArray} (size : d.size = Rec.Market.size.toNat) (w : Written) :
     Rec.Market.readBytes (put d (poolWords w .nil).words) =
-      withPool (Rec.Market.readBytes d) ⟨w.cash, w.insurance, w.owed, w.lent⟩ :=
-  set_market size [.realizedPool w.cash, .insurance w.insurance, .totalPosPnl w.owed, .insFronted w.lent] rfl
+      withPool (Rec.Market.readBytes d) ⟨w.cash, w.crossMarginBuffer, w.owed, w.lent⟩ :=
+  set_market size [.realizedPool w.cash, .crossMarginBuffer w.crossMarginBuffer, .totalPosPnl w.owed,
+      .crossMarginLent w.lent] rfl
 
 /-- If the market reads the same afterwards, not a single byte has changed. -/
 theorem market_still {d : ByteArray} (size : d.size = Rec.Market.size.toNat) {w : Written}
@@ -28,15 +30,16 @@ theorem market_still {d : ByteArray} (size : d.size = Rec.Market.size.toNat) {w 
     put d (poolWords w .nil).words = d := by
   rw [market_pool size] at same
   refine put_still fun x m => ?_
-  change x ∈ [(Rec.Market.realizedPoolOff, w.cash), (Rec.Market.insuranceOff, w.insurance), (Rec.Market.totalPosPnlOff,
+  change x ∈ [(Rec.Market.realizedPoolOff, w.cash), (Rec.Market.crossMarginBufferOff, w.crossMarginBuffer),
+      (Rec.Market.totalPosPnlOff,
     w.owed),
-    (Rec.Market.insFrontedOff, w.lent)] at m
+    (Rec.Market.crossMarginLentOff, w.lent)] at m
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl
   · exact congrArg Rec.Market.realizedPool same
-  · exact congrArg Rec.Market.insurance same
+  · exact congrArg Rec.Market.crossMarginBuffer same
   · exact congrArg Rec.Market.totalPosPnl same
-  · exact congrArg Rec.Market.insFronted same
+  · exact congrArg Rec.Market.crossMarginLent same
 
 variable {entry : Ptr → SolanaM Unit} {op : UInt8}
 

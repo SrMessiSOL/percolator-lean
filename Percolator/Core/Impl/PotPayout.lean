@@ -7,11 +7,11 @@ import Percolator.Records
 import Percolator.Core.Impl.Settle
 
 /-!
-# Core Op 9 `WithdrawInsurance` and Op 25 `WithdrawBuffer`: the key of a pot takes money out of it
+# Core Op 9 `WithdrawCrossMarginBuffer` and Op 25 `WithdrawBankruptcyBuffer`: the key of a pot takes money out of it
 
 One handler for both; the pot is which key and which sum of the market. The dex is only read.
-While a market is not resolved, insurance that it needs to pay the gains it owes cannot leave.
-While positions are open, the buffer cannot fall below the market's share of what they are worth.
+While a market is not resolved, cross-margin buffer that it needs to pay the gains it owes cannot leave.
+While positions are open, the bankruptcy buffer cannot fall below the market's share of what they are worth.
 -/
 set_option autoImplicit false
 
@@ -26,9 +26,10 @@ accounts PotPayout := dex, mkt, auth, dest, mint, vault, token
 
 /-- What the rules of the pots read. Each pot fills its own words. -/
 structure Backing where
-  /-- Insurance: what the gains of the market need, what it owes, and what it has to pay them (`Settle.poolFunds`). -/
+  /-- Cross-margin buffer: what the gains of the market need, what it owes, and what it has to pay them
+      (`Settle.poolFunds`). -/
   (lendBps cash owed lent : UInt64 := 0)
-  /-- Buffer: the price, the contracts of both sides, and the share of their value that stays. -/
+  /-- Bankruptcy buffer: the price, the contracts of both sides, and the share of their value that stays. -/
   (mark longs shorts stayBps : UInt64 := 0)
 
 /-- What the instruction reads. -/
@@ -37,21 +38,21 @@ structure Seen where
   (decimals bump : UInt8)
   (backing : Backing)
 
-/-- What the market can pay winners with `insurance` in it. -/
-@[inline] def funds (v : Seen) (insurance : UInt64) : Scalar UInt64 :=
+/-- What the market can pay winners with `crossMarginBuffer` in it. -/
+@[inline] def funds (v : Seen) (crossMarginBuffer : UInt64) : Scalar UInt64 :=
   let b := v.backing
-  Settle.poolFunds ⟨0, 0, 0, 0, b.lendBps, false⟩ ⟨b.cash, insurance, b.owed, b.lent⟩
+  Settle.poolFunds ⟨0, 0, 0, 0, b.lendBps, false⟩ ⟨b.cash, crossMarginBuffer, b.owed, b.lent⟩
 
 /-! How much has to stay in a pot: each pot has its own rule, which refuses a `rest` that is too small. -/
 
-/-- Insurance: what the market can pay toward the gains it owes does not fall. -/
-@[inline] def insuranceStays (v : Seen) (rest : UInt64) : Scalar Unit := do
+/-- Cross-margin buffer: what the market can pay toward the gains it owes does not fall. -/
+@[inline] def crossMarginBufferStays (v : Seen) (rest : UInt64) : Scalar Unit := do
   let before ← funds v v.held
   let after ← funds v rest
   Scalar.require (Settle.least v.backing.owed before <= after) PErr.insufficientFunds
 
-/-- Buffer: the market's share of what the open positions of the larger side are worth, rounded up. -/
-@[inline] def bufferStays (v : Seen) (rest : UInt64) : Scalar Unit := do
+/-- Bankruptcy buffer: the market's share of what the open positions of the larger side are worth, rounded up. -/
+@[inline] def bankruptcyBufferStays (v : Seen) (rest : UInt64) : Scalar Unit := do
   let b := v.backing
   let need ← Settle.shareOfValue b.mark (Settle.greatest b.longs b.shorts) b.stayBps
   Scalar.require (need <= rest) PErr.insufficientFunds
@@ -109,29 +110,29 @@ open PotPayout in
   after    := splAfter payment
 
 open PotPayout in
-/-- The insurance stands behind the gains of its market until it is resolved. -/
-@[inline] def insured : Query (Fin PotPayout.count) 9 Backing := do
+/-- The cross-margin buffer stands behind the gains of its market until it is resolved. -/
+@[inline] def crossMarginBacked : Query (Fin PotPayout.count) 9 Backing := do
   let status ← Market.q.status mkt
   let owed ← Market.q.totalPosPnl mkt
   return { lendBps := (← Market.q.maxFrontBps mkt).toUInt64, cash := ← Market.q.realizedPool mkt,
-           owed := if status == STATUS_RESOLVED then 0 else owed, lent := ← Market.q.insFronted mkt }
+           owed := if status == STATUS_RESOLVED then 0 else owed, lent := ← Market.q.crossMarginLent mkt }
 
 open PotPayout in
-/-- The buffer stands behind the open positions of its market. -/
-@[inline] def buffered : Query (Fin PotPayout.count) 9 Backing := do
+/-- The bankruptcy buffer stands behind the open positions of its market. -/
+@[inline] def bankruptcyBacked : Query (Fin PotPayout.count) 9 Backing := do
   return { mark := ← Market.q.markPrice mkt, longs := ← Market.q.oiLong mkt, shorts := ← Market.q.oiShort mkt,
-           stayBps := ← Market.q.minBufferBps mkt }
+           stayBps := ← Market.q.minBankruptcyBufferBps mkt }
 
 open PotPayout in
-@[inline] def insurance (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
-  withdraw IxOp.withdrawInsurance (keyIsZero (Market.q.insuranceAuth mkt))
-    (same (Market.q.insuranceAuth mkt) (.account auth)) (Market.q.insurance mkt)
-    insured insuranceStays (fun v => Market.set [.insurance v]) now
+@[inline] def crossMarginBuffer (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
+  withdraw IxOp.withdrawCrossMarginBuffer (keyIsZero (Market.q.crossMarginBufferAuth mkt))
+    (same (Market.q.crossMarginBufferAuth mkt) (.account auth)) (Market.q.crossMarginBuffer mkt)
+    crossMarginBacked crossMarginBufferStays (fun v => Market.set [.crossMarginBuffer v]) now
 
 open PotPayout in
-@[inline] def buffer (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
-  withdraw IxOp.withdrawBuffer (keyIsZero (Market.q.bufferAuth mkt))
-    (same (Market.q.bufferAuth mkt) (.account auth)) (Market.q.buffer mkt)
-    buffered bufferStays (fun v => Market.set [.buffer v]) now
+@[inline] def bankruptcyBuffer (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
+  withdraw IxOp.withdrawBankruptcyBuffer (keyIsZero (Market.q.bankruptcyBufferAuth mkt))
+    (same (Market.q.bankruptcyBufferAuth mkt) (.account auth)) (Market.q.bankruptcyBuffer mkt)
+    bankruptcyBacked bankruptcyBufferStays (fun v => Market.set [.bankruptcyBuffer v]) now
 
 end Percolator.Core.Impl.PotPayout

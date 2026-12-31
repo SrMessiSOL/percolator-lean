@@ -26,14 +26,15 @@ a gain goes nowhere else says each operation's page: `PortfolioText.GainsPaidOrK
 `ClosesExactlyWhatGoes` (Ops 10, 12), `BothGainsOrNone` (trades), a takeover and a clearing leave every
 unpaid gain (Ops 15, 13).
 
-**4. The buffer.** What your market's buffer holds, up to what the open positions ask of it (`bufferAsks`, on the page
-`Audit/Positions.lean`), falls only when a broke position is closed (by how much: `Headline` 4a), or as the positions
-become smaller or cheaper. (`BufferStays`, until the market is resolved.) NOT PROMISED: that the buffer is large
-enough, or that it keeps up when positions open or the price rises. A market with the share 0 asks nothing.
+**4. The bankruptcy buffer.** What your market's bankruptcy buffer holds, up to what the open positions ask of it
+(`bankruptcyBufferAsks`, on the page `Audit/Positions.lean`), falls only when a broke position is closed (by how much:
+`Headline` 4a), or as the positions become smaller or cheaper. (`BankruptcyBufferStays`, until the market is resolved.)
+NOT PROMISED: that the bankruptcy buffer is large enough, or that it keeps up when positions open or the price rises. A
+market with the share 0 asks nothing.
 
 NOT PROMISED: that you never fall below the initial margin later, by a price move or by your own losses. NOT PROMISED:
 that the share of your gain that counts as margin stays. When the market comes to owe others more, your share of the
-same money is smaller. A market that is resolved pays no insurance to winners.
+same money is smaller. A market that is resolved pays no cross-margin buffer to winners.
 At the largest number (18 trillion dollars) a gain that no longer fits is dropped; `paid` can then count it. -/
 set_option autoImplicit false
 
@@ -101,25 +102,25 @@ def LockStays : Prop := ∀ (dep : Deployment) (dex k p : Pubkey) (floor : Nat) 
   Tallied dep (NotSmaller dep.progId dex k p floor) (fun a b => lockLoss a b k p) c gone c' →
   min (lockIn c k p) floor ≤ lockIn c' k p + gone
 
-/-- The same market is still there and not resolved, and its positions ask at least `floor` of the buffer. -/
+/-- The same market is still there and not resolved, and its positions ask at least `floor` of the bankruptcy buffer. -/
 def AsksAtLeast (pid dex k : Pubkey) (floor : Nat) (a b : Chain) : Prop :=
   MarketOf b pid dex k ∧ (marketAt b k).marketId = (marketAt a k).marketId ∧
-  (marketAt b k).status ≠ STATUS_RESOLVED ∧ floor ≤ bufferAsks (marketAt b k)
+  (marketAt b k).status ≠ STATUS_RESOLVED ∧ floor ≤ bankruptcyBufferAsks (marketAt b k)
 
-/-- What left the buffer in an instruction that closed positions. -/
+/-- What left the bankruptcy buffer in an instruction that closed positions. -/
 def paidForBroke (k : Pubkey) (a b : Chain) : Nat :=
   let (before, after) := (marketAt a k, marketAt b k)
-  if after.activeLegs < before.activeLegs then before.buffer.toNat - after.buffer.toNat else 0
+  if after.activeLegs < before.activeLegs then before.bankruptcyBuffer.toNat - after.bankruptcyBuffer.toNat else 0
 
 /-- **No rug, 4.** `floor`: the least that the positions ask on the way. -/
-def BufferStays : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (floor : Nat) (c c' : Chain) (gone : Nat),
+def BankruptcyBufferStays : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (floor : Nat) (c c' : Chain) (gone : Nat),
   Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).status ≠ STATUS_RESOLVED →
-  floor ≤ bufferAsks (marketAt c k) →
+  floor ≤ bankruptcyBufferAsks (marketAt c k) →
   Tallied dep (AsksAtLeast dep.progId dex k floor) (paidForBroke k) c gone c' →
-  min (marketAt c k).buffer.toNat floor ≤ (marketAt c' k).buffer.toNat + gone
+  min (marketAt c k).bankruptcyBuffer.toNat floor ≤ (marketAt c' k).bankruptcyBuffer.toNat + gone
 
 /-- **NO RUG.** -/
 def NoRug : Prop :=
-  LockStays ∧ Percolator.Core.Audit.Withdraw.LeavesTheInitialMargin ∧ GainsStayBacked ∧ BufferStays
+  LockStays ∧ Percolator.Core.Audit.Withdraw.LeavesTheInitialMargin ∧ GainsStayBacked ∧ BankruptcyBufferStays
 
 end Percolator.Core.Audit.NoRugText

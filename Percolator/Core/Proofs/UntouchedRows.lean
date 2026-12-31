@@ -247,8 +247,8 @@ theorem deposit_same (kind : Audit.PayIn.Goal) : SameOpStep kind.op :=
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with first | same | same
     · cases kind with
-      | insurance => exact (not_sized is first takes.1.2.2.1 (by decide)).elim
-      | buffer => exact (not_sized is first takes.1.2.2.1 (by decide)).elim
+      | crossMarginBuffer => exact (not_sized is first takes.1.2.2.1 (by decide)).elim
+      | bankruptcyBuffer => exact (not_sized is first takes.1.2.2.1 (by decide)).elim
       | portfolio =>
         rw [first] at is ⊢
         have gained : portfolioAt d.after call.goal.key = { portfolioAt d.c call.goal.key with

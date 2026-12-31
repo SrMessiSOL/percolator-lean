@@ -8,7 +8,7 @@ python3 -B scripts/check_certified_artifacts.py --no-build-dir
 
 echo "=== 1. Build the typed core, companion programs, and companion proofs ==="
 lake build Percolator Percolator.Core.Program Percolator.PropAmm Percolator.OracleAdapter \
-  Percolator.RewardModule Percolator.Conditional.Program Percolator.InsuranceModule \
+  Percolator.RewardModule Percolator.Conditional.Program Percolator.BufferPoolsModule \
   Percolator.TestMatcher Percolator.LimitBook \
   Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
   Examples.Noop
@@ -49,7 +49,7 @@ build Percolator.PropAmm Percolator.PropAmm.entry -o build/propamm.so --certify
 build Percolator.OracleAdapter Percolator.Oracle.Adapter.dispatch -o build/oracle_adapter.so --certify
 build Percolator.RewardModule Percolator.Reward.Handlers.dispatch -o build/reward_module.so --certify
 build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so --certify
-build Percolator.InsuranceModule Percolator.InsuranceModule.dispatch -o build/insurance_module.so --certify
+build Percolator.BufferPoolsModule Percolator.BufferPoolsModule.dispatch -o build/buffer_pools.so --certify
 build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify --require-read-bounds
 build Percolator.LimitBook Percolator.LimitBook.entry -o build/limit_book.so --certify
 build Percolator.EwmaOracle Percolator.EwmaOracle.dispatch -o build/ewma_oracle.so --certify

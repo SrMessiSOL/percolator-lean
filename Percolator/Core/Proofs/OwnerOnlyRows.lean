@@ -219,8 +219,8 @@ theorem deposit (kind : Audit.PayIn.Goal) :
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with same | same | same
     · cases kind with
-      | insurance => exact not_sized is same takes.1.2.2.1 (by decide)
-      | buffer => exact not_sized is same takes.1.2.2.1 (by decide)
+      | crossMarginBuffer => exact not_sized is same takes.1.2.2.1 (by decide)
+      | bankruptcyBuffer => exact not_sized is same takes.1.2.2.1 (by decide)
       | portfolio =>
         subst same
         have now : portfolioAt d.after call.goal.key = { portfolioAt d.c call.goal.key with
@@ -359,8 +359,8 @@ theorem ownerOnlyOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Owne
     | exact newPfl
     | exact deposit .portfolio
     | exact withdraw
-    | exact deposit .insurance
-    | exact potPayout .insurance
+    | exact deposit .crossMarginBuffer
+    | exact potPayout .crossMarginBuffer
     | exact refresh
     | exact TradeSignedAttempts.laterRows.ownerOnly
     | exact liquidate
@@ -374,8 +374,8 @@ theorem ownerOnlyOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Owne
     | exact potPayout .reward
     | exact matcher
     | exact TradeWithMatcherAttempts.laterRows.ownerOnly
-    | exact deposit .buffer
-    | exact potPayout .buffer
+    | exact deposit .bankruptcyBuffer
+    | exact potPayout .bankruptcyBuffer
     | exact closeMarket
 
 end Percolator.Core.Proofs.OwnerOnly

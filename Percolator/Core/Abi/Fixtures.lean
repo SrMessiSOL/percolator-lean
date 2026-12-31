@@ -84,9 +84,9 @@ def mkTokAcct (key owner : Pubkey) (amt : UInt64) : ChainAcct :=
 def abiMintAcct : ChainAcct :=
   ⟨abiWMintKey, splTokenProgId, 1, ⟨⟨List.replicate 44 0 ++ [6, 1] ++ List.replicate 36 0⟩⟩, false⟩
 
-def mkDexMktAcct (status : UInt8) (ins : UInt64) : ChainAcct :=
+def mkDexMktAcct (status : UInt8) (crossMarginBuffer : UInt64) : ChainAcct :=
   ⟨abiWMktKey, abiVaultPid, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50, status] ++ List.replicate 11 0 ++
-    pubkeyToBytes abiDexKey ++ List.replicate 136 0 ++ u64ToLeBytes ins ++
+    pubkeyToBytes abiDexKey ++ List.replicate 136 0 ++ u64ToLeBytes crossMarginBuffer ++
     List.replicate 280 0⟩⟩, false⟩
 
 abbrev openDexAcct : ChainAcct := mkDexAcct 1_000_000 1_000_000
@@ -105,7 +105,7 @@ abbrev depColAccts : List ChainAcct :=
   [openDexAcct, mkFlatPflAcct 300_000 0 0,
    openVaultAcct, openUserTokAcct, abiMintAcct]
 
-abbrev depInsAccts : List ChainAcct :=
+abbrev depPoolsAccts : List ChainAcct :=
   [openDexAcct, mkDexMktAcct 0 0,
    openVaultAcct, openUserTokAcct, abiMintAcct]
 

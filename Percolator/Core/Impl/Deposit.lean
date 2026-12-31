@@ -77,13 +77,13 @@ open Deposit in
     (fun v => Portfolio.Put.writes (.capital v) (.put 0 Rec.Portfolio.cleanWord .nil)) now
 
 open Deposit in
-@[inline] def insurance (now : UInt64) : Handler 1 (Fin Deposit.count) 9 Seen UInt64 :=
-  pay IxOp.depositInsurance (Market.account { writable := true }) (same (Market.q.dex goal) (.account dex))
-    notResolved (Market.q.insurance goal) (fun v => Market.set [.insurance v]) now
+@[inline] def crossMarginBuffer (now : UInt64) : Handler 1 (Fin Deposit.count) 9 Seen UInt64 :=
+  pay IxOp.depositCrossMarginBuffer (Market.account { writable := true }) (same (Market.q.dex goal) (.account dex))
+    notResolved (Market.q.crossMarginBuffer goal) (fun v => Market.set [.crossMarginBuffer v]) now
 
 open Deposit in
-@[inline] def buffer (now : UInt64) : Handler 1 (Fin Deposit.count) 9 Seen UInt64 :=
-  pay IxOp.depositBuffer (Market.account { writable := true }) (same (Market.q.dex goal) (.account dex))
-    notResolved (Market.q.buffer goal) (fun v => Market.set [.buffer v]) now
+@[inline] def bankruptcyBuffer (now : UInt64) : Handler 1 (Fin Deposit.count) 9 Seen UInt64 :=
+  pay IxOp.depositBankruptcyBuffer (Market.account { writable := true }) (same (Market.q.dex goal) (.account dex))
+    notResolved (Market.q.bankruptcyBuffer goal) (fun v => Market.set [.bankruptcyBuffer v]) now
 
 end Percolator.Core.Impl.Deposit

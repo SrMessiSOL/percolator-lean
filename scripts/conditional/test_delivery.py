@@ -42,15 +42,15 @@ class WindDown(Market):
         self.assertEqual(self.supply(), 10_000)
         self.start(20_000)
         # Redeem every user share. The initial, unowned shares are still
-        # backed by the insurance pot. Neither Reward nor B can take it.
+        # backed by the cross-margin buffer. Neither Reward nor B can take it.
         out = self.wallet(self.quote, self.alice)
-        self.send(Instruction(self.ins, pack("<B2Q", 2, 99_000, 99_000), [
-            meta(self.insurance, "w"), meta(self.insurance_receipt, "w"), meta(self.alice, "s"),
+        self.send(Instruction(self.buffer_pools, pack("<B2Q", 2, 99_000, 99_000), [
+            meta(self.cross_margin, "w"), meta(self.cross_margin_receipt, "w"), meta(self.alice, "s"),
             meta(self.dex), meta(self.market, "w"), meta(out, "w"), meta(self.quote),
             meta(self.vault, "w"), meta(TOKEN), meta(CORE)]))
         self.assertEqual(self.balance(out), 99_000)
-        self.assertEqual(self.word(self.insurance_receipt, 8), 0)
-        self.assertEqual(self.word(self.insurance, 16), 1_000)
+        self.assertEqual(self.word(self.cross_margin_receipt, 8), 0)
+        self.assertEqual(self.word(self.cross_margin, 16), 1_000)
         self.send(Instruction(CORE, bytes([26]), [meta(self.market, "w"), meta(self.payer, "w")]),
                   reject=True)
         self.assertEqual(self.word(self.market, 368), 1_000)
@@ -58,17 +58,17 @@ class WindDown(Market):
 
 
 class EmptyReserves(Market):
-    """Use another insurance target to earn COIN. The fee market has no deposits."""
+    """Use another cross-margin buffer target to earn COIN. The fee market has no deposits."""
 
-    def _insurance_receipt(self):
-        self.fee_market = self.dex, self.market, self.vault, self.insurance, self.buffer, self.reward
+    def _cross_margin_receipt(self):
+        self.fee_market = self.dex, self.market, self.vault, self.cross_margin, self.bankruptcy_buffer, self.reward
         self.reward = self.key()
         self._market()
-        return super()._insurance_receipt()
+        return super()._cross_margin_receipt()
 
     def _first_claim(self, receipt):
         distributor = super()._first_claim(receipt)
-        self.dex, self.market, self.vault, self.insurance, self.buffer, self.reward = self.fee_market
+        self.dex, self.market, self.vault, self.cross_margin, self.bankruptcy_buffer, self.reward = self.fee_market
         return distributor
 
     def test_closed_market_returns_the_budget_to_an_ordinary_epoch(self):
@@ -106,14 +106,14 @@ class Delivery(Market):
         self.kind = kind
         self.watch = self.target
         if kind == ADD_TARGET:
-            self.send(Instruction(self.ins, pack("<B2Q", 7, 0, 0), [
-                meta(self.buffer, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
+            self.send(Instruction(self.buffer_pools, pack("<B2Q", 7, 0, 0), [
+                meta(self.bankruptcy_buffer, "w"), meta(self.payer, "sw"), meta(self.market), meta(self.dex),
                 meta(self.quote), meta(CORE), meta(SYSTEM)]))
-            self.added = self.watch = address(self.inc, b"inct", self.distributor, self.buffer)
-            self.proposal = self.propose(kind, 2_000, self.buffer)
+            self.added = self.watch = address(self.inc, b"inct", self.distributor, self.bankruptcy_buffer)
+            self.proposal = self.propose(kind, 2_000, self.bankruptcy_buffer)
             base = self.open_decision_ix(self.proposal)
             self.send(base, reject=True)
-            opening = self.ix(24, [*base.accounts[:4], meta(self.distributor), meta(self.buffer),
+            opening = self.ix(24, [*base.accounts[:4], meta(self.distributor), meta(self.bankruptcy_buffer),
                                    meta(self.added), meta(self.inc)])
             self.send(replace(opening, 6, meta(self.target)), reject=True)
             self.send(opening)

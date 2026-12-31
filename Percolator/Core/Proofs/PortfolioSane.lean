@@ -395,7 +395,7 @@ theorem side_left {oi raw mine : UInt64} (h : oi ≤ raw) (inside : mine.toNat �
   · omega
   · exact side_after h inside
 
-/-- Lent insurance after a call: the pool is empty, or nothing is lent. -/
+/-- Lent cross-margin buffer after a call: the pool is empty, or nothing is lent. -/
 theorem lending_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg} (m : l ∈ r.mine)
     (old : Lending (r.m l)) : Lending (marketAt r.after l.market) := by
   obtain ⟨either, limit, ratio⟩ := old
@@ -405,16 +405,16 @@ theorem lending_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : 
   have den : (marketAt r.after l.market).resolvedDen = (r.m l).resolvedDen := by rw [only]
   obtain ⟨pool, -, lent, -, -⟩ := marketMoney r which h l m
   have zero (x : UInt64) (e : x.toNat = 0) : x = 0 := UInt64.toNat_inj.mp e
-  have side : (r.m l).realizedPool.toNat = 0 ∨ (r.m l).insFronted.toNat = 0 :=
+  have side : (r.m l).realizedPool.toNat = 0 ∨ (r.m l).crossMarginLent.toNat = 0 :=
     either.imp (fun e => by rw [e]; rfl) (fun e => by rw [e]; rfl)
   refine ⟨?_, fun none_ => ?_, by rw [num, den]; exact ratio⟩
-  · by_cases now : (marketAt r.after l.market).insFronted = 0
+  · by_cases now : (marketAt r.after l.market).crossMarginLent = 0
     · exact .inr now
     · refine .inl (zero _ ?_)
-      have some_ : (marketAt r.after l.market).insFronted.toNat ≠ 0 := fun e => now (zero _ e)
+      have some_ : (marketAt r.after l.market).crossMarginLent.toNat ≠ 0 := fun e => now (zero _ e)
       omega
   · rw [bps] at none_
-    have was : (r.m l).insFronted.toNat = 0 := by rw [limit none_]; rfl
+    have was : (r.m l).crossMarginLent.toNat = 0 := by rw [limit none_]; rfl
     have paid : r.paid l ≤ (r.m l).realizedPool.toNat := by
       have nothing : funds (r.m l) = (r.m l).realizedPool.toNat := by
         unfold funds
@@ -550,12 +550,12 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
         exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, fun done => absurd done open_,
           kept, keys.1, keys.2.1, lending keys.2.2⟩
     · have noLoan : (marketAt r.after l.market).status = STATUS_RESOLVED →
-          (marketAt r.after l.market).insFronted = 0 := by
+          (marketAt r.after l.market).crossMarginLent = 0 := by
         intro done
         have was : (marketAt r.c l.market).status = STATUS_RESOLVED := by
           rw [onlyMoneyMoves which h m goes] at done
           exact done
-        have none_ : (marketAt r.c l.market).insFronted = 0 :=
+        have none_ : (marketAt r.c l.market).crossMarginLent = 0 :=
           (old.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2).1 was
         have unpaid : r.paid l = 0 := by
           have closed_ : STATUS_RESOLVED ≠ STATUS_ACTIVE := by decide

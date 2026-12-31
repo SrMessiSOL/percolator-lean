@@ -17,7 +17,8 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 /-- What a fall of a market's money is for. -/
 def Payee (c : Chain) (pid dex k : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey) : Prop :=
   (∃ m ∈ metas, PortfolioOf c pid dex m.key ∧ k ∈ marketKeys c m.key) ∨
-  (marketAt c k).insuranceAuth ∈ sg ∨ (marketAt c k).bufferAuth ∈ sg ∨ (marketAt c k).rewardRecipient ∈ sg
+  (marketAt c k).crossMarginBufferAuth ∈ sg ∨ (marketAt c k).bankruptcyBufferAuth ∈ sg ∨
+      (marketAt c k).rewardRecipient ∈ sg
 
 /-- One for each `IxOp`. -/
 def PaysOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg data calls,

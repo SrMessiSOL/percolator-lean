@@ -102,8 +102,8 @@ Both totals must be zero before the book can be closed. These instructions
 do not retire session records, positions or governance records.
 
 Core can resolve while a decision is pending. Its own close instruction
-requires empty pots and no outstanding obligations. Neither insurance nor
-buffer balances are buyback funds. Reward can open its final ordinary
+requires empty pots and no outstanding obligations. The cross-margin and
+bankruptcy buffers are excluded from buyback funds. Reward can open its final ordinary
 auction with rollover after Core closes. See the
 [signed cases](../scripts/conditional/test_delivery.py).
 

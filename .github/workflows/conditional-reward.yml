@@ -30,7 +30,15 @@ jobs:
           python3 -B scripts/check_docs.py
           python3 -B scripts/check_certified_artifacts.py --no-build-dir
           python3 -B scripts/ops_table.py
-          python3 -B scripts/gate_scope.py programs origin/main
+          # Compare with the actual target even when the fork's default branch is older.
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            base=$(git merge-base HEAD origin/main)
+          else
+            git fetch --no-tags https://github.com/aeyakovenko/percolator-lean.git main
+            base=$(git merge-base HEAD FETCH_HEAD)
+          fi
+          echo "Checking deployed program scope against $base"
+          python3 -B scripts/gate_scope.py programs "$base"
           cp OPS.md "$RUNNER_TEMP/"
           cp AUDIT.md "$RUNNER_TEMP/"
           python3 -B scripts/ops_table.py --lines
@@ -221,7 +229,7 @@ jobs:
       - name: Compile the programs from this checkout
         run: |
           set -euo pipefail
-          lake build --wfail Percolator.Core.Program Percolator.InsuranceModule \
+          lake build --wfail Percolator.Core.Program Percolator.BufferPoolsModule \
             Percolator.IncentivesModule Percolator.Conditional.Program
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
@@ -229,8 +237,8 @@ jobs:
             -o build/conditional.so --certify | tee "$RUNNER_TEMP/conditional.log"
           sha256sum build/conditional.so
           stat -c '%s bytes' build/conditional.so
-          lake env "$compiler" build Percolator.InsuranceModule Percolator.InsuranceModule.dispatch \
-            -o build/insurance_module.so --certify
+          lake env "$compiler" build Percolator.BufferPoolsModule Percolator.BufferPoolsModule.dispatch \
+            -o build/buffer_pools.so --certify
           lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry \
             -o build/incentives_module.so --certify
           lake env "$compiler" build Percolator.Core.Program Percolator.Core.program \
@@ -257,7 +265,7 @@ jobs:
             echo '::warning::Optimized IR read bounds are not certified.'
             echo '**Open** — optimized IR read bounds. The native build is not a release certificate.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Run signed LiteSVM transactions with Core, Insurance and Incentives
+      - name: Run signed LiteSVM transactions with Core, BufferPools and Incentives
         run: |
           set -euo pipefail
           test -s build/conditional.so

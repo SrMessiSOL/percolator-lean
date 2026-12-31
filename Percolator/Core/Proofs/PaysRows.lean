@@ -16,7 +16,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 
 /-- What a market holds. -/
 def pots (m : Rec.Market) : Nat :=
-  m.realizedPool.toNat + m.insurance.toNat + m.rewardAccrued.toNat + m.buffer.toNat
+  m.realizedPool.toNat + m.crossMarginBuffer.toNat + m.rewardAccrued.toNat + m.bankruptcyBuffer.toNat
 
 theorem owed_market {c : Chain} {pid dex k : Pubkey} (is : MarketOf c pid dex k) :
     owedBy c pid dex k = pots (marketAt c k) := by
@@ -273,8 +273,8 @@ theorem closeMarket_pays : PaysOpStep IxOp.closeMarket :=
     · rw [first] at is ⊢
       rw [owed_market is]
       have p : (marketAt d.c call.mkt.key).realizedPool = 0 := pool
-      have i : (marketAt d.c call.mkt.key).insurance = 0 := ins
-      have b : (marketAt d.c call.mkt.key).buffer = 0 := buf
+      have i : (marketAt d.c call.mkt.key).crossMarginBuffer = 0 := ins
+      have b : (marketAt d.c call.mkt.key).bankruptcyBuffer = 0 := buf
       have r : (marketAt d.c call.mkt.key).rewardAccrued = 0 := reward
       unfold pots
       rw [p, i, b, r]
@@ -325,20 +325,20 @@ theorem deposit_pays (kind : Audit.PayIn.Goal) : PaysOpStep kind.op :=
     · rw [first] at is ⊢
       cases kind with
       | portfolio => exact (no_market is takes.1.2.2.1 (by decide)).elim
-      | insurance =>
+      | crossMarginBuffer =>
         have gained : marketAt d.after call.goal.key = { marketAt d.c call.goal.key with
-            insurance := (marketAt d.c call.goal.key).insurance + call.amount } := got
-        have room : (marketAt d.c call.goal.key).insurance.toNat + call.amount.toNat < 2 ^ 64 := fits
+            crossMarginBuffer := (marketAt d.c call.goal.key).crossMarginBuffer + call.amount } := got
+        have room : (marketAt d.c call.goal.key).crossMarginBuffer.toNat + call.amount.toNat < 2 ^ 64 := fits
         refine kept_le ok is after.1.2.1 after.1.2.2.1 after.1.2.2.2 (by rw [gained]) ?_
         rw [gained]
         unfold pots
         dsimp only
         rw [UInt64.toNat_add, Nat.mod_eq_of_lt room]
         omega
-      | buffer =>
+      | bankruptcyBuffer =>
         have gained : marketAt d.after call.goal.key = { marketAt d.c call.goal.key with
-            buffer := (marketAt d.c call.goal.key).buffer + call.amount } := got
-        have room : (marketAt d.c call.goal.key).buffer.toNat + call.amount.toNat < 2 ^ 64 := fits
+            bankruptcyBuffer := (marketAt d.c call.goal.key).bankruptcyBuffer + call.amount } := got
+        have room : (marketAt d.c call.goal.key).bankruptcyBuffer.toNat + call.amount.toNat < 2 ^ 64 := fits
         refine kept_le ok is after.1.2.1 after.1.2.2.1 after.1.2.2.2 (by rw [gained]) ?_
         rw [gained]
         unfold pots
@@ -376,13 +376,13 @@ theorem potPayout_pays (pot : Audit.PotPayout.Pot) : PaysOpStep pot.op :=
     · refine .inr ?_
       rw [first]
       cases pot with
-      | insurance =>
-        have named : (marketAt d.c call.mkt.key).insuranceAuth = call.auth.key := key
+      | crossMarginBuffer =>
+        have named : (marketAt d.c call.mkt.key).crossMarginBufferAuth = call.auth.key := key
         refine .inr (.inl ?_)
         rw [named]
         exact signed
-      | buffer =>
-        have named : (marketAt d.c call.mkt.key).bufferAuth = call.auth.key := key
+      | bankruptcyBuffer =>
+        have named : (marketAt d.c call.mkt.key).bankruptcyBufferAuth = call.auth.key := key
         refine .inr (.inr (.inl ?_))
         rw [named]
         exact signed

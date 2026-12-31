@@ -22,7 +22,7 @@ structure Rest where
   /-- The other side: contracts that are open and units that its traders hold. -/
   (contracts units : UInt64)
   /-- Money of the market for bad debt. -/
-  buffer : UInt64
+  bankruptcyBuffer : UInt64
   openPositions : UInt64
   /-- The price is young enough, or the market winds down. -/
   mayClose : Bool
@@ -72,10 +72,10 @@ structure Purse where
 @[inline] def cutTooFar (contracts units : UInt64) : Bool :=
   if contracts = 0 then units ≠ 0 else contracts * 1000 < units
 
-/-- The market stays active only if some buffer is left and neither side is cut too far. `had` counts the contracts of
-    the closed position's side before the closing: a side that had none cannot be cut. -/
-@[inline] def staysActive (active : Bool) (buffer had contracts units otherUnits : UInt64) : Bool :=
-  active && buffer ≠ 0 &&
+/-- The market stays active only if some bankruptcy buffer is left and neither side is cut too far. `had` counts the
+    contracts of the closed position's side before the closing: a side that had none cannot be cut. -/
+@[inline] def staysActive (active : Bool) (bankruptcyBuffer had contracts units otherUnits : UInt64) : Bool :=
+  active && bankruptcyBuffer ≠ 0 &&
     (had = 0 || (!cutTooFar contracts units && (contracts = 0 || !cutTooFar contracts otherUnits)))
 
 /-- **A thin lock**: nothing, or less than both the fee of taking the whole position over and one price step of it.
@@ -85,25 +85,25 @@ structure Purse where
   let least ← bpsFloor value rate
   return lock == 0 || lock < least
 
-/-- Close a broke position. The buffer pays what it can of the debt; the rest is missing in the market. The other side
-    gives up as many contracts and keeps its units. If the buffer is empty then, or a side is cut too far, the market
-    winds down, and the other side keeps its contracts. -/
+/-- Close a broke position. The bankruptcy buffer pays what it can of the debt; the rest is missing in the market. The
+    other side gives up as many contracts and keeps its units. If the bankruptcy buffer is empty then, or a side is cut
+    too far, the market winds down, and the other side keeps its contracts. -/
 @[inline] def close (q : Position) : Scalar Position := do
   Scalar.require (q.rest.mayClose = true) PErr.oracleStale
-  let fromBuffer := least q.debt q.rest.buffer
-  let buffer := q.rest.buffer - fromBuffer
-  let pool ← collect q.pool fromBuffer
+  let fromBankruptcyBuffer := least q.debt q.rest.bankruptcyBuffer
+  let bankruptcyBuffer := q.rest.bankruptcyBuffer - fromBankruptcyBuffer
+  let pool ← collect q.pool fromBankruptcyBuffer
   let closed ← Scalar.ite (q.side.units ≤ q.side.contracts) (Scalar.pure q.trader.units)
     (mulDivFloor q.trader.units q.side.contracts q.side.units)
   let contracts ← checkedSub q.side.contracts closed
   let units ← checkedSub q.side.units q.trader.units
   let openPositions ← checkedSub q.rest.openPositions 1
-  let active := staysActive q.terms.active buffer q.side.contracts contracts units q.rest.units
+  let active := staysActive q.terms.active bankruptcyBuffer q.side.contracts contracts units q.rest.units
   let others ← checkedSub q.rest.contracts (if active then closed else 0)
   return { q with
     terms := { q.terms with active }, side := { q.side with contracts, units }, pool
-    rest := { q.rest with contracts := others, buffer, openPositions }
-    trader := ⟨0, 0, 0, 0, 0, 0⟩, debt := q.debt - fromBuffer }
+    rest := { q.rest with contracts := others, bankruptcyBuffer, openPositions }
+    trader := ⟨0, 0, 0, 0, 0, 0⟩, debt := q.debt - fromBankruptcyBuffer }
 
 /-- Fill the locks up to the maintenance margin, one position after the other, as far as the free money goes. -/
 @[inline] def fillLocks : UInt64 → List Position → UInt64 × List Position
