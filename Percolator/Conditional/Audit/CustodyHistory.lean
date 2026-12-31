@@ -70,4 +70,9 @@ def ticketFlow (coin : Bool) (d : Post.Call) : Int :=
 def Conserved : Prop := ∀ (m : Pool) (c last : Chain) (ds : List Post.Call), Trace m c ds last →
   ∀ coin, gap m c coin = gap m last coin + (ds.map (ticketFlow coin)).sum
 
+/-- A deposit or withdrawal interleaved between postings cannot make a
+    spent receipt available for a second posting. -/
+def NoReplay : Prop := ∀ (m : Pool) (c last : Chain) (ds : List Post.Call), Trace m c ds last →
+  (tickets ds).Nodup ∧ ∀ k ∈ tickets ds, ticketUnused c k
+
 end Percolator.Conditional.Audit.CustodyHistory

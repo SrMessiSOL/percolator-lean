@@ -44,7 +44,9 @@ private theorem preserves {m : Pool} {c : Chain} {coin out : Bool} (d : Call (op
     (side : Bool) : gap m c side = gap m d.after side := by
   obtain ⟨diff, bound, frame, _, amount, paid⟩ := (effect coin out).2 d ok
   have countOk : d.metas.length = count := by
-    let loose : Attempt dispatch (opcode coin out) 0 := { d with enough := Nat.zero_le _ }
+    let loose : Attempt dispatch (opcode coin out) 0 :=
+      ⟨d.c, d.pid, d.sg, d.ix, d.metas, d.cpi, d.linked, d.returns, Nat.zero_le _, d.fits,
+        d.opcode, d.policy, d.unlinked⟩
     exact (effect coin out).1 loose ok
   have noWallet : m.market.reward ≠ d.key wallet := by
     rw [← here.reward]
@@ -78,7 +80,7 @@ private theorem preserves {m : Pool} {c : Chain} {coin out : Bool} (d : Call (op
       rw [same, here.escrow]
     have after : held m d.after coin = Units d d.committed vault := by
       unfold held Units
-      rw [← here.escrow, d.after_acct ok (.inl (by rw [rent]; exact bound.funded))]
+      rw [← here.escrow, d.after_acct ok (k := d.key vault) (.inl (by rw [rent]; exact bound.funded))]
     rw [before, after]
     have backing := paid.backing
     omega
@@ -149,5 +151,77 @@ theorem conserved : Conserved := by
     omega
 
 #print axioms conserved
+
+/-- A record still needed for a future posting must survive. Its size is
+    different from both SPL accounts, even if a wallet address is reused. -/
+private theorem fresh {m : Pool} {c last : Chain} {ds : List Audit.Post.Call}
+    (trace : Trace m c ds last) :
+    (tickets ds).Nodup ∧ ∀ k ∈ tickets ds, ticketUnused c k ∧
+      IsRecord (c.acctOrEmpty k) m.market.program Ticket.size Ticket.marker ∧
+      k ∉ m.market.positions ∧ k ≠ m.market.reward := by
+  induction trace with
+  | nil => simp [tickets]
+  | @transfer c last ds coin out d same here ok _ ih =>
+    obtain ⟨_, _, changes, _, _, paid⟩ := (effect coin out).2 d ok
+    refine ⟨ih.1, ?_⟩
+    intro k mem
+    obtain ⟨zero, record, apart, other⟩ := ih.2 k mem
+    have size : (d.committed.acctOrEmpty k).data.size = Ticket.size.toNat := by
+      rw [← d.after_survivor ok record.1]
+      exact record.2.2.1
+    have tokenSize (i : Fin count) (h : (d.committed.acctOrEmpty (d.key i)).data.size = 165) :
+        k ≠ d.key i := by
+      intro eq
+      rw [eq, h] at size
+      exact (by decide : (165 : Nat) ≠ Ticket.size.toNat) size
+    have src := tokenSize (source out) (paid.moved.sourceBytes.2.1.trans paid.moved.source.2.1)
+    have dst := tokenSize (destination out) (paid.moved.destinationBytes.2.1.trans paid.moved.destination.2.1)
+    have outside : k ∉ [d.key position, d.key wallet, d.key vault] := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+      refine ⟨fun h => apart (h.symm ▸ here.member), ?_⟩
+      cases out
+      · exact ⟨src, dst⟩
+      · exact ⟨dst, src⟩
+    unfold ticketUnused at zero ⊢
+    rw [d.after_of_onlyChanges ok changes outside, same] at zero record
+    exact ⟨zero, record, apart, other⟩
+  | @post c last ds d same here _ ok _ ih =>
+    obtain ⟨_, _, _, records, ready, _⟩ := (Post.succeeds d).mp ok
+    obtain ⟨_, _, _, _, _, _, _, before, _, _⟩ := ready
+    obtain ⟨_, changes, _, _, _, after, _⟩ := Post.effect d ok
+    have marked : (Ticket.readBytes (d.after.acctOrEmpty d.ticket.key).data).done = 1 :=
+      congrArg Ticket.done after
+    have cannot : d.ticket.key ∉ tickets ds := by
+      intro used
+      have zero := (ih.2 _ used).1
+      unfold ticketUnused at zero
+      rw [marked] at zero
+      contradiction
+    refine ⟨List.nodup_cons.mpr ⟨cannot, ih.1⟩, ?_⟩
+    intro k mem
+    change k ∈ d.ticket.key :: tickets ds at mem
+    rcases List.mem_cons.mp mem with eq | member
+    · subst k
+      refine ⟨?_, ?_, here.other, here.separate⟩
+      · unfold ticketUnused
+        rw [← same]
+        exact before
+      · rw [← same, ← here.program]
+        exact records.2.2.1.2
+    · obtain ⟨zero, record, apart, other⟩ := ih.2 _ member
+      have different : k ≠ d.ticket.key := fun h => cannot (h ▸ member)
+      have outside : k ∉ [d.position.key, d.ticket.key, d.config.key] := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, here.config]
+        exact fun h => h.elim (fun e => apart (e.symm ▸ here.trader)) (fun h => h.elim different other)
+      unfold ticketUnused at zero ⊢
+      rw [d.after_of_onlyChanges ok changes outside, same] at zero record
+      exact ⟨zero, record, apart, other⟩
+
+theorem noReplay : NoReplay := by
+  intro m c last ds trace
+  have h := fresh trace
+  exact ⟨h.1, fun k mem => (h.2 k mem).1⟩
+
+#print axioms noReplay
 
 end Percolator.Conditional.Proofs.CustodyHistory

@@ -139,7 +139,7 @@ private theorem burnSized : Handler.WellSized burnCall := by
       | exact Nat.le_of_ble_eq_true rfl
 
 private theorem revokeSized (op : UInt8) : Handler.WellSized (Challenge.revoke op) := by
-  refine ⟨by decide, fun _ _ _ => ?_, by decide, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
+  refine ⟨rfl, fun _ _ _ => ?_, rfl, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
   all_goals
     simp only [Challenge.revoke, BoundCpiSpecExt.unsigned]
     first
@@ -168,7 +168,11 @@ private theorem continueSynced (d : Call) (s : Challenge.State) (r : Close.Resul
     split at one
     · have kept := Handler.synced_declared_call burnSized synced (SlotsHeld.of_data_writes memory)
         record.dataLens memory d.fits full (signer := some (.checked (gate.signer d.inputs)))
-        (a := s) (slot := d.c.slot) (new := r) (by rw [sp]; decide) one
+        (a := s) (slot := d.c.slot) (new := r) (by
+          rw [sp]
+          change STACK_MEM_LO.toNat + 16 + 160 + 256 ≤ (STACK_MEM_HI - 184).toNat ∧
+            (STACK_MEM_HI - 184).toNat ≤ STACK_MEM_HI.toNat
+          decide) one
       have tables := CallLinked.tables_invokeBoundExt burnCall.target burnCall.reserve burnCall.ixReserve
         (p.slot burnCall.progSlot) (burnCall.data s d.c.slot r) (burnCall.entries s d.c.slot r)
         (some (.checked (gate.signer d.inputs))) p burnCall.err before () mid one
@@ -262,7 +266,7 @@ theorem worksQuiet : WorksQuiet := by
   intro before _
   exact ⟨before, by simp [zero], by simp [off]⟩
 
-theorem promises : Promises := ⟨works, worksQuiet⟩
+theorem promises : Audit.GovernanceVetoWorks.Promises := ⟨works, worksQuiet⟩
 
 #print axioms promises
 
