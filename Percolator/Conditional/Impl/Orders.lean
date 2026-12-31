@@ -35,47 +35,27 @@ abbrev bad := Err.invalidAccountData
 accounts Place := book, position, ticket, decision, terms, user
 
 structure Locks where
-  cash : UInt64
-  stock : UInt64
-  yesCash : UInt64
-  noCash : UInt64
-  yesCoin : UInt64
-  noCoin : UInt64
-  fees : UInt64
-  pending : UInt64
-  yesBatch : UInt64
-  noBatch : UInt64
-  yesSide : UInt64
-  noSide : UInt64
+  (cash stock : UInt64)
+  (yesCash noCash : UInt64)
+  (yesCoin noCoin : UInt64)
+  (fees pending : UInt64)
+  (yesBatch noBatch : UInt64)
+  (yesSide noSide : UInt64)
 
 structure Submission where
-  bookKey : Pubkey
-  positionKey : Pubkey
+  (bookKey positionKey : Pubkey)
   depth : Depth
   locks : Locks
-  totalBid : UInt64
-  totalAsk : UInt64
-  world : UInt64
-  batch : UInt64
-  first : UInt64
-  endSlot : UInt64
-  low : UInt64
-  step : UInt64
-  lot : UInt64
-  rate : UInt64
-  buy : UInt64
-  tick : UInt64
-  lots : UInt64
+  (totalBid totalAsk : UInt64)
+  (world batch first endSlot : UInt64)
+  (low step lot rate : UInt64)
+  (buy tick lots : UInt64)
   payer : Pubkey
 
 structure Reservation where
-  totalBid : UInt64
-  totalAsk : UInt64
+  (totalBid totalAsk : UInt64)
   prior : UInt64
-  quote : UInt64
-  coins : UInt64
-  fees : UInt64
-  pending : UInt64
+  (quote coins fees pending : UInt64)
 
 open Place in
 @[inline] def submission : Query (Fin count) 25 Submission := do
@@ -163,30 +143,15 @@ accounts Post := book, position, ticket, decision, terms, config
 
 structure Sealed where
   depth : Depth
-  world : UInt64
-  outcome : UInt64
-  price : UInt64
-  level : UInt64
-  volume : UInt64
-  burn : UInt64
-  lot : UInt64
-  rate : UInt64
-  buy : UInt64
-  tick : UInt64
-  lots : UInt64
-  prior : UInt64
-  cash : UInt64
-  stock : UInt64
-  pending : UInt64
-  rollover : UInt64
+  (world outcome : UInt64)
+  (price level volume burn : UInt64)
+  (lot rate : UInt64)
+  (buy tick lots prior : UInt64)
+  (cash stock pending rollover : UInt64)
 
 structure Posted where
-  cash : UInt64
-  stock : UInt64
-  pending : UInt64
-  rollover : UInt64
-  fill : UInt64
-  fee : UInt64
+  (cash stock pending rollover : UInt64)
+  (fill fee : UInt64)
 
 open Post in
 @[inline] def sealedRead : Query (Fin count) 1 Sealed := do

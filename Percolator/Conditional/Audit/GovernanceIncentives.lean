@@ -53,10 +53,12 @@ def AdditionCancelled (d : Call) : Prop :=
       reserved e.target.before.activeWeight e.target.before.pendingWeight e.target.before.pendingActivateEpoch =
       e.cfg.before.weightReserve.toNat
 
+def Cancelled (d : Call) (s : Challenge.State) : Prop :=
+  (opcode s = 8 ∧ RateCancelled d) ∨
+  (opcode s = 10 ∧ WeightCancelled d) ∨
+  (opcode s = 11 ∧ AdditionCancelled d)
+
 def Effect : Prop := ∀ (d : Call) (s : Challenge.State) (r : Close.Result),
-  Issued d s r → Registered d →
-    (opcode s = 8 ∧ RateCancelled d) ∨
-    (opcode s = 10 ∧ WeightCancelled d) ∨
-    (opcode s = 11 ∧ AdditionCancelled d)
+  Issued d s r → Registered d → Cancelled d s
 
 end Percolator.Conditional.Audit.GovernanceIncentives

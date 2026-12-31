@@ -18,6 +18,11 @@ open Percolator.Reward.Rec (Reward)
 abbrev Change := Attempt dispatch 9 Decision.count
 abbrev AddTarget := Attempt dispatch 24 Addition.count
 
+/-- Round up to atoms at the observed rate, then up to whole lots. -/
+def VirtualBid (pot rate lot lots : UInt64) : Prop :=
+  0 < lot ∧ ∃ atoms : UInt64, atoms.toNat = (pot.toNat * rate.toNat + 999999) / 1000000 ∧
+    lots.toNat = atoms.toNat / lot.toNat + (if atoms.toNat % lot.toNat = 0 then 0 else 1)
+
 /-- Each intermediate fits, including the quote totals. Both virtual
 quantities use the same observed rate, independently of future orders. -/
 def Funded (v : View) (slot : UInt64) (r : Plan) : Prop :=
@@ -29,8 +34,8 @@ def Funded (v : View) (slot : UInt64) (r : Plan) : Prop :=
   ∃ held : UInt64, held.toNat = v.vetoPot.toNat * v.batches.toNat ∧
   ∃ total : UInt64, total.toNat = budget.toNat + held.toNat ∧
   ∃ remaining : UInt64, remaining.toNat + total.toNat = v.available.toNat ∧
-  ∃ proposalLots, (virtualLots v.proposalPot v.rate v.lot).eval = .ok proposalLots ∧
-  ∃ vetoLots, (virtualLots v.vetoPot v.rate v.lot).eval = .ok vetoLots ∧
+  ∃ proposalLots, VirtualBid v.proposalPot v.rate v.lot proposalLots ∧
+  ∃ vetoLots, VirtualBid v.vetoPot v.rate v.lot vetoLots ∧
     (⟨deadline, budget, held, proposalLots, vetoLots, remaining⟩ : Plan) = r
 
 def Accounted (v : View) (r : Plan) : Prop :=

@@ -24,10 +24,10 @@ holds old and new code side by side, so it gets no number.
 | Reward | 5 of 5 | 1,123 | 1,235 |
 | OracleAdapter, EwmaOracle | 5 of 5 | 2,055 | 1,284 |
 | PropAmm, LimitBook | 10 of 10 | 2,046 | 1,228 |
-| Conditional | 31 of 31 | 3,716 | 2,197 |
-| **All finished** | | **12,971** | **13,285** |
+| Conditional | 31 of 31 | 3,556 | 2,182 |
+| **All finished** | | **12,811** | **13,270** |
 
-For comparison, their proofs, which nobody has to read: 195,972 lines.
+For comparison, their proofs, which nobody has to read: 195,993 lines.
 <!-- end lines -->
 
 ## The operations
@@ -35,8 +35,6 @@ For comparison, their proofs, which nobody has to read: 195,972 lines.
 The [first full round for Conditional](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52876341164)
 checked all 31 handlers. See the [audit guide](docs/conditional-reward.md#verification-scope)
 for the five shared Reward instructions, the 26 additional instructions and the limits of the compiler checks.
-The [next full round with Core 27](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52879818566)
-also checked the closure of a portfolio emptied by bankruptcy.
 
 An operation is **done** when all of this holds:
 

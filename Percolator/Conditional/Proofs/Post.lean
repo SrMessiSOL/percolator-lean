@@ -1,5 +1,5 @@
 import Percolator.Conditional.Audit.Post
-import Percolator.Conditional.Proofs.Records
+import Percolator.Conditional.Proofs.Books
 import Percolator.Conditional.Proofs.OrderSafety
 import Percolator.Conditional.PostingProofs
 import Percolator.Conditional.SettlementWrites
@@ -44,45 +44,7 @@ theorem reads (d : Call) (v : Orders.Sealed) :
   · rintro ⟨len, ⟨a, b, c, e, f, g, h, unused, closed, live⟩, value⟩
     exact ⟨len, a, b, c, e, f, g, h, unused, closed, live, value⟩
 
-private theorem sum_ok (a b r : UInt64) :
-    (Scalar.add a b).eval = .ok r ↔ r.toNat = a.toNat + b.toNat := by
-  refine ⟨fun h => (Percolator.Reward.Proofs.Scalar.add_ok h).1, fun h => ?_⟩
-  have fits : a.toNat + b.toNat < 2^64 := h ▸ r.toNat_lt
-  change (if a.toNat + b.toNat < 2^64 then Except.ok (a + b) else .error Err.arithmeticOverflow) = .ok r
-  rw [ite_eq_left fits, Except.ok.injEq, ← UInt64.toNat_inj, UInt64.toNat_add, Nat.mod_eq_of_lt fits, h]
-
-private theorem sub_ok (a b r : UInt64) :
-    (Scalar.sub a b).eval = .ok r ↔ r.toNat + b.toNat = a.toNat := by
-  change (if b ≤ a then Except.ok (a - b) else .error Err.arithmeticOverflow) = .ok r ↔ _
-  split
-  · rename_i le
-    have := UInt64.le_iff_toNat_le.mp le
-    rw [Except.ok.injEq, ← UInt64.toNat_inj, UInt64.toNat_sub_of_le _ _ le]
-    omega
-  · rename_i lt
-    constructor
-    · intro h
-      cases h
-    · intro h
-      exact (lt (UInt64.le_iff_toNat_le.mpr (by omega))).elim
-
-private theorem product_ok (a b r : UInt64) :
-    (Scalar.mulDiv a b 1).eval = .ok r ↔ r.toNat = a.toNat * b.toNat := by
-  change (if (1 : UInt64) ≠ 0 ∧ a.toNat * b.toNat / 1 < 2^64 then
-    Except.ok (UInt64.ofNat (a.toNat * b.toNat / 1)) else .error Err.arithmeticOverflow) = .ok r ↔ _
-  rw [Nat.div_one]
-  split
-  · rename_i h
-    rw [Except.ok.injEq, ← UInt64.toNat_inj, UInt64.toNat_ofNat', Nat.mod_eq_of_lt h.2]
-    exact eq_comm
-  · rename_i h
-    constructor
-    · intro e
-      cases e
-    · intro e
-      exact (h ⟨by decide, e ▸ r.toNat_lt⟩).elim
-
-private theorem charge_iff (a b r : UInt64) :
+theorem charge_iff (a b r : UInt64) :
     (Orders.charge a b).eval = .ok r ↔ r.toNat = (a.toNat * b.toNat + 999999) / 1000000 := by
   refine ⟨fun h => charge_ok h, fun h => ?_⟩
   let q := UInt64.ofNat (a.toNat * b.toNat / 1000000)
@@ -95,7 +57,7 @@ private theorem charge_iff (a b r : UInt64) :
     rw [← UInt64.toNat_inj, left, right, quotient]
     generalize a.toNat * b.toNat = n
     omega
-  simp only [Orders.charge, Scalar.eval_ok_bind, sum_ok]
+  simp only [Orders.charge, Scalar.eval_ok_bind, Books.sum_ok]
   refine ⟨q, ?_, ?_⟩
   · change (if (1000000 : UInt64) ≠ 0 ∧ a.toNat * b.toNat / 1000000 < 2^64 then
       Except.ok q else .error Err.arithmeticOverflow) = .ok q
@@ -103,26 +65,10 @@ private theorem charge_iff (a b r : UInt64) :
   · simp only [Orders.extra, beq_iff_eq, whole, quotient]
     split <;> simp only [UInt64.reduceToNat] <;> omega
 
-private theorem minimum_ok (a b r : UInt64) :
-    (Scalar.min a b).eval = .ok r ↔ r.toNat = Nat.min a.toNat b.toNat := by
-  change Except.ok (if a ≤ b then a else b) = Except.ok r ↔ _
-  rw [Except.ok.injEq, ← UInt64.toNat_inj]
-  split
-  · rename_i le
-    have left : Nat.min a.toNat b.toNat = a.toNat :=
-      Nat.min_eq_left (UInt64.le_iff_toNat_le.mp le)
-    rw [left]
-    exact eq_comm
-  · rename_i lt
-    have right : Nat.min a.toNat b.toNat = b.toNat :=
-      Nat.min_eq_right (Nat.le_of_lt (Nat.lt_of_not_le fun le => lt (UInt64.le_iff_toNat_le.mpr le)))
-    rw [right]
-    exact eq_comm
-
 theorem plan_iff (v : Orders.Sealed) (slot : UInt64) (r : Orders.Posted) :
     (Orders.settle v slot).eval = .ok r ↔ Audit.Post.Fits v r := by
-  simp only [Orders.settle, Scalar.eval_ok_bind, Scalar.eval_ok_pure, sum_ok, sub_ok, product_ok,
-    minimum_ok, charge_iff, Fills.remaining_exact]
+  simp only [Orders.settle, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Books.sum_ok,
+    Books.sub_ok, Books.product_ok, Books.minimum_ok, charge_iff, Fills.remaining_exact]
   exact Iff.rfl
 
 theorem succeeds (d : Call) : d.ok ↔ Allowed d := by

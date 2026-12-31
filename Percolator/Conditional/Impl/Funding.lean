@@ -46,22 +46,10 @@ open Start in
 accounts Configure := terms, payer, realm, config, inc, distributor, system
 
 structure View where
-  dao : Pubkey
-  reward : Pubkey
-  incentive : Pubkey
-  distributorKey : Pubkey
-  period : UInt64
-  epoch : UInt64
-  delay : UInt64
-  interval : UInt64
-  low : UInt64
-  step : UInt64
-  lot : UInt64
-  depth : UInt64
-  feeRate : UInt64
-  pot : UInt64
-  veto : UInt64
-  exception : UInt64
+  (dao reward incentive distributorKey : Pubkey)
+  (period epoch delay interval : UInt64)
+  (low step lot depth : UInt64)
+  (feeRate pot veto exception : UInt64)
 
 open Configure in
 @[inline] def createTerms : CreateCall (Fin count) View UInt64 where

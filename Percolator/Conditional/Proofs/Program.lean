@@ -9,6 +9,10 @@ set_option maxRecDepth 4096
 namespace Percolator.Conditional.Proofs.Program
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.CheckedDispatch LeanSVM.Verify.VerifiedHandler
 
+-- Keep the external word offsets pinned independently of the named record accessors.
+example : Session.outcomeOff = 200 ∧ Session.vetoHeldOff = 176 ∧
+    Percolator.Reward.Rec.Reward.rolloverOff = 304 := ⟨rfl, rfl, rfl⟩
+
 theorem dispatch_eq : dispatch = dispatchRows rows Err.invalidInstructionData :=
   funext fun _ => DslEvent.verifiedBody_eq ..
 

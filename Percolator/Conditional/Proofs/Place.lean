@@ -1,8 +1,6 @@
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Conditional.Audit.Place
-import Percolator.Conditional.Proofs.Records
-import Percolator.Conditional.Proofs.Prepared
-import Percolator.Conditional.Proofs.OrderSafety
+import Percolator.Conditional.Proofs.Post
 import Percolator.Conditional.LockProofs
 
 /-! Instruction 16, from a call to the dispatcher to the three accounts read back after it. -/
@@ -46,19 +44,59 @@ theorem read_iff (d : Call) (v : Orders.Submission) :
   · rintro ⟨⟨size, session, user, operator, book, terms, live, active⟩, rfl⟩
     exact ⟨size, session, user, operator, book, terms, live, active, rfl⟩
 
+private theorem wordWitness {n : Nat} (lt : n < 2^64) : ∃ w : UInt64, w.toNat = n :=
+  ⟨UInt64.ofNat n, UInt64.toNat_ofNat_of_lt' lt⟩
+
+private theorem increment {a b : UInt64} {n : Nat} (eq : b.toNat = a.toNat + n) :
+    ∃ w : UInt64, w.toNat = n := by
+  have := b.toNat_lt
+  exact wordWitness (by omega)
+
+private theorem buyAmount (buy : Bool) (m : UInt64) :
+    (Depth.pick buy m 0).toNat = (if buy then m.toNat else 0) := by
+  cases buy <;> rfl
+
+/-- The price, notional and resulting balances bound every checked intermediate.
+    In particular, the fee increment and the seller's lots fit because their sums fit. -/
 theorem admissible_iff (v : Orders.Submission) (slot : UInt64) :
     (∃ r, (Orders.reserve v slot).eval = .ok r) ↔ Admissible v slot := by
   simp only [Orders.reserve, Orders.sameSide, Scalar.eval_ok_bind, Scalar.eval_ok_pure,
-    Scalar.eval_ok_require, exists_unit, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq]
+    Scalar.eval_ok_require, exists_unit, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
+    beq_iff_eq, Books.sum_ok, Books.sub_ok, Books.product_ok, Post.charge_iff]
   constructor
   · rintro ⟨_, w, args, book, side, b, hb, a, ha, i, hi, p, hp, m, hm, h, hh, f, hf,
       q, hq, s, hs, c, hc, u, hu, cash, stock, n, hn, _⟩
-    exact ⟨w, args, book, side, b, hb, a, ha, i, hi, p, hp, m, hm, h, hh, f, hf,
-      q, hq, s, hs, c, hc, u, hu, cash, stock, n, hn⟩
-  · rintro ⟨w, args, book, side, b, hb, a, ha, i, hi, p, hp, m, hm, h, hh, f, hf,
-      q, hq, s, hs, c, hc, u, hu, cash, stock, n, hn⟩
-    exact ⟨_, w, args, book, side, b, hb, a, ha, i, hi, p, hp, m, hm, h, hh, f, hf,
-      q, hq, s, hs, c, hc, u, hu, cash, stock, n, hn, rfl⟩
+    have price : p.toNat = limitPrice v := by rw [hp, hi, limitPrice]
+    have amount : m.toNat = v.lots.toNat * limitPrice v := by rw [hm, price]
+    refine ⟨w, args, book, side, price ▸ p.toNat_lt, amount ▸ m.toNat_lt,
+      ⟨b, a, bucket v.depth (v.buy == 1) v.tick, q, c, f, n⟩,
+      ⟨hb, ha, ?_, ?_, ?_, hn, rfl⟩, ?_, ?_, stock⟩
+    · simpa only [buyAmount, amount] using hq
+    · simpa only [hs] using hc
+    · simpa only [hh, amount] using hf
+    · exact Nat.le_trans (Nat.add_le_add_right (UInt64.le_iff_toNat_le.mp cash.1) _) (Nat.le_of_eq hu)
+    · exact Nat.le_trans (Nat.add_le_add_right (UInt64.le_iff_toNat_le.mp cash.2) _) (Nat.le_of_eq hu)
+  · rintro ⟨w, args, book, side, price, amount, r, ⟨hb, ha, hq, hc, hf, hn, prior⟩, cash, other, stock⟩
+    obtain ⟨p, hp⟩ := wordWitness price
+    obtain ⟨m, hm⟩ := wordWitness amount
+    obtain ⟨h, hh⟩ := increment hf
+    obtain ⟨s, hs⟩ := increment hc
+    have cost : m.toNat = v.lots.toNat * p.toNat := by rw [hp, hm]
+    unfold limitPrice at hp
+    obtain ⟨i, hi⟩ := increment hp
+    obtain ⟨u, hu⟩ := wordWitness
+      (Nat.lt_of_le_of_lt (Nat.sub_le v.locks.cash.toNat r.fees.toNat) v.locks.cash.toNat_lt)
+    refine ⟨r, w, args, book, side, r.totalBid, hb, r.totalAsk, ha, i, hi, p, ?_, m, cost,
+      h, ?_, r.fees, ?_, r.quote, ?_, s, hs, r.coins, ?_, u, ?_, ⟨?_, ?_⟩, stock, r.pending, hn, ?_⟩
+    · rw [hi, hp]
+    · rw [hm, hh]
+    · rw [hh, hf]
+    · rw [buyAmount, hm, hq]
+    · rw [hs, hc]
+    · omega
+    · exact UInt64.le_iff_toNat_le.mpr (by omega)
+    · exact UInt64.le_iff_toNat_le.mpr (by omega)
+    · rw [← prior]
 
 theorem success (d : Call) : d.ok ↔ d.Allowed := by
   rw [OrderSafety.place_iff]

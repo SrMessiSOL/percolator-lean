@@ -14,22 +14,8 @@ namespace Percolator.Conditional
 open LeanSVM LeanSVM.Verify
 
 structure Depth where
-  bid0 : UInt64
-  bid1 : UInt64
-  bid2 : UInt64
-  bid3 : UInt64
-  bid4 : UInt64
-  bid5 : UInt64
-  bid6 : UInt64
-  bid7 : UInt64
-  ask0 : UInt64
-  ask1 : UInt64
-  ask2 : UInt64
-  ask3 : UInt64
-  ask4 : UInt64
-  ask5 : UInt64
-  ask6 : UInt64
-  ask7 : UInt64
+  (bid0 bid1 bid2 bid3 bid4 bid5 bid6 bid7 : UInt64)
+  (ask0 ask1 ask2 ask3 ask4 ask5 ask6 ask7 : UInt64)
 
 @[inline] def readDepth {n l : Nat} (b : Fin n) : Query (Fin n) l Depth := do
   return ⟨← Book.q.bid0 b, ← Book.q.bid1 b, ← Book.q.bid2 b, ← Book.q.bid3 b,
@@ -38,9 +24,7 @@ structure Depth where
           ← Book.q.ask4 b, ← Book.q.ask5 b, ← Book.q.ask6 b, ← Book.q.ask7 b⟩
 
 structure Clearing where
-  tick : UInt64
-  volume : UInt64
-  supply : UInt64
+  (tick volume supply : UInt64)
 
 namespace Depth
 

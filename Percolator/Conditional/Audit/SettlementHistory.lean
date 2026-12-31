@@ -60,8 +60,6 @@ def BurnAndCancel : Prop := ∀ (d : GovernanceVeto.Call) (s : Challenge.State)
   ((d.committed.acctOrEmpty (d.key Challenge.Finish.mint)).splSupply.toNat : Int) =
     ((d.c.acctOrEmpty (d.key Challenge.Finish.mint)).splSupply.toNat : Int) +
       (rows.map Flow.TicketRow.c).sum ∧
-  ((GovernanceVeto.opcode s = 8 ∧ RateCancelled d) ∨
-   (GovernanceVeto.opcode s = 10 ∧ WeightCancelled d) ∨
-   (GovernanceVeto.opcode s = 11 ∧ AdditionCancelled d))
+  Cancelled d s
 
 end Percolator.Conditional.Audit.SettlementHistory

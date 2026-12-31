@@ -1,5 +1,4 @@
-import LeanSVM.Verify.PromiseSyntax
-import Percolator.Conditional.Program
+import Percolator.Conditional.Audit.Post
 
 /-!
 # Conditional Reward, instruction 16
@@ -11,7 +10,7 @@ The new ticket remembers the earlier quantity at the same price.
 set_option autoImplicit false
 
 namespace Percolator.Conditional.Audit.Place
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query
+open LeanSVM LeanSVM.Verify
 
 svm_call Call accounts Orders.Place entry Percolator.Conditional.dispatch opcode 16
   records book : Book, position : Position, ticket : Ticket, decision : Session, terms : Terms
@@ -36,34 +35,42 @@ def Call.order : Orders.Submission :=
   let b := d.book.before
   let p := d.position.before
   let t := d.terms.before
-  ⟨d.book.key, d.position.key,
-    ⟨b.bid0, b.bid1, b.bid2, b.bid3, b.bid4, b.bid5, b.bid6, b.bid7,
-      b.ask0, b.ask1, b.ask2, b.ask3, b.ask4, b.ask5, b.ask6, b.ask7⟩,
+  ⟨d.book.key, d.position.key, Post.depth b,
     ⟨p.cash, p.stock, p.yesCash, p.noCash, p.yesCoin, p.noCoin, p.fees, p.pending,
       p.yesBatch, p.noBatch, p.yesSide, p.noSide⟩,
     b.totalBid, b.totalAsk, b.world, b.batch, b.first, b.endSlot, t.low, t.step, t.lot, t.feeRate,
     byteArrayReadU64 d.ix 1, byteArrayReadU64 d.ix 9, byteArrayReadU64 d.ix 17, (Prepared.readBytes d.ticket.old.data).payer⟩
 
-/-- Each intermediate amount must fit the SDK's checked arithmetic. A buyer
-    reserves at its limit. A seller may clear at the highest price. -/
+/-- Buyers reserve at their limit. Sellers can clear at the highest tick. -/
+def limitPrice (v : Orders.Submission) : Nat :=
+  v.low.toNat + v.step.toNat * (Depth.pick (v.buy == 1) v.tick 7).toNat
+
+/-- All totals below use unbounded integers. The hold rounds the full
+    notional upwards, even if only part of the order eventually fills. -/
+def Amounts (v : Orders.Submission) (r : Orders.Reservation) : Prop :=
+  let buy := v.buy == 1
+  let yes := v.world == 0
+  let amount := v.lots.toNat * limitPrice v
+  r.totalBid.toNat = v.totalBid.toNat + (Depth.pick buy v.lots 0).toNat ∧
+  r.totalAsk.toNat = v.totalAsk.toNat + (Depth.pick buy 0 v.lots).toNat ∧
+  r.quote.toNat = (Depth.pick yes v.locks.yesCash v.locks.noCash).toNat +
+    (if buy then amount else 0) ∧
+  r.coins.toNat = (Depth.pick yes v.locks.yesCoin v.locks.noCoin).toNat +
+    (Depth.pick buy 0 v.lots).toNat * v.lot.toNat ∧
+  r.fees.toNat = v.locks.fees.toNat + (amount * v.rate.toNat + 999999) / 1000000 ∧
+  r.pending.toNat = v.locks.pending.toNat + 1 ∧
+  r.prior = bucket v.depth buy v.tick
+
+/-- Both worlds must cover the combined fee hold and their own principal.
+    The price and full notional must fit even for a seller. -/
 def Funded (v : Orders.Submission) : Prop :=
   let yes := v.world == 0
-  let buy := v.buy == 1
   let l := v.locks
-  ∃ bids, (Scalar.add v.totalBid (Depth.pick buy v.lots 0)).eval = .ok bids ∧
-  ∃ asks, (Scalar.add v.totalAsk (Depth.pick buy 0 v.lots)).eval = .ok asks ∧
-  ∃ distance, (Scalar.mulDiv v.step (Depth.pick buy v.tick 7) 1).eval = .ok distance ∧
-  ∃ price, (Scalar.add v.low distance).eval = .ok price ∧
-  ∃ amount, (Scalar.mulDiv v.lots price 1).eval = .ok amount ∧
-  ∃ hold, (Orders.charge amount v.rate).eval = .ok hold ∧
-  ∃ fees, (Scalar.add l.fees hold).eval = .ok fees ∧
-  ∃ quote, (Scalar.add (Depth.pick yes l.yesCash l.noCash) (Depth.pick buy amount 0)).eval = .ok quote ∧
-  ∃ size, (Scalar.mulDiv (Depth.pick buy 0 v.lots) v.lot 1).eval = .ok size ∧
-  ∃ coins, (Scalar.add (Depth.pick yes l.yesCoin l.noCoin) size).eval = .ok coins ∧
-  ∃ free, (Scalar.sub l.cash fees).eval = .ok free ∧
-    (quote ≤ free ∧ Depth.pick yes l.noCash l.yesCash ≤ free) ∧
-    (coins ≤ l.stock ∧ Depth.pick yes l.noCoin l.yesCoin ≤ l.stock) ∧
-    ∃ pending, (Scalar.add l.pending 1).eval = .ok pending
+  limitPrice v < 2^64 ∧ v.lots.toNat * limitPrice v < 2^64 ∧
+  ∃ r, Amounts v r ∧
+    r.quote.toNat + r.fees.toNat ≤ l.cash.toNat ∧
+    (Depth.pick yes l.noCash l.yesCash).toNat + r.fees.toNat ≤ l.cash.toNat ∧
+    r.coins ≤ l.stock ∧ Depth.pick yes l.noCoin l.yesCoin ≤ l.stock
 
 /-- Within a batch, a position may trade on only one side of this book. -/
 def Admissible (v : Orders.Submission) (slot : UInt64) : Prop :=
@@ -83,25 +90,18 @@ def Works : Prop := ∀ d : Call, d.Allowed → d.ok
 
 /-- The matching side gains lots at the chosen price only. -/
 def afterBook (old : Book) (v : Orders.Submission) (r : Orders.Reservation) : Book :=
-  let b := Depth.pick (v.buy == 1) v.lots 0
-  let a := Depth.pick (v.buy == 1) 0 v.lots
+  let add := fun (level oldSize amount : UInt64) => if v.tick == level then oldSize + amount else oldSize
+  let bid := fun level size => add level size (if v.buy == 1 then v.lots else 0)
+  let ask := fun level size => add level size (if v.buy == 1 then 0 else v.lots)
   { old with totalBid := r.totalBid, totalAsk := r.totalAsk
-             bid0 := Depth.increase old.bid0 v.tick 0 b
-             bid1 := Depth.increase old.bid1 v.tick 1 b
-             bid2 := Depth.increase old.bid2 v.tick 2 b
-             bid3 := Depth.increase old.bid3 v.tick 3 b
-             bid4 := Depth.increase old.bid4 v.tick 4 b
-             bid5 := Depth.increase old.bid5 v.tick 5 b
-             bid6 := Depth.increase old.bid6 v.tick 6 b
-             bid7 := Depth.increase old.bid7 v.tick 7 b
-             ask0 := Depth.increase old.ask0 v.tick 0 a
-             ask1 := Depth.increase old.ask1 v.tick 1 a
-             ask2 := Depth.increase old.ask2 v.tick 2 a
-             ask3 := Depth.increase old.ask3 v.tick 3 a
-             ask4 := Depth.increase old.ask4 v.tick 4 a
-             ask5 := Depth.increase old.ask5 v.tick 5 a
-             ask6 := Depth.increase old.ask6 v.tick 6 a
-             ask7 := Depth.increase old.ask7 v.tick 7 a }
+             bid0 := bid 0 old.bid0, ask0 := ask 0 old.ask0
+             bid1 := bid 1 old.bid1, ask1 := ask 1 old.ask1
+             bid2 := bid 2 old.bid2, ask2 := ask 2 old.ask2
+             bid3 := bid 3 old.bid3, ask3 := ask 3 old.ask3
+             bid4 := bid 4 old.bid4, ask4 := ask 4 old.ask4
+             bid5 := bid 5 old.bid5, ask5 := ask 5 old.ask5
+             bid6 := bid 6 old.bid6, ask6 := ask 6 old.ask6
+             bid7 := bid 7 old.bid7, ask7 := ask 7 old.ask7 }
 
 def afterPosition (old : Position) (v : Orders.Submission) (r : Orders.Reservation) : Position :=
   let yes := v.world == 0
@@ -111,22 +111,6 @@ def afterPosition (old : Position) (v : Orders.Submission) (r : Orders.Reservati
     fees := r.fees, pending := r.pending
     yesBatch := Depth.pick yes v.batch old.yesBatch, noBatch := Depth.pick yes old.noBatch v.batch
     yesSide := Depth.pick yes v.buy old.yesSide, noSide := Depth.pick yes old.noSide v.buy }
-
-/-- All totals below use unbounded integers. The hold rounds the full
-    notional upwards, even if only part of the order eventually fills. -/
-def Amounts (v : Orders.Submission) (r : Orders.Reservation) : Prop :=
-  let buy := v.buy == 1
-  let yes := v.world == 0
-  let amount := v.lots.toNat * (v.low.toNat + v.step.toNat * (Depth.pick buy v.tick 7).toNat)
-  r.totalBid.toNat = v.totalBid.toNat + (Depth.pick buy v.lots 0).toNat ∧
-  r.totalAsk.toNat = v.totalAsk.toNat + (Depth.pick buy 0 v.lots).toNat ∧
-  r.quote.toNat = (Depth.pick yes v.locks.yesCash v.locks.noCash).toNat +
-    (if buy then amount else 0) ∧
-  r.coins.toNat = (Depth.pick yes v.locks.yesCoin v.locks.noCoin).toNat +
-    (Depth.pick buy 0 v.lots).toNat * v.lot.toNat ∧
-  r.fees.toNat = v.locks.fees.toNat + (amount * v.rate.toNat + 999999) / 1000000 ∧
-  r.pending.toNat = v.locks.pending.toNat + 1 ∧
-  r.prior = bucket v.depth buy v.tick
 
 def Effect : Prop := ∀ d : Call, d.ok →
   d.calls = [] ∧ d.OnlyChanges [d.book.key, d.position.key, d.ticket.key] ∧

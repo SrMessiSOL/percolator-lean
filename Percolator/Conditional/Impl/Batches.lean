@@ -29,18 +29,12 @@ accounts Open := decision, terms, yes, no, operator
 
 structure Schedule where
   key : Pubkey
-  first : UInt64
-  deadline : UInt64
-  created : UInt64
-  batches : UInt64
-  interval : UInt64
-  yesPayer : Pubkey
-  noPayer : Pubkey
+  (first deadline : UInt64)
+  (created batches interval : UInt64)
+  (yesPayer noPayer : Pubkey)
 
 structure Window where
-  batch : UInt64
-  first : UInt64
-  endSlot : UInt64
+  (batch first endSlot : UInt64)
 
 @[inline] def emptyBook (key : Pubkey) (w : Window) (side : UInt64) (payer : Pubkey) : Writes :=
   Book.init
@@ -84,19 +78,12 @@ accounts Seal := book, decision, terms
 structure SealView where
   depth : Depth
   deadline : UInt64
-  low : UInt64
-  step : UInt64
-  minimum : UInt64
-  budget : UInt64
-  batches : UInt64
-  reserve : UInt64
+  (low step : UInt64)
+  (minimum budget batches reserve : UInt64)
 
 structure Sealed where
-  tick : UInt64
-  price : UInt64
-  volume : UInt64
-  burn : UInt64
-  spent : UInt64
+  (tick price volume : UInt64)
+  (burn spent : UInt64)
 
 /-- All participants cross at a common price. Only the remaining
     supply can be bought by Reward and only after a sufficient cross.
@@ -134,33 +121,21 @@ open Seal in
   event := fun _ _ t => ⟨17, t.price, t.volume, t.burn, t.spent⟩
 
 structure Totals where
-  passSum : Wide
-  failSum : Wide
-  passSpent : UInt64
-  failSpent : UInt64
-  passBurn : UInt64
-  failBurn : UInt64
-  gap : UInt64
-  combined : UInt64
+  (passSum failSum : Wide)
+  (passSpent failSpent : UInt64)
+  (passBurn failBurn : UInt64)
+  (gap combined : UInt64)
 
 structure Observation where
-  first : UInt64
-  endSlot : UInt64
-  batch : UInt64
-  price : UInt64
-  volume : UInt64
-  spent : UInt64
-  burn : UInt64
+  (first endSlot batch : UInt64)
+  (price volume : UInt64)
+  (spent burn : UInt64)
 
 structure CombineView where
   prev : Totals
-  passBook : Observation
-  failBook : Observation
-  batches : UInt64
-  interval : UInt64
-  lot : UInt64
-  minimum : UInt64
-  budget : UInt64
+  (passBook failBook : Observation)
+  (batches interval : UInt64)
+  (lot minimum budget : UInt64)
 
 open Pair in
 @[inline] def observation (b : Fin count) (world : UInt64) : Query (Fin count) 1 Observation := do

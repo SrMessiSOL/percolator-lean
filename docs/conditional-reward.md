@@ -4,8 +4,32 @@ This candidate adds one independent Lean entry,
 [`Percolator.Conditional.dispatch`](../Percolator/Conditional/Program.lean).
 The existing Reward, Governance and Incentives entries are unchanged.
 The [release manifest](../programs.json) lists the additional binary.
-This fork uses buyback proceeds for conditional auctions in a new market. It does not migrate a running market or create
-a spot pool. Parameters and the choice of grid rule are fixed at setup.
+For a new market, set the Incentives configuration's `govProgram` to the
+program ID of `conditional.so` and `govRealm` to the realm it owns.
+The Reward target mint, realm mint and Incentives mint must agree.
+This uses free buyback proceeds for conditional auctions. Existing markets
+keep their governance. There is no spot pool or migration.
+
+## First review
+
+| Question | Start here | What to check |
+| --- | --- | --- |
+| What can run? | [Program](../Percolator/Conditional/Audit/Program.lean) | Only the 31 listed opcodes can succeed. The first five reuse Reward. |
+| Who owns each balance? | [Settlement](../Percolator/Conditional/Audit/SettlementHistory.lean) | Read the premises on funding, matched tickets, outside liabilities and the two calls in a veto. |
+| Which side wins? | [Veto](../Percolator/Conditional/Audit/Veto.lean) | Compare exact ratios and the optional endpoint tie rule. |
+| Can a proposal number be reused? | [Numbering](../Percolator/Conditional/Audit/Numbering.lean) | Check the trace projection and the realm counter assumptions. |
+| When can it execute? | [Margin](../Percolator/Conditional/Audit/GovernanceMargin.lean) | Check the activation window against the distributor clock. |
+| Where does rent go? | [Cleanup](../Percolator/Conditional/Audit/Cleanup.lean) | Check that each ticket or book returns its lamports to its recorded payer. |
+
+These are starting points. The [instruction contracts](#promises-to-read)
+and the [history assumptions](#what-each-history-assumes) give the full
+scope. For settlement, also read the definitions of tickets and matching
+in [Flow](../Percolator/Conditional/FlowProofs.lean), fills in
+[Fill](../Percolator/Conditional/FillProofs.lean), deltas in
+[Posting](../Percolator/Conditional/PostingProofs.lean), reserve amounts
+in [Reserve](../Percolator/Conditional/ReserveProofs.lean) and the
+accounting predicates in [Conservation](../Percolator/Conditional/Conservation.lean).
+These definitions live outside the folders counted as promises by OPS.
 
 ## A decision
 
@@ -108,10 +132,10 @@ Where another program must accept a call, its conditions matter too.
 | [5 · Collect](../Percolator/Conditional/Audit/Collect.lean) | With [Core deployed](../Percolator/Conditional/Audit/CollectArrives.lean), the accrued fee leaves its vault, reaches Reward and increases free quote by that amount. |
 | [6–7 · Constructors](../Percolator/Conditional/Audit/Constructors.lean) | Realm and proposal initialization, with the shared governance record layouts. |
 | [8 · Terms](../Percolator/Conditional/Audit/BooksTerms.lean) | Immutable configuration and account links. Creation requires usual rent, sufficient funds and nonexecutable payer and terms accounts. |
-| [9 and 24 · Open](../Percolator/Conditional/Audit/BooksOpen.lean) | Reserve both budgets and pin the decision window. |
+| [9 and 24 · Open](../Percolator/Conditional/Audit/BooksOpen.lean) | Reserve both budgets and pin the decision window. Check the two ceilings in `VirtualBid` for atoms and whole lots. |
 | [10–14 · Custody](../Percolator/Conditional/Audit/Custody.lean) | Position creation, [admission](../Percolator/Conditional/Audit/CustodyWorks.lean) and SPL transfers. |
 | [15, 17 and 18 · Books](../Percolator/Conditional/Audit/Books.lean) | Pair creation, clearing and aggregation. |
-| [16 · Place](../Percolator/Conditional/Audit/Place.lean) | Admission in both directions. The trader reserves principal and fees, updates the book and records earlier quantity in the new ticket. |
+| [16 · Place](../Percolator/Conditional/Audit/Place.lean) | The same `Amounts` equations bind admission and the final reservation. Each outcome must cover its own principal and both fee holds. The order changes one level and records the prior size. |
 | [19 · Finish](../Percolator/Conditional/Audit/Finish.lean) | [Admission and success](../Percolator/Conditional/Audit/GovernanceFinish.lean) include the signer bounds and acceptance of any required SPL burn. The burn reduces escrow and supply equally. |
 | [20 · Post](../Percolator/Conditional/Audit/Post.lean) | Admission in both directions. The new position reflects the fill, the fee goes to Reward, and the ticket is consumed. |
 | [21 · Challenge](../Percolator/Conditional/Audit/GovernanceStart.lean) | Start a veto against the original change. |

@@ -36,14 +36,16 @@ def Comparison : Prop := ∀ s, OnGrid s → (Challenge.wins s = true ↔ Revoke
 
 /-- Delivery needs a live, decisive veto and a scheduled original action.
     Expiry includes a replacement, whose effective deadline is zero. -/
+def Outcome (s : Challenge.State) (slot : UInt64) (r : Close.Result) : Prop :=
+  (r.outcome = 1 ↔ Valid s slot ∧ Revoke s) ∧
+  (Challenge.deliver r.outcome s.clock.scheduled = true ↔
+    (Valid s slot ∧ Revoke s) ∧ s.clock.scheduled = true) ∧
+  (¬ Valid s slot → r.outcome = 3 ∧ r.spend = 0 ∧ r.burn = 0) ∧
+  (s.clock.slotLimit ≤ slot → r.held = 0 ∧
+    r.remaining.toNat = s.market.available.toNat + s.market.budget.toNat + s.market.veto.toNat)
+
 def Decision : Prop := ∀ (sig : PdaSigner (Fin Challenge.Finish.count)) (s : Challenge.State)
     (slot : UInt64) (r : Close.Result), OnGrid s →
-    ((Challenge.finish sig slot).compute s slot).eval = .ok r →
-    (r.outcome = 1 ↔ Valid s slot ∧ Revoke s) ∧
-    (Challenge.deliver r.outcome s.clock.scheduled = true ↔
-      (Valid s slot ∧ Revoke s) ∧ s.clock.scheduled = true) ∧
-    (¬ Valid s slot → r.outcome = 3 ∧ r.spend = 0 ∧ r.burn = 0) ∧
-    (s.clock.slotLimit ≤ slot → r.held = 0 ∧
-      r.remaining.toNat = s.market.available.toNat + s.market.budget.toNat + s.market.veto.toNat)
+    ((Challenge.finish sig slot).compute s slot).eval = .ok r → Outcome s slot r
 
 end Percolator.Conditional.Audit.Veto

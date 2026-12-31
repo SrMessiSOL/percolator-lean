@@ -38,30 +38,18 @@ abbrev bad := Err.invalidAccountData
       passSpent := 0, failSpent := 0, passBurn := 0, failBurn := 0, used := 0 }
 
 structure View where
-  termsKey : Pubkey
-  rewardKey : Pubkey
-  proposalKey : Pubkey
-  watchKey : Pubkey
-  kind : UInt8
-  targetKind : UInt8
-  number : UInt64
-  endSlot : UInt64
-  period : UInt64
-  epoch : UInt64
-  delay : UInt64
-  batches : UInt64
+  (termsKey rewardKey proposalKey watchKey : Pubkey)
+  (kind targetKind : UInt8)
+  (number endSlot : UInt64)
+  (period epoch delay batches : UInt64)
   lot : UInt64
-  proposalPot : UInt64
-  vetoPot : UInt64
-  rate : UInt64
-  available : UInt64
+  (proposalPot vetoPot : UInt64)
+  (rate available : UInt64)
 
 structure Plan where
   deadline : UInt64
-  budget : UInt64
-  held : UInt64
-  virtual : UInt64
-  vetoVirtual : UInt64
+  (budget held : UInt64)
+  (virtual vetoVirtual : UInt64)
   remaining : UInt64
 
 /-- The exact difference is a remainder below 10^6. Low words agree

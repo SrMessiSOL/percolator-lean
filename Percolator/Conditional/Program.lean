@@ -15,27 +15,32 @@ namespace Percolator.Conditional
 open LeanSVM LeanSVM.Input LeanSVM.Verify
 open LeanSVM.Verify.DslGenericEntry LeanSVM.Verify.DslPdaExt
 
+open Percolator.Reward.Rec (Reward)
+
+-- Ordinary and PDA entries unroll the entire exact-count check. Creation
+-- unrolls only the inner handler. The row proofs pin both expansions.
+local notation "checkedEntry " n:max run:max =>
+  fun input => unroll_entry (CheckedDispatch.exactly n (fun i => run i) Err.invalidArgument input)
+local notation "creationEntry " n:max run:max =>
+  fun input => CheckedDispatch.exactly n (fun i => unroll_entry (run i)) Err.invalidArgument input
+
 open Percolator.Reward.Handlers in
-def collect (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Start.count
-    (fun i => Handler.entryPda (startAuthority.storedBump Start.config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      Funding.collectHandler Err.invalidArgument (input := i)) Err.invalidArgument input)
+def collect : Ptr → SolanaM Unit :=
+  checkedEntry Start.count
+    (Handler.entryPda (startAuthority.storedBump Start.config Reward.pdaBumpOff)
+      Funding.collectHandler Err.invalidArgument)
 
-def configure (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly Funding.Configure.count (fun i =>
-    unroll_entry (Handler.createEntry Funding.createTerms Funding.configureHandler Err.invalidArgument i))
-    Err.invalidArgument input
-
-open Percolator.GovernanceModule in
-def openRealm (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly OpenRealm.count
-    (fun i => Handler.entryPda OpenRealm.vaultAuthority OpenRealm.handler GErr.aliased (input := i))
-    Err.invalidArgument input)
+def configure : Ptr → SolanaM Unit :=
+  creationEntry Funding.Configure.count
+    (Handler.createEntry Funding.createTerms Funding.configureHandler Err.invalidArgument)
 
 open Percolator.GovernanceModule in
-def propose (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Propose.count
-    (fun i => Handler.entry proposeHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
+def openRealm : Ptr → SolanaM Unit :=
+  checkedEntry OpenRealm.count (Handler.entryPda OpenRealm.vaultAuthority OpenRealm.handler GErr.aliased)
+
+open Percolator.GovernanceModule in
+def propose : Ptr → SolanaM Unit :=
+  checkedEntry Propose.count (Handler.entry proposeHandler getClockSlot GErr.aliased)
 
 namespace Opening
 
@@ -57,123 +62,87 @@ open Addition in
 
 end Opening
 
-def openDecision (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Opening.Decision.count
-    (fun i => Handler.entry Opening.decisionHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def openDecision : Ptr → SolanaM Unit :=
+  checkedEntry Opening.Decision.count (Handler.entry Opening.decisionHandler getClockSlot Err.invalidArgument)
 
-def openAddition (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Opening.Addition.count
-    (fun i => Handler.entry Opening.additionHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def openAddition : Ptr → SolanaM Unit :=
+  checkedEntry Opening.Addition.count (Handler.entry Opening.additionHandler getClockSlot Err.invalidArgument)
 
 section
-def openPosition (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly Custody.Open.count (fun i =>
-    unroll_entry (Handler.createEntry Custody.createPosition Custody.openHandler Err.invalidArgument i))
-    Err.invalidArgument input
+def openPosition : Ptr → SolanaM Unit :=
+  creationEntry Custody.Open.count
+    (Handler.createEntry Custody.createPosition Custody.openHandler Err.invalidArgument)
 
 open Custody.Move
+local notation "moveGate" => rewardAuthority.storedBump config Reward.pdaBumpOff
 
-def depositQuote (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly count
-    (fun i => Handler.entryPda (rewardAuthority.storedBump config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      putQuote Err.invalidArgument (input := i)) Err.invalidArgument input)
+def depositQuote : Ptr → SolanaM Unit :=
+  checkedEntry count (Handler.entryPda moveGate putQuote Err.invalidArgument)
 
-def depositCoin (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly count
-    (fun i => Handler.entryPda (rewardAuthority.storedBump config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      putCoin Err.invalidArgument (input := i)) Err.invalidArgument input)
+def depositCoin : Ptr → SolanaM Unit :=
+  checkedEntry count (Handler.entryPda moveGate putCoin Err.invalidArgument)
 
-def withdrawQuote (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly count
-    (fun i => Handler.entryPda (rewardAuthority.storedBump config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      takeQuote Err.invalidArgument (input := i)) Err.invalidArgument input)
+def withdrawQuote : Ptr → SolanaM Unit :=
+  checkedEntry count (Handler.entryPda moveGate takeQuote Err.invalidArgument)
 
-def withdrawCoin (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly count
-    (fun i => Handler.entryPda (rewardAuthority.storedBump config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      takeCoin Err.invalidArgument (input := i)) Err.invalidArgument input)
+def withdrawCoin : Ptr → SolanaM Unit :=
+  checkedEntry count (Handler.entryPda moveGate takeCoin Err.invalidArgument)
 end
 
 set_option maxHeartbeats 1200000 in
-def openBooks (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Batches.Open.count
-    (fun i => Handler.entry Batches.openHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def openBooks : Ptr → SolanaM Unit :=
+  checkedEntry Batches.Open.count (Handler.entry Batches.openHandler getClockSlot Err.invalidArgument)
 
 set_option maxHeartbeats 1200000 in
-def sealBook (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Batches.Seal.count
-    (fun i => Handler.entry Batches.sealHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def sealBook : Ptr → SolanaM Unit :=
+  checkedEntry Batches.Seal.count (Handler.entry Batches.sealHandler getClockSlot Err.invalidArgument)
 
 set_option maxHeartbeats 1200000 in
-def combineBooks (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Batches.Pair.count
-    (fun i => Handler.entry Batches.combineHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def combineBooks : Ptr → SolanaM Unit :=
+  checkedEntry Batches.Pair.count (Handler.entry Batches.combineHandler getClockSlot Err.invalidArgument)
 
-def placeOrder (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Orders.Place.count
-    (fun i => Handler.entry Orders.placeHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def placeOrder : Ptr → SolanaM Unit :=
+  checkedEntry Orders.Place.count (Handler.entry Orders.placeHandler getClockSlot Err.invalidArgument)
 
-def postOrder (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Orders.Post.count
-    (fun i => Handler.entry Orders.postHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def postOrder : Ptr → SolanaM Unit :=
+  checkedEntry Orders.Post.count (Handler.entry Orders.postHandler getClockSlot Err.invalidArgument)
 
-def finishDecision (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Close.Finish.count
-    (fun i => Handler.entryPda (Close.auth.storedBump Close.Finish.config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      Close.handler Err.invalidArgument (input := i)) Err.invalidArgument input)
+def finishDecision : Ptr → SolanaM Unit :=
+  checkedEntry Close.Finish.count
+    (Handler.entryPda (Close.auth.storedBump Close.Finish.config Reward.pdaBumpOff)
+      Close.handler Err.invalidArgument)
 
-def openVeto (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Challenge.Start.count
-    (fun i => Handler.entry Challenge.start getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def openVeto : Ptr → SolanaM Unit :=
+  checkedEntry Challenge.Start.count (Handler.entry Challenge.start getClockSlot Err.invalidArgument)
 
-def finishVeto (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Challenge.Finish.count
-    (fun i => Handler.entryPda
-      (Challenge.auth.storedBump Challenge.Finish.config Percolator.Reward.Rec.Reward.pdaBumpOff)
-      Challenge.finish Err.invalidArgument (input := i)) Err.invalidArgument input)
+def finishVeto : Ptr → SolanaM Unit :=
+  checkedEntry Challenge.Finish.count
+    (Handler.entryPda (Challenge.auth.storedBump Challenge.Finish.config Reward.pdaBumpOff)
+      Challenge.finish Err.invalidArgument)
 
-def releaseVeto (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Challenge.Unused.count
-    (fun i => Handler.entry Challenge.unusedHold getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def releaseVeto : Ptr → SolanaM Unit :=
+  checkedEntry Challenge.Unused.count (Handler.entry Challenge.unusedHold getClockSlot Err.invalidArgument)
 
-def releaseRemainder (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Challenge.Remainder.count
-    (fun i => Handler.entry Challenge.childHold getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def releaseRemainder : Ptr → SolanaM Unit :=
+  checkedEntry Challenge.Remainder.count (Handler.entry Challenge.childHold getClockSlot Err.invalidArgument)
 
-def prepareBook (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly Preparation.Prepare.count (fun i =>
-    unroll_entry (Handler.createEntry Preparation.createBook Preparation.bookHandler Err.invalidArgument i))
-    Err.invalidArgument input
+def prepareBook : Ptr → SolanaM Unit :=
+  creationEntry Preparation.Prepare.count
+    (Handler.createEntry Preparation.createBook Preparation.bookHandler Err.invalidArgument)
 
-def prepareTicket (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly Preparation.Prepare.count (fun i =>
-    unroll_entry (Handler.createEntry Preparation.createTicket Preparation.ticketHandler Err.invalidArgument i))
-    Err.invalidArgument input
+def prepareTicket : Ptr → SolanaM Unit :=
+  creationEntry Preparation.Prepare.count
+    (Handler.createEntry Preparation.createTicket Preparation.ticketHandler Err.invalidArgument)
 
-def cancelPreparation (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Preparation.Cancel.count
-    (fun i => Handler.entry Preparation.cancelHandler getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def cancelPreparation : Ptr → SolanaM Unit :=
+  checkedEntry Preparation.Cancel.count
+    (Handler.entry Preparation.cancelHandler getClockSlot Err.invalidArgument)
 
-def closeTicket (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Cleanup.CloseTicket.count
-    (fun i => Handler.entry Cleanup.closeTicket getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def closeTicket : Ptr → SolanaM Unit :=
+  checkedEntry Cleanup.CloseTicket.count (Handler.entry Cleanup.closeTicket getClockSlot Err.invalidArgument)
 
-def closeBook (input : Ptr) : SolanaM Unit :=
-  unroll_entry (CheckedDispatch.exactly Cleanup.CloseBook.count
-    (fun i => Handler.entry Cleanup.closeBook getClockSlot Err.invalidArgument (input := i))
-    Err.invalidArgument input)
+def closeBook : Ptr → SolanaM Unit :=
+  checkedEntry Cleanup.CloseBook.count (Handler.entry Cleanup.closeBook getClockSlot Err.invalidArgument)
 
 open Percolator.Reward.Handlers in
 def rows : CheckedDispatch.OpcodeRows :=

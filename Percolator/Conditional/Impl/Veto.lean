@@ -20,17 +20,11 @@ abbrev bad := Err.invalidAccountData
 accounts Start := decision, terms, original, target, proposal, inc, watch, mark
 
 structure Grant where
-  termsKey : Pubkey
-  configKey : Pubkey
-  proposalKey : Pubkey
-  parent : Pubkey
+  (termsKey configKey proposalKey parent : Pubkey)
   targetKind : UInt8
   number : UInt64
-  stop : UInt64
-  period : UInt64
-  limit : UInt64
-  held : UInt64
-  virtual : UInt64
+  (stop period limit : UInt64)
+  (held virtual : UInt64)
 
 @[inline] def checkLink {n : Nat} (terms original target proposal : Fin n) :
     Query (Fin n) 1 Unit := do
@@ -73,12 +67,8 @@ structure State where
   market : Close.View
   approval : Close.Evidence
   clock : VetoClock.Timing
-  action : UInt8
-  targetKind : UInt8
-  low : UInt64
-  step : UInt64
-  slots : UInt64
-  exception : UInt64
+  (action targetKind : UInt8)
+  (low step slots exception : UInt64)
 
 @[noinline] def equalWide (a b : Wide) : Bool := a.lo == b.lo && a.hi == b.hi
 
@@ -149,7 +139,7 @@ open Finish in
   compute := fun v slot => Close.settle v.market slot v.clock.slotLimit (wins v) true
   fields := fun i v _ r => vec4
     (Session.set [.outcome r.outcome, .vetoHeld r.held, .deadline v.clock.slotLimit])
-    (Writes.put 304 r.remaining .nil)
+    (Writes.put Percolator.Reward.Rec.Reward.rolloverOff r.remaining .nil)
     (Close.publish v.market r)
     (GovProposal.set [.word0 PROPOSAL (if r.outcome == 1 then VETOED else PASSED)
       v.action v.targetKind 0]) i
@@ -166,8 +156,7 @@ accounts Unused := decision, terms, config, target, inc, watch, mark
 accounts Remainder := decision, terms, config, original, target, inc, watch, mark
 
 structure Hold where
-  held : UInt64
-  free : UInt64
+  (held free : UInt64)
   limit : UInt64
 
 /-- After cancellation the pending fields in Incentives have been erased.
@@ -197,11 +186,11 @@ structure Hold where
       (do
         let clock ← VetoClock.timing terms original target inc watch mark
         return clock.slotLimit)
-    return ⟨← Session.q.vetoHeld decision, ← word config 304, limit⟩
+    return ⟨← Session.q.vetoHeld decision, ← word config Percolator.Reward.Rec.Reward.rolloverOff, limit⟩
   compute := fun v slot => do
     Scalar.require (slot >= v.limit && v.held > 0) bad
     Scalar.add v.free v.held
-  fields := fun i _ _ free => vec2 (Session.set [.vetoHeld 0]) (Writes.put 304 free .nil) i
+  fields := fun i _ _ free => vec2 (Session.set [.vetoHeld 0]) (Writes.put Percolator.Reward.Rec.Reward.rolloverOff free .nil) i
   event := fun v _ free => ⟨if child then 25 else 23, v.held, v.limit, free, 0⟩
 
 open Unused in

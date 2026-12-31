@@ -37,13 +37,7 @@ def Verdict (s : Challenge.State) (slot : UInt64) (r : Close.Result) : Prop :=
   r.spend.toNat ≤ s.market.budget.toNat ∧
   r.remaining.toNat + r.spend.toNat + r.held.toNat =
     s.market.available.toNat + s.market.budget.toNat + s.market.veto.toNat ∧
-  (OnGrid s →
-    (r.outcome = 1 ↔ Valid s slot ∧ Revoke s) ∧
-    (Challenge.deliver r.outcome s.clock.scheduled = true ↔
-      (Valid s slot ∧ Revoke s) ∧ s.clock.scheduled = true) ∧
-    (¬ Valid s slot → r.outcome = 3 ∧ r.spend = 0 ∧ r.burn = 0) ∧
-    (s.clock.slotLimit ≤ slot → r.held = 0 ∧
-      r.remaining.toNat = s.market.available.toNat + s.market.budget.toNat + s.market.veto.toNat))
+  (OnGrid s → Outcome s slot r)
 
 def changes (d : Call) (s : Challenge.State) (r : Close.Result) :
     List (Pubkey × HandlerContract.Contract.Words) :=

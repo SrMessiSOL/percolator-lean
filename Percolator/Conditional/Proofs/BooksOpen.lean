@@ -1,6 +1,6 @@
 import Percolator.Conditional.Audit.BooksOpen
 import Percolator.Conditional.Proofs.BooksPin
-import Percolator.Conditional.Proofs.Books
+import Percolator.Conditional.Proofs.Post
 import Percolator.Conditional.ReserveProofs
 
 /-! # Reserve quote and open the original session in one instruction. -/
@@ -13,10 +13,43 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.Checke
 open LeanSVM.Verify.Query LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslMultiWrite
 open Percolator.Conditional.Opening Percolator.Conditional.Audit.BooksOpen
 
+private theorem wholeLots (atoms lot lots : UInt64) :
+    (Scalar.add (atoms / lot) (if atoms / lot * lot == atoms then 0 else 1)).eval = .ok lots ↔
+      lots.toNat = atoms.toNat / lot.toNat + (if atoms.toNat % lot.toNat = 0 then 0 else 1) := by
+  have fits : atoms.toNat / lot.toNat * lot.toNat < 2^64 :=
+    Nat.lt_of_le_of_lt (Nat.div_mul_le_self _ _) atoms.toNat_lt
+  have whole : atoms / lot * lot = atoms ↔ atoms.toNat % lot.toNat = 0 := by
+    rw [← UInt64.toNat_inj, UInt64.toNat_mul, UInt64.toNat_div, Nat.mod_eq_of_lt fits,
+      Nat.mul_comm (atoms.toNat / lot.toNat)]
+    have := Nat.div_add_mod atoms.toNat lot.toNat
+    omega
+  simp only [Books.sum_ok, UInt64.toNat_div, beq_iff_eq, whole]
+  split <;> rfl
+
+/-- The atom calculation agrees with the same rounding law as posting fees.
+    Its checked sum must fit even when the final lot count would be small. -/
+theorem virtual_iff (pot rate lot lots : UInt64) :
+    (virtualLots pot rate lot).eval = .ok lots ↔ VirtualBid pot rate lot lots := by
+  have atoms_iff (atoms : UInt64) :
+      (∃ q, (Scalar.mulDiv pot rate 1000000).eval = .ok q ∧
+        (Scalar.add q (extraAtom pot rate q)).eval = .ok atoms) ↔
+      atoms.toNat = (pot.toNat * rate.toNat + 999999) / 1000000 := by
+    have fee := Post.charge_iff pot rate atoms
+    simp only [Orders.charge, Scalar.eval_ok_bind] at fee
+    exact fee
+  simp only [virtualLots, Scalar.eval_ok_bind, Scalar.eval_ok_require,
+    exists_unit, decide_eq_true_eq, wholeLots]
+  constructor
+  · rintro ⟨pos, q, floor, atoms, sum, rounded⟩
+    exact ⟨pos, atoms, (atoms_iff atoms).mp ⟨q, floor, sum⟩, rounded⟩
+  · rintro ⟨pos, atoms, paid, rounded⟩
+    obtain ⟨q, floor, sum⟩ := (atoms_iff atoms).mpr paid
+    exact ⟨pos, q, floor, atoms, sum, rounded⟩
+
 theorem plan_iff (v : View) (slot : UInt64) (r : Plan) :
     (Opening.plan v slot).eval = .ok r ↔ Funded v slot r := by
   simp only [Opening.plan, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure,
-    exists_unit, beq_iff_eq, Books.sum_ok, Books.product_ok, Books.sub_ok]
+    exists_unit, beq_iff_eq, Books.sum_ok, Books.product_ok, Books.sub_ok, virtual_iff]
   exact Iff.rfl
 
 /-! ### Op 9 -/

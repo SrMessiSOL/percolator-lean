@@ -34,8 +34,7 @@ abbrev badAccount := Err.invalidAccountData
 accounts Open := position, payer, decision, user, system
 
 structure Opening where
-  sessionKey : Pubkey
-  userKey : Pubkey
+  (sessionKey userKey : Pubkey)
   deadline : UInt64
 
 open Open in
@@ -68,17 +67,12 @@ accounts Move := position, decision, config, user, wallet, vault, mint, authorit
 namespace Move
 
 structure View where
-  balance : UInt64
-  requested : UInt64
-  outcome : UInt64
-  pending : UInt64
-  deadline : UInt64
-  decimals : UInt8
-  bump : UInt8
+  (balance requested : UInt64)
+  (outcome pending deadline : UInt64)
+  (decimals bump : UInt8)
 
 structure Plan where
-  amount : UInt64
-  balance : UInt64
+  (amount balance : UInt64)
 
 @[inline] def rewardAuthority : PdaCheck (Fin count) where
   tag := Percolator.Reward.TAG_REW_AUTH

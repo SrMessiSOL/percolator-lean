@@ -56,7 +56,7 @@ theorem product_ok (a b r : UInt64) :
     · intro e
       exact (h ⟨by decide, e ▸ r.toNat_lt⟩).elim
 
-private theorem minimum_ok (a b r : UInt64) :
+theorem minimum_ok (a b r : UInt64) :
     (Scalar.min a b).eval = .ok r ↔ r.toNat = Nat.min a.toNat b.toNat := by
   change Except.ok (if a ≤ b then a else b) = Except.ok r ↔ _
   rw [Except.ok.injEq, ← UInt64.toNat_inj]

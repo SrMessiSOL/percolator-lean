@@ -44,8 +44,8 @@ structure Amounts (slot : UInt64) (v : Close.View) (r : Close.Result) : Prop whe
 /-- Words changed in the session, Reward and GVRP proposal. -/
 def changes (d : Call) (v : Close.View) (r : Close.Result) :
     List (Pubkey × HandlerContract.Contract.Words) :=
-  [(d.key decision, [(200, r.outcome), (176, r.held)]),
-   (d.key config, [(304, r.remaining)]),
+  [(d.key decision, [(Session.outcomeOff, r.outcome), (Session.vetoHeldOff, r.held)]),
+   (d.key config, [(Percolator.Reward.Rec.Reward.rolloverOff, r.remaining)]),
    (d.key proposal, (Close.publish v r).words)]
 
 /-- With a nonzero burn, the only call is a classic SPL Burn. The escrow
