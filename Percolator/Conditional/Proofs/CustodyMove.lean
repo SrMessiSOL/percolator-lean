@@ -44,7 +44,7 @@ theorem safe (op : UInt8) (coin out : Bool) (s : PdaSigner (Fin count)) (now : U
 
 variable {op : UInt8} (d : Call op)
 
-def view (coin out : Bool) : View :=
+noncomputable def view (coin out : Bool) : View :=
   ⟨balance coin (trader d).before, if out then 0 else byteArrayReadU64 d.ix 1,
     (session d).before.outcome, (trader d).before.pending, (session d).before.endSlot,
     byteArrayRead (d.c.acctOrEmpty (d.key mint)).data 44, (gate.signer d.inputs).bump⟩

@@ -41,7 +41,7 @@ theorem created : CreatedPosition := by
   obtain ⟨⟨_, different, specs, v, r, read, computed⟩, made⟩ :=
     d.met_create_routed openHandler route (safe _) (Reads.openPositionBounded _) nofun ok
   have madeIt := made _ _ read computed
-  have signed : d.user.signed := of_decide_eq_true
+  have signed : d.key Open.user ∈ d.sg := of_decide_eq_true
     ((specs _ (.tail _ (.tail _ (.tail _ (.head _))))).signer rfl)
   obtain ⟨len, active, rfl⟩ := seen d v read
   cases r

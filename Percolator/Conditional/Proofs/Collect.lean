@@ -71,7 +71,7 @@ private theorem computed (s : PdaSigner (Fin 10)) (t : UInt64) (v : StartRead) (
 private theorem met (d : Call) (ok : d.ok) :
     Allowed d ∧ ∃ (v : StartRead) (r : StartPlan), startRead.eval d.inputs = .ok v ∧
     0 < v.claim ∧ r.rest.toNat = v.rollover.toNat + v.claim.toNat ∧
-    d.CallMade (Funding.collectHandler (gate.signer d.inputs) d.c.slot) claimCall always v r := by
+    d.CallMade { (Funding.collectHandler (gate.signer d.inputs) d.c.slot).toVerifiedHandlerN with } claimCall always v r := by
   let s := gate.signer d.inputs
   obtain ⟨⟨n, distinct, specs, v, r, read, result⟩, pda, did⟩ :=
     d.met_signed_routed (checks s) (authority := gate) (call := claimCall) (when_ := always)
