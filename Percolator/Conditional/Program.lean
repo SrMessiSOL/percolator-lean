@@ -19,10 +19,10 @@ open Percolator.Reward.Rec (Reward)
 
 -- Ordinary and PDA entries unroll the entire exact-count check. Creation
 -- unrolls only the inner handler. The row proofs pin both expansions.
-local notation "checkedEntry " n:max run:max =>
-  fun input => unroll_entry (CheckedDispatch.exactly n (fun i => run i) Err.invalidArgument input)
-local notation "creationEntry " n:max run:max =>
-  fun input => CheckedDispatch.exactly n (fun i => unroll_entry (run i)) Err.invalidArgument input
+local macro "checkedEntry " n:term:max run:term:max : term =>
+  `(fun input => unroll_entry (CheckedDispatch.exactly $n (fun i => $run i) Err.invalidArgument input))
+local macro "creationEntry " n:term:max run:term:max : term =>
+  `(fun input => CheckedDispatch.exactly $n (fun i => unroll_entry ($run i)) Err.invalidArgument input)
 
 open Percolator.Reward.Handlers in
 def collect : Ptr → SolanaM Unit :=

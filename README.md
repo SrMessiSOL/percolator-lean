@@ -27,7 +27,7 @@ Then read [what is assumed about Solana](AUDIT.md#4-what-is-assumed-about-solana
 |---|---|---|
 | What exactly does one operation of Core do? | its promises, then its code: [the table](AUDIT.md#3-core-one-operation-at-a-time) | 100 to 500 |
 | Is something missing in Core's promises? | all promises and all code of Core, same table | 3,800 + 4,000 |
-| What can I check about conditional auctions? | [Settlement and veto](Percolator/Conditional/Audit/SettlementHistory.lean), then [each instruction](docs/conditional-reward.md#promises-to-read) | 2,200 + 3,700 |
+| What can I check about conditional auctions? | [First review](docs/conditional-reward.md#first-review), then [each instruction](docs/conditional-reward.md#promises-to-read) | [Conditional totals](OPS.md#what-a-human-has-to-read) |
 | Can I trust another program here? | [The programs](AUDIT.md#1-the-programs) | [counts by program](OPS.md#what-a-human-has-to-read) |
 | Is the model of Solana right? | [lean-svm's own audit guide](https://github.com/aeyakovenko/lean-svm/blob/main/AUDIT.md), once for all programs | see there |
 
@@ -46,7 +46,7 @@ creators and bidders.
 
 ---
 
-## Conditional auctions on this fork
+## Conditional auctions
 
 [Conditional Reward](docs/conditional-reward.md) is a separate entry for new markets.
 It shares the ordinary Reward auctions and delivers decisions to the existing
