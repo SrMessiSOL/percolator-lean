@@ -76,7 +76,7 @@ theorem bidOrder (d : Depth) {level : UInt64} (inside : level < 8)
   have a7 : (ahead d true 7).toNat = 0 := rfl
   rcases eight inside with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals
-    simp (config := { decide := true }) [order, ordered, volume, atTick, Orders.eligible,
+    simp (config := { decide := true }) [order, ordered, volume, atTick,
       v0, v1, v2, v3, v4, v5, v6, v7,
       b0, b1, b2, b3, b4, b5, b6, b7, a0, a1, a2, a3, a4, a5, a6, a7] <;> first | omega | rfl
 
@@ -132,7 +132,7 @@ theorem askOrder (d : Depth) {level : UInt64} (inside : level < 8)
     exact h
   rcases eight inside with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals
-    simp (config := { decide := true }) [order, ordered, volume, atTick, Orders.eligible,
+    simp (config := { decide := true }) [order, ordered, volume, atTick,
       v0, v1, v2, v3, v4, v5, v6, v7,
       b0, b1, b2, b3, b4, b5, b6, b7, a0, a1, a2, a3, a4, a5, a6, a7] <;> first | omega | rfl
 

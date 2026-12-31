@@ -83,34 +83,17 @@ jobs:
         with:
           path: .lake/build
           key: ${{ steps.imports.outputs.cache-primary-key }}
-      - name: Restore partial auction proofs for Lake to recheck
-        id: partial
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/build
-          key: b-partial-${{ steps.imports.outputs.cache-primary-key }}-${{ github.sha }}
-          restore-keys: b-partial-
       - name: Check orders, posting histories, veto arithmetic and releases
         run: |
           lake build --wfail Percolator.Conditional.Proofs.Place Percolator.Conditional.Proofs.History \
             Percolator.Conditional.Proofs.Veto Percolator.Conditional.Proofs.Release
-      - name: Check auction and cross-program proofs before the history import
-        run: |
-          set -euo pipefail
-          mapfile -t modules < <(awk '$1 == "import" && $2 != "Percolator.Conditional.Proofs.Numbering" {print $2}' Percolator/Conditional.lean)
-          lake build --wfail "${modules[@]}"
-      - name: Save the completed modules on the first partial build
-        if: failure() && steps.partial.outcome == 'success' && !steps.partial.outputs.cache-matched-key
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/build
-          key: ${{ steps.partial.outputs.cache-primary-key }}
       - name: Restore the verified history dependencies
         id: history
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
         with:
           path: .lake/build
           key: b-used-1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/Incentives/**/*.lean') }}
+          restore-keys: b-project-v1-
       - name: Prepare the history lemmas shared with Incentives
         run: lake build --wfail Percolator.Incentives.Proofs.UsedOnce
       - name: Cache the history dependencies

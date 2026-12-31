@@ -3,8 +3,8 @@
 This candidate adds one independent Lean entry,
 [`Percolator.Conditional.dispatch`](../Percolator/Conditional/Program.lean).
 The existing Reward, Governance and Incentives entries are unchanged.
-The [release manifest](../programs.json) lists the additional binary. This fork uses buyback proceeds for conditional
-auctions in a new market. It does not migrate a running market or create
+The [release manifest](../programs.json) lists the additional binary.
+This fork uses buyback proceeds for conditional auctions in a new market. It does not migrate a running market or create
 a spot pool. Parameters and the choice of grid rule are fixed at setup.
 
 ## A decision
@@ -94,7 +94,7 @@ opcodes 16 and 20. The signed test clients live under
 | Call | Promise and scope |
 | --- | --- |
 | [0–4 · Reward](../Percolator/Conditional/Audit/Shared.lean) | Same call result as the original Reward dispatch on each listed opcode. |
-| [5 · Collect](../Percolator/Conditional/Audit/Collect.lean) | Fee collection into free quote, subject to the Core call. |
+| [5 · Collect](../Percolator/Conditional/Audit/Collect.lean) | With [Core deployed](../Percolator/Conditional/Audit/CollectArrives.lean), the accrued fee leaves its vault, reaches Reward and increases free quote by that amount. |
 | [6–7 · Constructors](../Percolator/Conditional/Audit/Constructors.lean) | Realm and proposal initialization, with the shared governance record layouts. |
 | [8 · Terms](../Percolator/Conditional/Audit/BooksTerms.lean) | Immutable configuration and account links. |
 | [9 and 24 · Open](../Percolator/Conditional/Audit/BooksOpen.lean) | Reserve both budgets and pin the decision window. |
@@ -157,8 +157,11 @@ track transfers, posting and rent returns in a single session. The
 join this accounting to the actual close. They take the set of position
 keys, the starting balances and the correspondence of tickets as inputs.
 They do not reconstruct every session and every ordinary auction from a
-fresh deployment. For the veto, the computed flows and the effect of
-each external call have separate statements.
+fresh deployment. [Backing](../Percolator/Conditional/Audit/Backing.lean) derives both opening
+holds and follows the vault balances up to publication given initial
+funding and matching session fields. [Veto balances](../Percolator/Conditional/Proofs/BooksHistoryVeto.lean)
+relate the winning orders to the final escrow and mint balances across
+both calls.
 
 [Incentives delivery](../Percolator/Conditional/Audit/GovernanceIncentives.lean)
 requires a registered, linked callee. For a burn followed by a veto,

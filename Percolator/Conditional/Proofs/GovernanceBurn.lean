@@ -93,7 +93,9 @@ private theorem retained (d : Call) (s : Challenge.State) (r : Close.Result)
     have committed : (commitIx d.c d.metas d.sg done).accts (d.key i) =
         (commitIx d.c d.metas d.sg mid).accts (d.key i) := by
       refine commitIx_agree d.fits (fun j hj key nodup y lo hi => ?_) (fun j hj key nodup => ?_)
-      · exact slot_kept full sized.ixAligned (sized.ixFits s d.c.slot r) sized.aligned
+      · exact slot_kept (b := b) (idx := idx) (target := spec.target) (program := spec.progSlot)
+          (signer := none) (mid := mid) (post := done) (err := spec.err)
+          full sized.ixAligned (sized.ixFits s d.c.slot r) sized.aligned
           (sized.sized s d.c.slot r) room kept run free hj key nodup d.fits y lo hi
       · exact (len_after_writes b kept hj nodup).trans (by rw [key])
     unfold Chain.acctOrEmpty

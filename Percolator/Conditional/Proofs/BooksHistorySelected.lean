@@ -58,7 +58,7 @@ theorem pairs {won : Bool} {session : Pubkey} {totals : Batches.Totals} {rows : 
   | @next prior bids asks other s d earlier closed consumed link book lost ih =>
     obtain ⟨_, _, _, r, valid, after, _⟩ := Books.sealBookEffect s closed
     obtain ⟨_, _, _, result, next, applied, _⟩ := Books.combineBooksEffect d consumed
-    have seal : (Batches.sealPlan s.contents s.c.slot).eval = .ok r :=
+    have sealedOk : (Batches.sealPlan s.contents s.c.slot).eval = .ok r :=
       (Books.sealBookPlan _ s.c.slot r).mpr valid
     have pair : (Batches.combinePlan d.pair d.c.slot).eval = .ok result :=
       (Books.combineBooksPlan _ d.c.slot result).mpr next
@@ -69,7 +69,9 @@ theorem pairs {won : Bool} {session : Pubkey} {totals : Batches.Totals} {rows : 
       exact ⟨rfl, rfl, rfl, rfl⟩
     rw [applied]
     exact Pairs.step (v := d.pair) (s := s.contents) (sealSlot := s.c.slot)
-      (pairSlot := d.c.slot) (out := result) (r := r) ih seal observed (crossed seal after book) lost pair
+      (pairSlot := d.c.slot) (out := result) (r := r) (prior := prior)
+      (bids := bids) (asks := asks) (other := other) ih sealedOk observed
+      (crossed (s := s) sealedOk after book) lost pair
 
 theorem selection : Selection := by
   intro won session v slot deadline rows closed
