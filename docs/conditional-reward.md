@@ -37,7 +37,7 @@ and return rent to the recorded payer.
 | Where does rent go? | [Cleanup](../Percolator/Conditional/Audit/Cleanup.lean) | Check that each ticket or book returns its lamports to its recorded payer. |
 
 The [operations table](../OPS.md#what-a-human-has-to-read) counts the
-complete program including shared code. Relative to upstream `be20f92b`,
+complete program including shared code. Relative to upstream `01a93dd3`,
 counting each file once, B adds 1,911 implementation lines and 2,238
 promise lines including comments. Of those promise lines, 21 are in
 the common Incentives page. The same four distributor statements and
@@ -109,8 +109,9 @@ raises the vault balance and the obligation by the same amount.
    ratio. The alternative also accepts equality when both pairs are
    exactly at opposite endpoints for the full period. These are distinct
    initialization choices. Neither is a production recommendation.
-7. A winning veto revokes a scheduled action in the same instruction.
-   A replaced or expired action voids the veto. An inconclusive veto
+7. A winning veto blocks later scheduling. If the change was already
+   scheduled, the same instruction cancels it in Incentives. A replaced
+   or expired action voids the veto. An inconclusive veto
    leaves the change in place. Release instructions return the held
    remainder once its applicable deadline has passed.
 
@@ -351,6 +352,8 @@ with `elf_carries`. The two checks answer different questions.
 The full audit job runs on a pull request or a branch push tagged
 `[full-audit]`. It builds the root with `lake build --wfail Percolator`
 and runs `lake env lean -DwarningAsError=true scripts/AxiomAudit.lean`.
+It replays the Core theorems with `bash scripts/check-kernel.sh`.
+The proofs job replays the Conditional module separately.
 
 It then runs [build-and-test.sh](../scripts/build-and-test.sh) to build the
 twelve binaries, compare the ten release entries with the manifest and

@@ -27,7 +27,7 @@ holds old and new code side by side, so it gets no number.
 | Conditional | 31 of 31 | 3,617 | 2,217 |
 | **All finished** | | **12,923** | **13,731** |
 
-For comparison, their proofs, which nobody has to read: 201,488 lines.
+For comparison, their proofs, which nobody has to read: 201,495 lines.
 <!-- end lines -->
 
 ## The operations
