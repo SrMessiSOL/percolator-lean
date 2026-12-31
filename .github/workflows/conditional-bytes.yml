@@ -49,20 +49,18 @@ jobs:
       - name: Compile the programs from this checkout
         run: |
           set -euo pipefail
+          lake build --wfail Percolator.Conditional.Program
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          for key in a b c d e f; do
-            echo "Checking opening $key"
-            cp "variants/$key" Percolator/Conditional/Impl/Opening.lean
-            if ! lake build --wfail Percolator.Conditional.Program >build/build.log 2>&1; then tail -15 build/build.log; continue; fi
-            if lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.openDecision -o build/openDecision.so --certify >build/entry.log 2>&1; then
-              echo "ENTRY OK $key"
-              if lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so --certify >build/dispatch.log 2>&1; then
-                echo "PROGRAM OK $key"
-                sha256sum build/conditional.so
-                stat -c '%s bytes' build/conditional.so
-                exit 0
-              else head -5 build/dispatch.log; fi
-            else head -3 build/entry.log; fi
-          done
-          exit 1
+          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch \
+            -o build/conditional.so --certify | tee "$RUNNER_TEMP/conditional.log"
+          sha256sum build/conditional.so
+          stat -c '%s bytes' build/conditional.so
+          echo "880ccc13936c76bf56e1dd36fcb6145504cdb7ecebd5545d5c4dea3f2ece0ea1  build/conditional.so" | sha256sum --check
+      - name: Check exact ELF with the upstream compiler
+        run: |
+          set -euo pipefail
+          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+          lake env "$compiler" certify Percolator.Conditional.Program Percolator.Conditional.dispatch \
+            --so build/conditional.so --kernel-proof --jobs 2 --native 2>&1 | tee "$RUNNER_TEMP/proof.log"
+          grep -E '^kernel-proof PASS: .*\.certifiedElf_so ' "$RUNNER_TEMP/proof.log"

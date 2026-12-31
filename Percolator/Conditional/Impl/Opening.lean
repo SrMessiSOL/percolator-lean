@@ -98,10 +98,10 @@ structure Plan where
     check (← same (Terms.q.realm terms) (GovProposal.q.realm proposal)) bad
     check ((← GovProposal.q.passed proposal) == 0) bad
     check ((← GovProposal.q.pad proposal) == 0) bad
-    check (← same (.field config Percolator.Reward.Rec.Reward.quoteVaultOff) (.account vault)) bad
-    requireKeyEqConst (.account token) splTokenProgId bad
     let kind ← GovProposal.q.actionKind proposal
     let watchKey ← watchFor kind
+    check (← same (.field config Percolator.Reward.Rec.Reward.quoteVaultOff) (.account vault)) bad
+    requireKeyEqConst (.account token) splTokenProgId bad
     return ⟨← readKey terms, ← readKey config, ← readKey proposal, watchKey,
       kind, ← GovProposal.q.targetKind proposal, ← GovProposal.q.proposalId proposal,
       ← GovProposal.q.votingEndSlot proposal, ← Terms.q.period terms, ← Terms.q.epoch terms,
@@ -137,14 +137,13 @@ open Decision Percolator.Incentives in
   handler 9 decision terms config proposal vault token (fun kind => do
     check (acceptsKind kind) bad
     check (← same (.owner watch) (Terms.q.incProgram terms)) bad
-    let linked ← Query.branch (kind == SET_WEIGHT)
+    Query.branch (kind == SET_WEIGHT)
       (do
         check ((← Query.size watch) == IncentiveTarget.size) bad
         check ((← tag watch 0) == IncentiveTarget.marker) bad
         check (← same (.account watch) (GovProposal.q.targetKey proposal)) bad
-        same (IncentiveTarget.q.cfg watch) (Terms.q.incentives terms))
-      (same (.account watch) (Terms.q.incentives terms))
-    check linked bad
+        check (← same (IncentiveTarget.q.cfg watch) (Terms.q.incentives terms)) bad)
+      (do check (← same (.account watch) (Terms.q.incentives terms)) bad)
     readKey mark) now
 
 accounts Addition := decision, terms, config, proposal, incKey, rewardedKey, watch, distributor, vault, token
