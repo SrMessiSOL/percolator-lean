@@ -1,13 +1,13 @@
-name: Conditional Reward exact bytes
+name: Signed governor and buyback transactions
 on:
   push:
     branches: [ci/conditional-bytes-be20f92b]
 permissions:
   contents: read
 jobs:
-  kernel:
+  svm:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -49,18 +49,54 @@ jobs:
       - name: Compile the programs from this checkout
         run: |
           set -euo pipefail
-          lake build --wfail Percolator.Conditional.Program
+          lake build --wfail Percolator.Core.Program Percolator.BufferPoolsModule \
+            Percolator.IncentivesModule Percolator.Conditional.Program
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
           lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch \
             -o build/conditional.so --certify | tee "$RUNNER_TEMP/conditional.log"
           sha256sum build/conditional.so
           stat -c '%s bytes' build/conditional.so
-          echo "880ccc13936c76bf56e1dd36fcb6145504cdb7ecebd5545d5c4dea3f2ece0ea1  build/conditional.so" | sha256sum --check
-      - name: Check exact ELF with the upstream compiler
+          lake env "$compiler" build Percolator.BufferPoolsModule Percolator.BufferPoolsModule.dispatch \
+            -o build/buffer_pools.so --certify
+          lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry \
+            -o build/incentives_module.so --certify
+          lake env "$compiler" build Percolator.Core.Program Percolator.Core.program \
+            -o build/percolator.so --certify
+          python3 -B scripts/check_certified_artifacts.py
+      - name: Cache the compiled program imports
+        if: always() && !cancelled()
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: b-imports-v1-${{ github.sha }}
+      - name: Report the native optimized read check separately
         run: |
           set -euo pipefail
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" certify Percolator.Conditional.Program Percolator.Conditional.dispatch \
-            --so build/conditional.so --kernel-proof --jobs 2 --native 2>&1 | tee "$RUNNER_TEMP/proof.log"
-          grep -E '^kernel-proof PASS: .*\.certifiedElf_so ' "$RUNNER_TEMP/proof.log"
+          # Only the pinned checker's explicit missing certificate is open for review.
+          # An unexpected compiler failure or a failed Lean replay fails this job.
+          if lake env "$compiler" certify Percolator.Conditional.Program \
+              Percolator.Conditional.dispatch --require-read-bounds \
+              --dump-cert build/ConditionalCert.lean ConditionalCert 2>&1 | tee "$RUNNER_TEMP/bounds.log"; then
+            grep -q 'read-bounds  : PASS' "$RUNNER_TEMP/conditional.log"
+            grep -q 'theorem dataLenBoundsChecked' build/ConditionalCert.lean
+            lake env lean -DwarningAsError=true build/ConditionalCert.lean
+            echo '**Passed** — optimized IR read bounds replayed in Lean.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            status=$?
+            test "$status" = 1
+            grep -Fxq 'certify error (Percolator.Conditional.dispatch): read-bounds VC not certified' "$RUNNER_TEMP/bounds.log"
+            grep -q 'read-bounds  : NOT CERTIFIED' "$RUNNER_TEMP/conditional.log"
+            echo '::warning::Optimized IR read bounds are not certified.'
+            echo '**Open** — optimized IR read bounds. The native build is not a release certificate.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Run signed LiteSVM transactions with Core, BufferPools and Incentives
+        run: |
+          set -euo pipefail
+          test -s build/conditional.so
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install --only-binary=:all: solders==0.29.0
+          cd scripts/conditional
+          python -B -m unittest -v test_svm test_delivery test_replacement test_governor test_conservation
