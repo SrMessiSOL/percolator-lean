@@ -13,6 +13,9 @@ permissions:
   contents: read
 jobs:
   proofs:
+    concurrency:
+      group: conditional-proof-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -84,6 +87,25 @@ jobs:
         run: |
           lake build --wfail Percolator.Conditional.Proofs.Place Percolator.Conditional.Proofs.History \
             Percolator.Conditional.Proofs.Veto Percolator.Conditional.Proofs.Release
+      - name: Check auction and cross-program proofs before the history import
+        run: |
+          set -euo pipefail
+          mapfile -t modules < <(awk '$1 == "import" && $2 != "Percolator.Conditional.Proofs.Numbering" {print $2}' Percolator/Conditional.lean)
+          lake build --wfail "${modules[@]}"
+      - name: Restore the verified history dependencies
+        id: history
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: b-used-1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/Incentives/**/*.lean') }}
+      - name: Prepare the history lemmas shared with Incentives
+        run: lake build --wfail Percolator.Incentives.Proofs.UsedOnce
+      - name: Cache the history dependencies
+        if: steps.history.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: b-used-1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/Incentives/**/*.lean') }}
       - name: Build all B statements and proofs
         run: |
           set -euo pipefail
@@ -92,6 +114,7 @@ jobs:
       - name: Replay the B closure in a fresh Lean kernel
         run: bash scripts/check-kernel.sh Percolator.Conditional
   audit:
+    needs: [proofs, svm]
     if: github.event_name == 'pull_request' || contains(github.event.head_commit.message, '[full-audit]')
     runs-on: ubuntu-24.04
     timeout-minutes: 280
@@ -126,16 +149,9 @@ jobs:
         with:
           path: .lake/build
           key: b-project-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional/**', '!Percolator/Conditional.lean') }}
-          restore-keys: b-project-v1-
-      - name: Prepare the history lemmas shared with Incentives
-        if: steps.project.outputs.cache-hit != 'true'
-        run: lake build --wfail Percolator.Incentives.Proofs.UsedOnce
-      - name: Cache the governance dependencies independently
-        if: steps.project.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/build
-          key: b-used-1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/Incentives/**/*.lean') }}
+          restore-keys: |
+            b-project-v1-
+            b-used-1-
       - name: Build the unchanged project imports
         run: |
           set -euo pipefail

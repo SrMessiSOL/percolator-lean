@@ -5,7 +5,7 @@ import Percolator.Conditional.Program
 
 There is no signer requirement. The stored payer receives exactly the
 account's balance. A ticket in a settled, non-void session must have been
-posted. Neither action can touch a trader's position or the Reward vault.
+posted. Neither action calls another program.
 -/
 set_option autoImplicit false
 namespace Percolator.Conditional.Audit.Cleanup
