@@ -18,7 +18,7 @@ step that does not show there, and that every other file of a program is one of 
 | Matcher limit order book | [Handlers](Percolator/LimitBook/Impl/Handlers.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean); [that a trade goes through](Percolator/Matchers/Audit/LimitBookTrade.lean) |
 | Insurance: pools for both buffers, cross-margin and bankruptcy | [Impl/](Percolator/Insurance/Impl), [entries](Percolator/InsuranceModule.lean) | [all of them](Percolator/Insurance/Audit/InsuranceAll.lean) |
 | Reward auction | [Impl/](Percolator/Reward/Impl), [entries](Percolator/RewardModule.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean), [EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean), [Program](Percolator/Reward/Audit/Program.lean) |
-| Conditional Reward (fork) | [Impl/](Percolator/Conditional/Impl), [entries](Percolator/Conditional/Program.lean) | [promises by instruction and limits on histories](docs/conditional-reward.md#verification-scope) |
+| Conditional Reward (fork) | [Impl/](Percolator/Conditional/Impl), [entries](Percolator/Conditional/Program.lean) | [settlement and veto](Percolator/Conditional/Audit/SettlementHistory.lean), [promises by instruction and limits on histories](docs/conditional-reward.md#verification-scope) |
 | Governance | [Impl/](Percolator/Governance/Impl), [entries](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
 | Incentives | [Impl/](Percolator/Incentives/Impl), [entries](Percolator/IncentivesModule.lean) | [Audit/](Percolator/Incentives/Audit), one file per operation, [History](Percolator/Incentives/Audit/History.lean) |
 | Oracle adapter | [Init](Percolator/Oracle/Impl/AdapterInit.lean), [Record](Percolator/Oracle/Impl/AdapterRecord.lean), [Crank](Percolator/Oracle/Impl/AdapterCrank.lean), [entries](Percolator/OracleAdapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean), [Price from the feed](Percolator/Oracles/Audit/PriceFromTheFeed.lean) |
@@ -80,6 +80,7 @@ failed transaction did, apart from the fee.
 | 19 close a portfolio | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 49 |
 | 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 31 |
 | 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 42 |
+| 27 close a portfolio that a bankruptcy emptied | [CloseThin](Percolator/Core/Audit/CloseThin.lean) 73 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 49 |
 
 The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 303, [Headline](Percolator/Core/Audit/Headline.lean) 465, [Never](Percolator/Core/Audit/Never.lean) 180.
 
@@ -233,6 +234,12 @@ program on a 64-core machine, and up to 14 GB a process.
 **A bidder** of a reward should read [the risk of a bidder](Percolator/Reward/Audit/InitReward.lean): which Core the
 reward trusts is the choice of whoever set it up, the target token's issuer can print more, and a mint that can be
 frozen can stop all claims. A bid cannot be taken back, later bids lower what it gets, and a small bid can get
-nothing. **A voter:** the tally of a proposal is exactly the coins of the votes cast on it, and a proposal that
+nothing. **A voter in Governance** can check that the tally of a proposal is exactly the coins of the votes cast on it, and a proposal that
 failed has no stored result; it looks like one that is still open
 ([History](Percolator/Governance/Audit/History.lean)).
+
+**A conditional trader** should check the [auction terms](Percolator/Conditional/Audit/BooksTerms.lean)
+before placing orders. A valid decision charges fees on eligible quantities in both books,
+including unfilled quantities. Only the winning book trades. A void decision allows direct
+withdrawal. The [settlement equations](Percolator/Conditional/Audit/SettlementHistory.lean)
+assume a funded session, matching receipts and fixed outside obligations.

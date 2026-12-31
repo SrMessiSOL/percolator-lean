@@ -55,9 +55,12 @@ theorem stays_or_winds {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isC
   have before : r.m l = marketAt r.c mkt := by
     unfold Call.m
     rw [here]
-  by_cases broke : r.Broke l
+  by_cases goes : r.Goes l
   rotate_left
-  · have money := ((Proofs.PortfolioThen.positionsStay r which h).1 l inside broke).1
+  · have money := ((Proofs.PortfolioThen.positionsStay r which h).1 l inside
+      (fun b => goes (.inl
+        ⟨which.resolve_left fun refresh => Proofs.PortfolioMoney.brokeIsRefused r refresh h l inside b, b⟩))
+      (fun s => goes (.inr s))).1
     unfold OnlyMoneyMoved at money
     rw [before, here] at money
     refine .inl ⟨?_, ?_, ?_⟩
@@ -67,9 +70,8 @@ theorem stays_or_winds {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isC
       exact none.2.1
     · rw [money]
       exact none.2.2
-  have close : r.isClose := which.resolve_left fun refresh =>
-    Proofs.PortfolioMoney.brokeIsRefused r refresh h l inside broke
-  have all := Proofs.PortfolioMoney.othersInTheMarket r close h l inside broke
+  have close : r.isClose := goes.elim (·.1) (·.1)
+  have all := Proofs.PortfolioMoney.othersInTheMarket r close h l inside goes
   dsimp only at all
   rw [before, here] at all
   obtain ⟨-, -, status, -, down, -, -, long, short, -⟩ := all
@@ -197,9 +199,26 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
     · exact booked dex vault notVault
   have gone : ∀ k, k ≠ mkt → k ≠ p → r.after.acctOrEmpty k = c.acctOrEmpty k := fun k a b =>
     outside k (by simp [a, b])
+  have rates : ∀ k, MarketOf c pid dex k →
+      (marketAt r.after k).liqFeeBps = (marketAt c k).liqFeeBps ∧
+      (marketAt r.after k).maxMoveBps = (marketAt c k).maxMoveBps := fun k x => by
+    by_cases first : k = mkt
+    · have eq : marketAt r.after k = r.m' := by
+        rw [first]
+        rfl
+      have shape := others.1
+      change r.m' = _ at shape
+      have before : r.m = marketAt c k := by
+        rw [first]
+        rfl
+      rw [eq, ← before]
+      exact ⟨(congrArg (·.liqFeeBps) shape :), (congrArg (·.maxMoveBps) shape :)⟩
+    · unfold marketAt
+      rw [gone k first fun e => absurd (x.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)]
+      exact ⟨rfl, rfl⟩
   have move : Move c r.after pid dex p := by
     refine ⟨slot_after r ok, fun k x => ⟨(marketIff k).mpr x, ?_⟩, fun k => (marketIff k).mp, portfolioIff,
-      fun q ne x => ?_, ?_, fun k x _ => ?_⟩
+      fun q ne x => ?_, ?_, fun k x _ => ?_, rates⟩
     rotate_left 3
     · by_cases first : k = mkt
       · have eq : marketAt r.after k = r.m' := by
@@ -302,7 +321,8 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
 theorem settle_dead {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex vault p) (can : Settles c p)
     (is : MarketOf c pid dex mkt) (none : NoContracts (marketAt c mkt)) :
     ∃ c', (∀ m c'', Unsigned pid c' m c'' → Unsigned pid c (m + 1) c'') ∧ Ready c' pid dex vault ∧
-      Move c c' pid dex p ∧ Legs c' p ∧ Headline.money c p ≤ Headline.money c' p + lossNow c p ∧
+      Move c c' pid dex p ∧ Legs c' p ∧ Headline.money c p ≤ Headline.money c' p + lossNow c p + Audit.Exit.lockAtRisk
+          c p ∧
       (NoContracts (marketAt c' mkt) ∨ WindsDown c' mkt) := by
   have writableAll : ∀ (op : UInt8) (ix : ByteArray) (small : ix.size ≤ 2) (long : (0 : UInt64).toNat < ix.size)
       (byte : byteArrayRead ix 0 = op), let r := h.call op ix small long byte
@@ -346,14 +366,14 @@ theorem settle_dead {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid
         exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.1 open_)
       · exact .inr active
     obtain ⟨ready, move, rest'⟩ := moved Proofs.Exit.keepsCounts h r1 (.inr rfl) ok rfl rfl rfl rfl
-      (writableAll _ _ (by decide) (by decide) (by decide)).2.2
+      (writableAll _ _ (by decide) (by decide) (by decide)).2.2 (.inr broke)
     exact ⟨r1.after, fun _ _ rest => of_call Percolator.Core.itself r1 rfl ok rest, ready, move, rest'.1, rest'.2.1,
       stays_or_winds r1 (.inr rfl) ⟨ok, h.ready.sane⟩ mkt is none⟩
   · have ok : r0.ok := by
       refine (works _ _ (by decide) (by decide) (by decide)).1 rfl fun l inside isBroke => ?_
       exact broke ⟨l, inside, (broke_same r0 r1 rfl rfl l).mp isBroke⟩
     obtain ⟨ready, move, rest'⟩ := moved Proofs.Exit.keepsCounts h r0 (.inl rfl) ok rfl rfl rfl rfl
-      (writableAll _ _ (by decide) (by decide) (by decide)).2.2
+      (writableAll _ _ (by decide) (by decide) (by decide)).2.2 (.inl rfl)
     exact ⟨r0.after, fun _ _ rest => of_call Percolator.Core.itself r0 rfl ok rest, ready, move, rest'.1, rest'.2.1,
       stays_or_winds r0 (.inl rfl) ⟨ok, h.ready.sane⟩ mkt is none⟩
 
@@ -363,7 +383,7 @@ theorem settle_dead {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid
 theorem one_holder {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex vault p) (can : Settles c p)
     (is : MarketOf c pid dex mkt) (none : NoContracts (marketAt c mkt)) :
     ∃ n c', n ≤ 2 ∧ (∀ m c'', Unsigned pid c' m c'' → Unsigned pid c (n + m) c'') ∧ Ready c' pid dex vault ∧
-      Move c c' pid dex p ∧ Headline.money c p ≤ Headline.money c' p + lossNow c p ∧
+      Move c c' pid dex p ∧ Headline.money c p ≤ Headline.money c' p + lossNow c p + Audit.Exit.lockAtRisk c p ∧
       ((NoContracts (marketAt c' mkt) ∧ Freed c' mkt p) ∨ WindsDown c' mkt) := by
   obtain ⟨c1, path, ready1, move1, legs, money, state⟩ := settle_dead h can is none
   rcases state with none1 | down
@@ -389,7 +409,7 @@ theorem reopen {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chai
       Ready c' pid dex vault ∧ MarketOf c' pid dex mkt ∧
       (∀ k, PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k) ∧
       (∀ q, q ∉ todo → PortfolioOf c pid dex q → c'.acctOrEmpty q = c.acctOrEmpty q) ∧
-      (∀ p ∈ todo, Headline.money c p ≤ Headline.money c' p + lossNow c p) ∧
+      (∀ p ∈ todo, Headline.money c p ≤ Headline.money c' p + lossNow c p + Audit.Exit.lockAtRisk c p) ∧
       ((NoContracts (marketAt c' mkt) ∧ Young c' (marketAt c' mkt) ∧ ∀ p ∈ todo, Freed c' mkt p) ∨
         WindsDown c' mkt) := by
   intro todo
@@ -422,7 +442,7 @@ theorem reopen {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chai
       · exact eq ▸ money
       · have same := untouched1 q eq (each q member).1
         rw [same.1]
-        exact Nat.le_add_right ..
+        omega
     have h1 := h.move ready1 move1 isP
     have young1 : Young c1 (marketAt c1 mkt) := by
       unfold Young at young ⊢
@@ -448,9 +468,12 @@ theorem reopen {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chai
           rw [headSame]
         rw [same]
         exact money
-      · have same := untouched1 q (fun e => apart.1 (e ▸ inRest)) (each q member).1
+      · have ne : q ≠ p := fun e => apart.1 (e ▸ inRest)
+        have same := untouched1 q ne (each q member).1
+        have le := lockAtRisk_le (vault := vault) ⟨ready, (each q member).1, there, lives, numbers⟩ move1 ne
         have later := money' q inRest
-        rwa [same.1, same.2] at later
+        rw [same.1, same.2] at later
+        omega
     · rcases last with ⟨none', young', freed'⟩ | down
       · refine .inl ⟨none', young', fun q member => ?_⟩
         rcases List.mem_cons.mp member with eq | inRest

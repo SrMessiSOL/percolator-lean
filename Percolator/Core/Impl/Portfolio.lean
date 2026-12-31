@@ -78,6 +78,13 @@ structure Purse where
   active && buffer ≠ 0 &&
     (had = 0 || (!cutTooFar contracts units && (contracts = 0 || !cutTooFar contracts otherUnits)))
 
+/-- **A thin lock**: nothing, or less than both the fee of taking the whole position over and one price step of it.
+    `rate` is the smaller of the two, in parts of 10,000. -/
+@[inline] def thin (mark contracts rate lock : UInt64) : Scalar Bool := do
+  let value ← shareDown contracts mark POS_SCALE
+  let least ← bpsFloor value rate
+  return lock == 0 || lock < least
+
 /-- Close a broke position. The buffer pays what it can of the debt; the rest is missing in the market. The other side
     gives up as many contracts and keeps its units. If the buffer is empty then, or a side is cut too far, the market
     winds down, and the other side keeps its contracts. -/
@@ -98,13 +105,6 @@ structure Purse where
     rest := { q.rest with contracts := others, buffer, openPositions }
     trader := ⟨0, 0, 0, 0, 0, 0⟩, debt := q.debt - fromBuffer }
 
-@[inline] def closeBroke : List Position → Scalar (List Position)
-  | [] => Scalar.pure []
-  | q :: rest => do
-    let q ← Scalar.ite (q.debt = 0) (Scalar.pure q) (close q)
-    let rest ← closeBroke rest
-    return q :: rest
-
 /-- Fill the locks up to the maintenance margin, one position after the other, as far as the free money goes. -/
 @[inline] def fillLocks : UInt64 → List Position → UInt64 × List Position
   | free, [] => (free, [])
@@ -119,15 +119,6 @@ structure Purse where
   Scalar.require (w.debt ≤ w.free ∧ w.debt ≠ most) PErr.insufficientMargin
   let (free, l) ← payAll w.free l
   return fillLocks free l
-
-/-- Bring the whole portfolio up to date and close every broke position, or refuse if there is none. No free money is
-    left to fill locks. -/
-@[inline] def closeAll (free : UInt64) (l : List Position) : Scalar (UInt64 × List Position) := do
-  let (w, l) ← settleAll ⟨free, 0⟩ l
-  Scalar.require (w.free < w.debt) PErr.positionHealthy
-  let (free, l) ← payAll w.free l
-  let l ← closeBroke l
-  return (free, l)
 
 /-! ### The same, one position after the other
 

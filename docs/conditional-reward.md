@@ -91,20 +91,26 @@ opcodes 16 and 20. The signed test clients live under
 
 ### Promises to read
 
+[OPS.md](../OPS.md) lists the 31 instructions. For each of the 26
+instructions after Reward, read the necessary checks (`OnlyIf`), the
+conditions for success (`Works`) and the state changes (`Effect`).
+For 6 and 7, `WhoCan` states both directions in a single equivalence.
+Where another program must accept a call, its conditions matter too.
+
 | Call | Promise and scope |
 | --- | --- |
 | [0–4 · Reward](../Percolator/Conditional/Audit/Shared.lean) | Same call result as the original Reward dispatch on each listed opcode. |
 | [5 · Collect](../Percolator/Conditional/Audit/Collect.lean) | With [Core deployed](../Percolator/Conditional/Audit/CollectArrives.lean), the accrued fee leaves its vault, reaches Reward and increases free quote by that amount. |
 | [6–7 · Constructors](../Percolator/Conditional/Audit/Constructors.lean) | Realm and proposal initialization, with the shared governance record layouts. |
-| [8 · Terms](../Percolator/Conditional/Audit/BooksTerms.lean) | Immutable configuration and account links. |
+| [8 · Terms](../Percolator/Conditional/Audit/BooksTerms.lean) | Immutable configuration and account links. Creation requires usual rent, sufficient funds and nonexecutable payer and terms accounts. |
 | [9 and 24 · Open](../Percolator/Conditional/Audit/BooksOpen.lean) | Reserve both budgets and pin the decision window. |
 | [10–14 · Custody](../Percolator/Conditional/Audit/Custody.lean) | Position creation, [admission](../Percolator/Conditional/Audit/CustodyWorks.lean) and SPL transfers. |
 | [15, 17 and 18 · Books](../Percolator/Conditional/Audit/Books.lean) | Pair creation, clearing and aggregation. |
 | [16 · Place](../Percolator/Conditional/Audit/Place.lean) | Admission in both directions. The trader reserves principal and fees, updates the book and records earlier quantity in the new ticket. |
-| [19 · Finish](../Percolator/Conditional/Audit/Finish.lean) | Exact account count and successful-call effects. The observed decision determines spending and writes. The SPL burn reduces escrow and supply equally. |
+| [19 · Finish](../Percolator/Conditional/Audit/Finish.lean) | [Admission and success](../Percolator/Conditional/Audit/GovernanceFinish.lean) include the signer bounds and acceptance of any required SPL burn. The burn reduces escrow and supply equally. |
 | [20 · Post](../Percolator/Conditional/Audit/Post.lean) | Admission in both directions. The new position reflects the fill, the fee goes to Reward, and the ticket is consumed. |
 | [21 · Challenge](../Percolator/Conditional/Audit/GovernanceStart.lean) | Start a veto against the original change. |
-| [22 · Veto](../Percolator/Conditional/Audit/Veto.lean) | Given checked inputs and a grid that fits, the plan uses exact price sums. Both fixed policies are covered. The delivery condition includes scheduling and the exclusive deadline. |
+| [22 · Veto](../Percolator/Conditional/Audit/GovernanceVeto.lean) | [Exact comparison](../Percolator/Conditional/Audit/Veto.lean) covers both grid policies. [Success](../Percolator/Conditional/Audit/GovernanceVetoWorks.lean) requires the signer bounds and acceptance of each required call in order. |
 | [23 and 25 · Release](../Percolator/Conditional/Audit/Release.lean) | Given the handler's guarded account reads, success requires a positive hold, an elapsed deadline and a representable sum. The two exact writes clear the hold and credit Reward. |
 | [26–28 · Preparation](../Percolator/Conditional/Audit/Preparation.lean) | Creation and cancellation by the payer. |
 | [29–30 · Cleanup](../Percolator/Conditional/Audit/Cleanup.lean) | Ticket eligibility, checked side totals and return of rent. |
@@ -238,3 +244,22 @@ It then runs [build-and-test.sh](../scripts/build-and-test.sh) to build the
 twelve binaries, compare the ten release entries with the manifest and
 run the Cargo tests. The repository requires the optimized read certificate
 for TestMatcher. The independent Conditional diagnostic above is still open.
+
+### Signed transactions
+
+After the full build, run the same signed cases as the workflow from
+the repository root. Use a fresh virtual environment outside the checkout.
+
+```sh
+python3 -m venv "$HOME/.venvs/conditional-reward"
+. "$HOME/.venvs/conditional-reward/bin/activate"
+python -m pip install --only-binary=:all: solders==0.29.0
+(cd scripts/conditional && python -B -m unittest -v test_svm test_delivery test_replacement test_conservation)
+```
+
+The [conservation cases](../scripts/conditional/test_conservation.py)
+run the 24 orders of four receipts for each outcome, PASS and FAIL.
+After each posting they reconcile both vaults and the two mint supplies.
+Each user withdraws as soon as their own receipts are settled. The
+[rent cases](../scripts/conditional/test_svm.py) use different payers
+and check the refund after cancellation, a void decision and settlement.

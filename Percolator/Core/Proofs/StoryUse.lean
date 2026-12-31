@@ -109,7 +109,7 @@ example : True := by
 /-- 3 -/
 example : True := by
   obtain ⟨_, next, is, no, falls, _⟩ := shown3
-  have := (Proofs.Never.onlyMeTakesOutAndNamesAMatcher _ _ _ _ _ _ next is no).2.2 falls
+  have := (Proofs.Never.onlyMeTakesOutAndNamesAMatcher _ _ _ _ _ _ next is no).imp_right fun kept => kept.2.2 falls
   trivial
 
 /-- 4 -/
@@ -165,7 +165,8 @@ theorem shown_young_later : ∀ p ∈ [ann, bob, cleo],
 
 example : ∃ first calls c₀ c', first + calls ≤ 11 ∧ Exit.Unsigned program (chain old) first c₀ ∧
     Exit.Unsigned program { c₀ with slot := (chain old).slot + 1 } calls c' ∧
-    Exit.Released c' program dex market ∧ Exit.PaidOut (chain old) c' market [ann, bob, cleo] :=
+    Exit.Released c' program dex market ∧ Exit.PaidOut (chain old) c' market [ann, bob, cleo]
+      (Exit.lockAtRisk (chain old)) :=
   let ⟨dead, holders, _⟩ := shown_exit
   have next : (chain old).slot ≤ (chain old).slot + 1 ∧ (chain old).slot < (chain old).slot + 1 := by
     decide +kernel

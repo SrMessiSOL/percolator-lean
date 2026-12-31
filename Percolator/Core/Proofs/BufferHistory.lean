@@ -103,7 +103,8 @@ private theorem closed (entry : dep.entrypoint = Percolator.Core.program) (sane 
   have which : r.isRefresh ∨ r.isClose := .inr rfl
   have start : r.c = a := same
   obtain ⟨only, -, -⟩ := PortfolioRan.onlyTheseAccounts r which done
-  obtain ⟨f, -⟩ := PortfolioAttempt.facts Impl.PortfolioProgram.closeBroken.wellFormed r (PortfolioRan.close_ran done)
+  obtain ⟨f, -⟩ := PortfolioAttempt.facts (cap := fun _ => 0) (mk := Percolator.Core.Proofs.PortfolioAttempt.markIf
+      (·.c != 0)) Impl.PortfolioProgram.closeBroken.wellFormed r (PortfolioRan.close_ran done)
   have market : MarketOf r.c r.pid dex k := by
     rw [start, show r.pid = dep.progId from pid]
     exact is
@@ -123,14 +124,20 @@ private theorem closed (entry : dep.entrypoint = Percolator.Core.program) (sane 
     have happ : r.Happened := ⟨done, saneR⟩
     have whole := PortfolioRan.wholePortfolio r which happ
     obtain ⟨l, member, at_⟩ := List.mem_map.mp (whole.2.2.1.mem_iff.mp listed)
-    have money := (PortfolioMoney.marketMoney r which happ l member).2.2.2.1
-    simp only [PortfolioText.Call.m, at_] at money
+    have money := PortfolioMoney.marketMoney r which happ l member
     have now : marketAt d.committed k = marketAt r.after k := at_end (d := d) ok funded'
     have was : marketAt r.c k = marketAt a k := by rw [start]
-    rw [was] at money
     rw [now]
+    by_cases spent : r.Spent l
+    · have more := money.2.2.2.2.1 spent
+      simp only [PortfolioText.Call.m, at_] at more
+      rw [was] at more
+      omega
+    replace money := money.2.2.2.1 spent
+    simp only [PortfolioText.Call.m, at_] at money
+    rw [was] at money
     by_cases broke : 0 < r.missing l
-    · have fewer := (PortfolioMoney.othersInTheMarket r rfl happ l member broke).2.1
+    · have fewer := (PortfolioMoney.othersInTheMarket r rfl happ l member (.inl ⟨rfl, broke⟩)).2.1
       simp only [PortfolioText.Call.m, at_] at fewer
       rw [was] at fewer
       have less : (marketAt d.committed k).activeLegs < (marketAt a k).activeLegs := by

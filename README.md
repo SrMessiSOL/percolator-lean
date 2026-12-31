@@ -27,7 +27,8 @@ Then read [what is assumed about Solana](AUDIT.md#4-what-is-assumed-about-solana
 |---|---|---|
 | What exactly does one operation of Core do? | its promises, then its code: [the table](AUDIT.md#3-core-one-operation-at-a-time) | 100 to 500 |
 | Is something missing in Core's promises? | all promises and all code of Core, same table | 3,800 + 4,000 |
-| Can I trust another program here? | its promises and its code: [the programs](AUDIT.md#1-the-programs) | 900 to 2,500 each |
+| What can I check about conditional auctions? | [Settlement and veto](Percolator/Conditional/Audit/SettlementHistory.lean), then [each instruction](docs/conditional-reward.md#promises-to-read) | 2,200 + 3,700 |
+| Can I trust another program here? | [The programs](AUDIT.md#1-the-programs) | [counts by program](OPS.md#what-a-human-has-to-read) |
 | Is the model of Solana right? | [lean-svm's own audit guide](https://github.com/aeyakovenko/lean-svm/blob/main/AUDIT.md), once for all programs | see there |
 
 How to read a promise page: a `def … : Prop` without parameters is a promise, with a comment in plain English above it.

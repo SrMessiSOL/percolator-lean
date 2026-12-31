@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.PaysStep
@@ -149,6 +150,22 @@ theorem closePortfolio_lend : LendStep IxOp.closeAccount :=
     have old := (portfolio_onlyIf call done).2.2.2.2.2.2.1
     obtain ⟨-, paid, -, only⟩ := portfolio_closed call done
     refine of_keys [call.pfl.key, call.owner.key]
+      (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
+    rcases List.mem_cons.mp m with here | m
+    · exact absurd here (not_size is old.2.2.1 sizes.2.1)
+    · rw [List.mem_singleton.mp m]
+      exact .data (congrArg (·.data) paid)
+
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied_lend : LendStep IxOp.closeEmptied :=
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    have done : call.ok := ok
+    have old := (CloseEmptiedText.onlyIf call done).2.2.2.2.2.1
+    obtain ⟨-, paid, -, only⟩ := CloseEmptiedText.closed call done
+    refine of_keys [call.pfl.key, call.taker.key]
       (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
     rcases List.mem_cons.mp m with here | m
     · exact absurd here (not_size is old.2.2.1 sizes.2.1)
@@ -352,14 +369,15 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
   have money := Proofs.PortfolioMoney.marketMoney r which happ l inside
   have shape : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps ∧
       SamePrices (r.m l) (marketAt r.after l.market) := by
-    by_cases broke : r.Broke l
-    · have close : r.isClose := which.resolve_left fun refresh =>
-        Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke
-      obtain ⟨moved, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside broke
+    by_cases goes : r.Goes l
+    · have close : r.isClose := goes.elim And.left And.left
+      obtain ⟨moved, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside goes
       unfold OnlyMoneyAndSides at moved
       rw [moved]
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-    · have moved := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside broke).1
+    · have broke : ¬ r.Broke l := fun broke => goes (.inl ⟨which.resolve_left fun refresh =>
+        Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke, broke⟩)
+      have moved := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside broke fun s => goes (.inr s)).1
       unfold OnlyMoneyMoved at moved
       rw [moved]
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩

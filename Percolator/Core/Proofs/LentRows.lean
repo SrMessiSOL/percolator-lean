@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.LentStep
 import Percolator.Core.Proofs.ClearPositionSane
 
@@ -280,7 +281,7 @@ theorem payIn_owes {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex k 
   · cases kind with
     | portfolio =>
       have gained : Rec.Portfolio.readBytes d.goal.new.data = { Rec.Portfolio.readBytes d.goal.old.data with
-          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount } := got
+          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount, bankrupt := 0 } := got
       have same : positions d.after d.goal.key = positions d.c d.goal.key :=
         positions_of_places fun j within => legs rfl j within
       have dex' : (portfolioAt d.after d.goal.key).dex = (portfolioAt d.c d.goal.key).dex := by
@@ -384,7 +385,7 @@ theorem withdraw_owes (d : Audit.Withdraw.Call) (ok : d.ok) (dex k : Pubkey)
     have dex' : (portfolioAt d.after d.pfl.key).dex = (portfolioAt d.c d.pfl.key).dex := by
       change d.pfl.after.dex = d.pfl.before.dex
       rw [now]
-    exact .positions_ old.2.1 old.2.2.1 old.2.2.2 owner size (Withdraw.capital_marker new old.2.2.2) dex'
+    exact .positions_ old.2.1 old.2.2.1 old.2.2.2 owner size (Withdraw.capital_marker new old.2.2.1) dex'
       (due_of same index_)
   · exact .token ok p.paid.destination.2.1 (p.paid.destinationBytes.2.1.trans p.paid.destination.2.1)
   · exact .token ok p.paid.source.2.1 (p.paid.sourceBytes.2.1.trans p.paid.source.2.1)
@@ -618,6 +619,27 @@ theorem closePortfolio_owes (d : ClosePfl) (ok : d.ok) (dex k : Pubkey) (owes : 
     fun a out => d.after_of_onlyChanges ok only out
   refine of_accounts owes [d.pfl.key, d.owner.key] rest ?_ fun index_ a m => ?_
   · by_cases mine : k ∈ [d.pfl.key, d.owner.key]
+    rotate_left
+    · exact .out (rest k mine)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl
+    · exact .gone fun h => absurd (size.symm.trans h) (by decide)
+    · exact .lamports paid
+  rcases List.mem_cons.mp m with rfl | m
+  · exact ⟨fun _ full => absurd (due_free free) full, fun is => absurd (size.symm.trans is.2.1) (by decide)⟩
+  obtain rfl := List.mem_singleton.mp m
+  exact .lamports paid index_
+
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied_owes (d : CloseEmptiedText.Call) (ok : d.ok) (dex k : Pubkey) (owes : Owes d.c d.pid dex k) :
+    Owes d.after d.pid dex k := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, free, -⟩ := CloseEmptiedText.onlyIf d ok
+  obtain ⟨closed, paid, -, only⟩ := CloseEmptiedText.closed d ok
+  have size := (gone d ok _ closed.2.1 closed.2.2).1
+  have rest : ∀ a ∉ [d.pfl.key, d.taker.key], d.after.acctOrEmpty a = d.c.acctOrEmpty a :=
+    fun a out => d.after_of_onlyChanges ok only out
+  refine of_accounts owes [d.pfl.key, d.taker.key] rest ?_ fun index_ a m => ?_
+  · by_cases mine : k ∈ [d.pfl.key, d.taker.key]
     rotate_left
     · exact .out (rest k mine)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mine

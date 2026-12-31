@@ -115,6 +115,7 @@ namespace IxOp
   def tradeWithMatcher    : UInt8 := 23
   def depositBuffer       : UInt8 := 24
   def withdrawBuffer      : UInt8 := 25
+  def closeEmptied        : UInt8 := 27
 end IxOp
 
 end Percolator

@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Audit.Never
 import Percolator.Core.Proofs.BufferRows
 import Percolator.Core.Proofs.LentSteps
@@ -620,7 +621,7 @@ theorem g3_portfolios {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefr
   have whole := Proofs.PortfolioRan.wholePortfolio r which h
   by_cases mine : p ∈ r.portfolio.key :: r.markets.map (·.key)
   · rcases List.mem_cons.mp mine with first | listed
-    · have now := (Proofs.PortfolioSane.headerStays r which h).2.1
+    · have now := (Proofs.PortfolioSane.headerStays r which h).2.2.2.1
       have dex_ : dex = r.dex.key := by
         have one := there.2.2.2
         unfold portfolioAt at one
@@ -635,11 +636,14 @@ theorem g3_portfolios {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefr
         have facts : ∀ a ∈ r.markets, MarketOf r.c r.pid r.dex.key a.key := by
           rcases which with w | w
           · cases w
-            obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
+            obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts (cap := (·.c)) (mk := fun _ next => next)
+                Impl.PortfolioProgram.refresh.wellFormed r
               (Proofs.PortfolioRan.refresh_ran h.1)
             exact fun a m => (f.market a m).1
           · cases w
-            obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.closeBroken.wellFormed r
+            obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts (cap := fun _ => 0) (mk :=
+                Percolator.Core.Proofs.PortfolioAttempt.markIf (·.c != 0))
+                Impl.PortfolioProgram.closeBroken.wellFormed r
               (Proofs.PortfolioRan.close_ran h.1)
             exact fun a m => (f.market a m).1
         exact key ▸ (facts a inside).2.1
@@ -952,7 +956,7 @@ theorem g5_deposit (kind : Audit.PayIn.Goal) : g5_Row kind.op :=
     · cases kind with
       | portfolio =>
         have gained : Rec.Portfolio.readBytes call.goal.new.data = { Rec.Portfolio.readBytes call.goal.old.data with
-            capital := (Rec.Portfolio.readBytes call.goal.old.data).capital + call.amount } := got
+            bankrupt := 0, capital := (Rec.Portfolio.readBytes call.goal.old.data).capital + call.amount } := got
         have dex' : (portfolioAt call.after call.goal.key).dex = (portfolioAt call.c call.goal.key).dex := by
           change (Rec.Portfolio.readBytes call.goal.new.data).dex = (Rec.Portfolio.readBytes call.goal.old.data).dex
           rw [gained]
@@ -1109,6 +1113,23 @@ theorem g5_closePortfolio : g5_Row IxOp.closeAccount :=
     · exact g5_size_eq size (by decide)
     · exact g5_lamports paid
 
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem g5_closeEmptied : g5_Row IxOp.closeEmptied :=
+  g5_of_handler Percolator.Core.itself fun d ok _ dex p => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    have done : call.ok := ok
+    obtain ⟨shut, paid, -, only⟩ := CloseEmptiedText.closed call done
+    have size := (gone call done _ shut.2.1 shut.2.2).1
+    by_cases mine : p ∈ [call.pfl.key, call.taker.key]
+    rotate_left
+    · exact g5_same (call.after_of_onlyChanges done only mine)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl
+    · exact g5_size_eq size (by decide)
+    · exact g5_lamports paid
+
 open Percolator.Core.Audit.OwnerOps in
 theorem g5_closeMarket : g5_Row IxOp.closeMarket :=
   g5_of_handler Percolator.Core.itself fun d ok _ dex p => by
@@ -1165,7 +1186,8 @@ theorem g5_rows : ∀ byte ∈ Percolator.Core.rows.map Prod.fst, byte ∉ [IxOp
     IxOp.tradeWithMatcher, IxOp.takeover, IxOp.updateOracle] → g5_Row byte := by
   intro byte listed op
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
-  rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+  rcases listed with rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact g5_initDex
@@ -1180,6 +1202,7 @@ theorem g5_rows : ∀ byte ∈ Percolator.Core.rows.map Prod.fst, byte ∉ [IxOp
     | exact g5_resolve
     | exact g5_claim
     | exact g5_closePortfolio
+    | exact g5_closeEmptied
     | exact g5_potPayout .reward
     | exact g5_matcher
     | exact g5_deposit .buffer
@@ -1293,8 +1316,8 @@ theorem g3_back {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh �
       l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis ∧
       OnlyMoneyMoved (r.m l) (marketAt r.after l.market) := by
   obtain ⟨each, back⟩ := Proofs.PortfolioThen.positionsStay r which h
-  obtain ⟨l, member, number, whole, notDone⟩ := back l' inside
-  obtain ⟨moved, stays⟩ := each l member whole
+  obtain ⟨l, member, number, whole, notDone, unspent⟩ := back l' inside
+  obtain ⟨moved, stays⟩ := each l member whole unspent
   obtain ⟨x, x_mem, x_is⟩ := stays notDone
   have eq : l' = x := Lock.one_per_market.numbered_once once inside x_mem (by rw [x_is]; exact number.symm)
   refine ⟨l, member, whole, ?_, ?_, ?_, moved⟩ <;> rw [eq, x_is]
@@ -1333,14 +1356,20 @@ theorem closing_pays (dep : Deployment) (dex k : Pubkey) (a b : Chain) (metas : 
   obtain ⟨a_, inside, key⟩ := List.mem_map.mp listed
   have dex_ : dex = r.dex.key := was.2.2.2.symm.trans (key ▸ (whole.2.2.2.2 a_ inside).2)
   obtain ⟨l, member, market⟩ := List.mem_map.mp (whole.2.2.1.mem_iff.mp listed)
-  have money := (Proofs.PortfolioMoney.marketMoney r which h l member).2.2.2.1
+  have market_ : marketAt r.committed k = marketAt r.after k := by
+    unfold marketAt
+    rw [shown]
+  by_cases spent : r.Spent l
+  · left
+    have more := (Proofs.PortfolioMoney.marketMoney r which h l member).2.2.2.2.1 spent
+    simp only [PortfolioText.Call.m, market] at more
+    rw [market_]
+    exact UInt64.le_iff_toNat_le.mpr (by omega)
+  have money := (Proofs.PortfolioMoney.marketMoney r which h l member).2.2.2.1 spent
   have paid : (marketAt r.after k).buffer.toNat + min (r.missing l) (marketAt r.c k).buffer.toNat =
       (marketAt r.c k).buffer.toNat := by
     simp only [PortfolioText.Call.m, market] at money
     exact money
-  have market_ : marketAt r.committed k = marketAt r.after k := by
-    unfold marketAt
-    rw [shown]
   rw [market_]
   by_cases none_ : r.missing l = 0
   · left
@@ -1349,12 +1378,12 @@ theorem closing_pays (dep : Deployment) (dex k : Pubkey) (a b : Chain) (metas : 
   right
   obtain ⟨side, owed⟩ := g3_missing r l (Nat.pos_of_ne_zero none_)
   refine ⟨r.portfolio.key, dex_ ▸ whole.2.1, ?_, ?_, ?_⟩
-  · have now := (Proofs.PortfolioSane.headerStays r which h).2.1
+  · have now := (Proofs.PortfolioSane.headerStays r which h).2.2.2.1
     unfold PortfolioOf portfolioAt at now ⊢
     rw [shown, dex_]
     exact now
   · have is : PortfolioOf r.committed r.pid dex r.portfolio.key := by
-      have now := (Proofs.PortfolioSane.headerStays r which h).2.1
+      have now := (Proofs.PortfolioSane.headerStays r which h).2.2.2.1
       unfold PortfolioOf portfolioAt at now ⊢
       rw [shown, dex_]
       exact now

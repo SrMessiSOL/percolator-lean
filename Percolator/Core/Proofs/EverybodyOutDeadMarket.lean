@@ -23,7 +23,7 @@ theorem release_leaves_the_rest {dep : Deployment} {c : Chain} {dex mkt : Pubkey
     (le : c.slot ≤ later) (gap : c.slot < later ∨ Audit.Exit.WoundDownBefore c mkt) :
     ∃ first calls c₀ c₁, first ≤ 1 ∧ first + calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c first c₀ ∧
       Unsigned dep.progId { c₀ with slot := later } calls c₁ ∧
-      Released c₁ dep.progId dex mkt ∧ (NoGainCut c mkt holders → PaidOut c c₁ mkt holders) ∧
+      Released c₁ dep.progId dex mkt ∧ (NoGainCut c mkt holders → PaidOut c c₁ mkt holders fun _ => 0) ∧
       Payable c₁ dep.progId dex (vaultOf c dex) ∧ c₁.slot = later ∧
       (∀ p ∈ holders, PortfolioOf c₁ dep.progId dex p ∧ positions c₁ p = [] ∧
         (portfolioAt c₁ p).owner = (portfolioAt c p).owner) ∧
@@ -51,7 +51,13 @@ theorem release_leaves_the_rest {dep : Deployment} {c : Chain} {dex mkt : Pubkey
   have mintSame := same (dexAt c dex).quoteMint 82 order.mint.2.1 (by decide) (by decide)
   refine ⟨first, calls, c₀, c₁, one, small, run, after, ⟨isM, resolved, gone⟩, fun room => ?_, ?_, kept.slot,
     fun p member => ?_, kept.others⟩
-  · exact ⟨(fixed room).1, (fixed room).2, ratio, floor room⟩
+  · refine ⟨(fixed room).1, (fixed room).2, ratio, fun p member => ?_⟩
+    have none : Exit.lockAtRisk c p = 0 := Exit.lockAtRisk_dead (here p member) fun ⟨on, young⟩ => by
+      rcases state with winding | ⟨-, stale⟩
+      · exact absurd (on.symm.trans winding) (by decide)
+      · exact absurd young.2 (Nat.not_le.mpr stale)
+    have low := floor room p member
+    omega
   · refine ⟨?_, vaultNow, ready₁.sane, ready₁.backed, ?_, ?_, ?_, ⟨?_, ?_, ?_, ready₁.sizes⟩⟩
     · unfold DexOf at is ⊢
       rwa [dexSame]
