@@ -185,7 +185,7 @@ theorem withdraw_record (d : Withdraw.Call) (ok : d.ok) :
   · rw [only.2.1]
     exact was.2.1
 
-theorem withdraw_step (small : Small w) (who : Who) (to owner : Pubkey) (n : UInt64)
+theorem withdraw_step (small : Small w) (who : Who) (to owner : Pubkey) (n : UInt64) (plain : n ≠ Impl.Withdraw.ALL)
     (once : ((withdrawMetas who to).map TxAccMeta.key).Nodup) (b : Body) (had now_ held left : UInt64)
     (dest : (tokensOf owner had).at_ to ∈ allAccounts w)
     (pool : (tokensOf vault held).at_ vault ∈ allAccounts w)
@@ -207,7 +207,10 @@ theorem withdraw_step (small : Small w) (who : Who) (to owner : Pubkey) (n : UIn
   have ok : d.ok := Withdraw.works d allowed ready
   obtain ⟨after, onlyData, samePlaces, -⟩ := Withdraw.yourFreeMoneyPays d ok
   have before : d.pfl.old = (w.of who).at_ who.place := holds (of_in who)
-  have amount : d.amount = n := amount_reads _ _
+  have amount : d.amount = n := by
+    have word : d.word = n := amount_reads _ _
+    unfold Withdraw.Call.amount
+    rw [word, ite_eq_right plain]
   have newRecord : Rec.Portfolio.readBytes d.pfl.new.data = Rec.Portfolio.readBytes b.data := by
     rw [← record, ← amount]
     refine Eq.trans after ?_
