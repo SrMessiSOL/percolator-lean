@@ -26,6 +26,7 @@ jobs:
       - name: Check imports, links, ABI registry and operations table
         run: |
           set -euo pipefail
+          python3 -B scripts/check_lines.py
           python3 -B scripts/check_orphans.py
           python3 -B scripts/check_docs.py
           python3 -B scripts/check_certified_artifacts.py --no-build-dir

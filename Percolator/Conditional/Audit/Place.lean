@@ -39,7 +39,8 @@ def Call.order : Orders.Submission :=
     ⟨p.cash, p.stock, p.yesCash, p.noCash, p.yesCoin, p.noCoin, p.fees, p.pending,
       p.yesBatch, p.noBatch, p.yesSide, p.noSide⟩,
     b.totalBid, b.totalAsk, b.world, b.batch, b.first, b.endSlot, t.low, t.step, t.lot, t.feeRate,
-    byteArrayReadU64 d.ix 1, byteArrayReadU64 d.ix 9, byteArrayReadU64 d.ix 17, (Prepared.readBytes d.ticket.old.data).payer⟩
+    byteArrayReadU64 d.ix 1, byteArrayReadU64 d.ix 9, byteArrayReadU64 d.ix 17,
+    (Prepared.readBytes d.ticket.old.data).payer⟩
 
 /-- Buyers reserve at their limit. Sellers can clear at the highest tick. -/
 def limitPrice (v : Orders.Submission) : Nat :=

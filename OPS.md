@@ -17,17 +17,17 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 24 of 24 | 4,187 | 4,265 |
-| BufferPools | 9 of 9 | 1,001 | 1,198 |
+| Core | 24 of 24 | 4,192 | 4,313 |
+| BufferPools | 9 of 9 | 997 | 1,198 |
 | Governance | 10 of 10 | 816 | 714 |
-| Incentives | 14 of 14 | 1,725 | 1,210 |
-| Reward | 5 of 5 | 1,124 | 1,235 |
-| OracleAdapter, EwmaOracle | 5 of 5 | 2,057 | 1,284 |
-| PropAmm, LimitBook | 10 of 10 | 2,047 | 1,228 |
-| Conditional | 31 of 31 | 3,557 | 2,182 |
-| **All finished** | | **12,830** | **13,316** |
+| Incentives | 14 of 14 | 1,727 | 1,310 |
+| Reward | 5 of 5 | 1,120 | 1,235 |
+| OracleAdapter, EwmaOracle | 5 of 5 | 2,053 | 1,284 |
+| PropAmm, LimitBook | 10 of 10 | 2,044 | 1,229 |
+| Conditional | 31 of 31 | 3,562 | 2,246 |
+| **All finished** | | **12,850** | **13,529** |
 
-For comparison, their proofs, which nobody has to read: 196,310 lines.
+For comparison, their proofs, which nobody has to read: 198,075 lines.
 <!-- end lines -->
 
 ## The operations
@@ -87,7 +87,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 24 | DepositBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Core 25 | WithdrawBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Core 26 | CloseMarket | yes | - | 058f2d7b | all |
-| Core 27 | CloseEmptied | yes | - | 86970a2e | all |
+| Core 27 | CloseEmptied | yes | - | eaf0f58f | all |
 | BufferPools 0 | InitPool | yes | - | 058f2d7b | all |
 | BufferPools 1 | Deposit | yes | - | 058f2d7b | all |
 | BufferPools 2 | Withdraw | yes | - | 058f2d7b | all |

@@ -16,7 +16,8 @@ namespace Percolator.Conditional.Audit
 open LeanSVM LeanSVM.Verify Percolator.GovernanceModule
 open Percolator.Governance.Audit (vaultSeeds OnlyFor IsKind)
 
-svm_call OpenRealm accounts GovernanceModule.OpenRealm entry Percolator.Conditional.dispatch opcode 6 records realm : GovRealm
+svm_call OpenRealm accounts GovernanceModule.OpenRealm entry Percolator.Conditional.dispatch opcode 6
+  records realm : GovRealm
 svm_call Propose accounts GovernanceModule.Propose entry Percolator.Conditional.dispatch opcode 7
   records realm : GovRealm, proposal : GovProposal
 

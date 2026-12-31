@@ -43,7 +43,8 @@ def Effect : Prop := ∀ d : Call, d.ok → ∃ (v : StartRead) (r : StartPlan),
   v.claim = byteArrayReadU64 (d.inputs.acct Start.market).data Percolator.Rec.Market.rewardAccruedOff.toNat ∧
   byteArrayReadU64 (d.inputs.acct Start.config).data Percolator.Reward.Rec.Reward.activeQuoteOff.toNat = 0 ∧
   r.rest.toNat = v.rollover.toNat + v.claim.toNat ∧
-  d.CallMade { (Funding.collectHandler (gate.signer d.inputs) d.c.slot).toVerifiedHandlerN with } claimCall (fun _ _ _ => true) v r ∧
+  d.CallMade { (Funding.collectHandler (gate.signer d.inputs) d.c.slot).toVerifiedHandlerN with }
+    claimCall (fun _ _ _ => true) v r ∧
   WroteBut d.c d.committed d.pid [(d.key Start.config, [(Percolator.Reward.Rec.Reward.rolloverOff, r.rest)])]
     (Handler.passedTo d.inputs (some claimCall) v d.c.slot r)
 

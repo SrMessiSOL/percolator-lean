@@ -125,7 +125,8 @@ open Place in
 @[inline] def placeHandler (_ : UInt64) : Handler 3 (Fin count) 25 Submission Reservation where
   targets := vec3 book position ticket
   specs := [(book, Book.account { writable := true }), (position, Position.account { writable := true }),
-    (ticket, Prepared.accountOf Ticket.size { writable := true }), (decision, Session.account {}), (terms, Terms.account {}),
+    (ticket, Prepared.accountOf Ticket.size { writable := true }),
+    (decision, Session.account {}), (terms, Terms.account {}),
     (user, {signer := true})]
   distinct := [(book, position), (book, ticket), (position, ticket)]
   errAlias := Err.invalidArgument

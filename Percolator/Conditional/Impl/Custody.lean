@@ -142,10 +142,15 @@ structure Plan where
   after := fun v _ t p => if payOut then withdraw.run v t p else deposit.run v t p
   event := fun _ slot t => ⟨op, t.amount, t.balance, slot, 0⟩
 
-@[inline] def putQuote := handler (l := 9) 11 false Percolator.Reward.Rec.Reward.quoteMintOff Percolator.Reward.Rec.Reward.quoteVaultOff Position.cashOff (arg 1)
-@[inline] def putCoin := handler (l := 9) 12 false Percolator.Reward.Rec.Reward.targetMintOff Percolator.Reward.Rec.Reward.targetEscrowOff Position.stockOff (arg 1)
-@[inline] def takeQuote := handler (l := 1) 13 true Percolator.Reward.Rec.Reward.quoteMintOff Percolator.Reward.Rec.Reward.quoteVaultOff Position.cashOff (Query.pure 0)
-@[inline] def takeCoin := handler (l := 1) 14 true Percolator.Reward.Rec.Reward.targetMintOff Percolator.Reward.Rec.Reward.targetEscrowOff Position.stockOff (Query.pure 0)
+open Percolator.Reward.Rec (Reward)
+@[inline] def putQuote := handler (l := 9) 11 false Reward.quoteMintOff Reward.quoteVaultOff
+  Position.cashOff (arg 1)
+@[inline] def putCoin := handler (l := 9) 12 false Reward.targetMintOff Reward.targetEscrowOff
+  Position.stockOff (arg 1)
+@[inline] def takeQuote := handler (l := 1) 13 true Reward.quoteMintOff Reward.quoteVaultOff
+  Position.cashOff (Query.pure 0)
+@[inline] def takeCoin := handler (l := 1) 14 true Reward.targetMintOff Reward.targetEscrowOff
+  Position.stockOff (Query.pure 0)
 
 end Move
 end Custody

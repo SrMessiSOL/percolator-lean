@@ -190,7 +190,8 @@ structure Hold where
   compute := fun v slot => do
     Scalar.require (slot >= v.limit && v.held > 0) bad
     Scalar.add v.free v.held
-  fields := fun i _ _ free => vec2 (Session.set [.vetoHeld 0]) (Writes.put Percolator.Reward.Rec.Reward.rolloverOff free .nil) i
+  fields := fun i _ _ free => vec2 (Session.set [.vetoHeld 0])
+    (Writes.put Percolator.Reward.Rec.Reward.rolloverOff free .nil) i
   event := fun v _ free => ⟨if child then 25 else 23, v.held, v.limit, free, 0⟩
 
 open Unused in
