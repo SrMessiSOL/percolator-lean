@@ -64,7 +64,7 @@ private theorem invoke (args : CpiCallArgs) :
     (cpi_require_rc0_elim (err := id) run)
   exact kept.trans sp
 
-private theorem signed (program : AccountView) (ix : ByteSlice) (entries : List MetaEntry)
+private theorem signed (program : AccountView) (ix : LeanSVM.ByteSlice) (entries : List MetaEntry)
     (views : List AccountView) (groups n : Ptr) :
     Stack a (a - 256) (invokeSigned 256 program ix entries views groups n) :=
   seq (reserve 256 (by decide)) fun buf =>
@@ -100,15 +100,14 @@ private theorem burn {ι : Type} (dst : TargetKey ι) (program : AccountView) (i
     (entries : BoundEntries ι) (sig : PdaSigner ι) (p : Query.Cursor ι) (err : UInt64) :
     Stack (STACK_MEM_HI - 184) (STACK_MEM_HI - 184 - 16 - 160 - 256)
       (invokeBoundExt dst 256 16 program ix entries (some (.checked sig)) p err) := by
-  have body (ixBuf groups n : UInt64) :=
-    invokeBody_eq_invokeSigned 256 program ixBuf ix.len entries groups n p ▸
-      signed (a := STACK_MEM_HI - 184 - 16 - 160) program ⟨ixBuf, ix.len⟩
-        (toMetaEntries p entries.list) (toAccountViews p entries.list) groups n
+  have body (ixBuf groups n : UInt64) := signed (a := STACK_MEM_HI - 184 - 16 - 160)
+    program ⟨ixBuf, ix.len⟩ (toMetaEntries p entries.list) (toAccountViews p entries.list) groups n
   refine seq (b := STACK_MEM_HI - 184) (fun _ _ _ run sp => ?_) fun _ =>
-    seq (reserve 16 (by decide)) fun ixBuf =>
-      packet _ _ _ (seq (signature sig p) fun groups => body ixBuf groups 1)
-  rw [((requireProgTarget_ok_iff ..).mp run).1]
-  exact sp
+    seq (reserve 16 (by decide)) fun ixBuf => packet _ _ _ (seq (signature sig p) fun groups => ?_)
+  · rw [((requireProgTarget_ok_iff ..).mp run).1]
+    exact sp
+  · rw [invokeBody_eq_invokeSigned 256 program ixBuf ix.len entries groups 1 p]
+    exact body ixBuf groups 1
 
 theorem room (d : Call) (s : Challenge.State) (r : Close.Result) (before mid : SvmState)
     (prepared : BeforeCalls d s r before)

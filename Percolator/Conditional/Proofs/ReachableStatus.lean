@@ -1,4 +1,4 @@
-import Percolator.Conditional.Proofs.ReachableKey
+import Percolator.Conditional.Proofs.ReachableWrites
 import Percolator.Conditional.Proofs.ReachableVeto
 import Percolator.Conditional.Proofs.BooksOpen
 import Percolator.Conditional.Proofs.GovernanceStart
@@ -24,54 +24,6 @@ open Percolator.Reward.Rec (Reward)
 
 variable {c m : Chain} {gov k : Pubkey}
 
-def Checked (gov : Pubkey) (c m : Chain) (k : Pubkey) (ws : Contract.Words) : Prop :=
-  m.acctOrEmpty k = { c.acctOrEmpty k with data :=
-    DslLifecycle.applyWordsBytes (c.acctOrEmpty k).data ws } → Frame gov c m k
-
-private theorem checkedWrites {xs : List (Pubkey × Contract.Words)} (links : Linked gov c)
-    (notSystem : gov ≠ systemProgId) (w : WroteBut c m gov xs [])
-    (each : ∀ p ∈ xs, Checked gov c m p.1 p.2) : ∀ k, Frame gov c m k := by
-  intro key
-  by_cases member : key ∈ xs.map Prod.fst
-  · obtain ⟨p, listed, rfl⟩ := List.mem_map.mp member
-    apply each p listed
-    cases h : c.accts p.1 with
-    | none =>
-      have own := w.owned p listed
-      simp only [Chain.acctOrEmpty, h] at own
-      exact absurd own.symm notSystem
-    | some a =>
-      have now := w.written p listed List.not_mem_nil a h
-      simp only [Chain.acctOrEmpty, h, now]
-      rw [TypedRecord.afterWrites_eq]
-  · exact ReachableKey.same links (w.others key member List.not_mem_nil)
-
-theorem allWrites {xs : List (Pubkey × Contract.Words)} (links : Linked gov c)
-    (notSystem : gov ≠ systemProgId) (w : WroteBut c m gov xs [])
-    (each : ∀ p ∈ xs, Checked gov c m p.1 p.2) : Change gov c m :=
-  frame links (checkedWrites links notSystem w each)
-
-private theorem beforeCalls {xs : List (Pubkey × Contract.Words)} (links : Linked gov c)
-    (notSystem : gov ≠ systemProgId) (w : WroteBut c m gov xs [])
-    (each : ∀ p ∈ xs, Checked gov c m p.1 p.2) :
-    Change gov c m ∧ ∀ k, Shape gov m k → Shape gov c k :=
-  ⟨allWrites links notSystem w each, fun k => (checkedWrites links notSystem w each k).back⟩
-
-private theorem interior {xs : List (Pubkey × Contract.Words)} (w : Wrote c m gov xs) :
-    WroteBut c m gov xs [] :=
-  WroteBut.of_agree w (fun _ _ => rfl) w.slot
-
-theorem smallWrite {ws : Contract.Words} {n : Nat}
-    (sz : (c.acctOrEmpty k).data.size = n)
-    (np : n ≠ GovProposal.size.toNat) (nr : n ≠ GovRealm.size.toNat)
-    (nm : n ≠ Percolator.Rec.Market.size.toNat) (ni : n ≠ Incentives.IncentiveConfig.size.toNat) :
-    Checked gov c m k ws := by
-  intro eq
-  have after : (m.acctOrEmpty k).data.size = n := by
-    rw [eq]
-    exact (DslLifecycle.applyWordsBytes_size _ _).trans sz
-  exact sized sz after np nr np nm ni
-
 private theorem putStatus (old : record gov c k) (passed kind target pad : UInt8)
     (action : kind = (valueAt c k).actionKind) (recipient : target = (valueAt c k).targetKind)
     (legal : Status (valueAt c k) passed) :
@@ -81,8 +33,8 @@ private theorem putStatus (old : record gov c k) (passed kind target pad : UInt8
   have after : (m.acctOrEmpty k).data.size = GovProposal.size.toNat := by
     rw [eq]
     exact (DslLifecycle.applyWordsBytes_size _ _).trans sz
-  have decoded : valueAt m k = { valueAt c k with magic := PROPOSAL, passed := passed,
-      actionKind := kind, targetKind := target, pad := pad } := by
+  have decoded : valueAt m k = { valueAt c k with
+      magic := PROPOSAL, passed := passed, actionKind := kind, targetKind := target, pad := pad } := by
     unfold valueAt
     rw [eq]
     exact GovProposal.readBytes_set _ [.word0 PROPOSAL passed kind target pad] (Nat.le_of_eq sz.symm)

@@ -1,4 +1,4 @@
-import Percolator.Conditional.Proofs.ReachableStatus
+import Percolator.Conditional.Proofs.ReachableWrites
 import Percolator.Conditional.Proofs.BooksTerms
 import Percolator.Conditional.Proofs.Books
 import Percolator.Conditional.Proofs.Place
