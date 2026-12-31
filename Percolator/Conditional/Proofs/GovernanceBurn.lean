@@ -16,7 +16,7 @@ open Percolator.Conditional.Audit.GovernanceBurn
 open Percolator.Conditional.Audit.GovernanceVetoWorks (BeforeCalls)
 open Percolator.Conditional.Proofs.GovernanceDelivery (named revokeSized)
 
-private theorem burnSized : Handler.WellSized burnCall := by
+theorem burnSized : Handler.WellSized burnCall := by
   refine ⟨by decide, fun _ _ _ => ?_, by decide, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
   all_goals
     simp only [burnCall, Close.burnSpec, BoundCpiSpecExt.unsigned]

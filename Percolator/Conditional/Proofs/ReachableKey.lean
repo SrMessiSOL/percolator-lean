@@ -74,7 +74,7 @@ theorem callKey (links : Linked gov c) (kept : OursKept gov c m) (zero : GivenZe
     (k : Pubkey) : Frame gov c m k := by
   by_cases own : (c.acctOrEmpty k).owner = gov
   · obtain ⟨e, le⟩ := kept k own
-    refine stable links (congrArg ChainAcct.data e) (congrArg ChainAcct.owner e) ?_
+    refine stable links ((congrArg ChainAcct.data e).trans rfl) ((congrArg ChainAcct.owner e).trans rfl) ?_
     intro h n
     rw [n] at le
     exact h (UInt64.le_antisymm le UInt64.zero_le)
@@ -84,7 +84,7 @@ theorem callKey (links : Linked gov c) (kept : OursKept gov c m) (zero : GivenZe
       intro i inside small
       unfold byteArrayRead
       rw [dite_eq_left inside]
-      exact zero k own now i inside small
+      exact (getElem!_pos (m.acctOrEmpty k).data.data i inside).symm.trans (zero k own now i inside small)
     apply outside (fun h => own h.2.1) (fun h => own h.2.1)
     · exact fun h => (by decide : (0 : UInt32) ≠ PROPOSAL) (blank.symm.trans h.2.2)
     · intro _ _
@@ -104,7 +104,7 @@ theorem lift (links : Linked gov c) (base : Change gov c m) (old : ∀ k, Shape 
   intro i h
   obtain ⟨atM, eq, status, counterLe⟩ := base.1.retained i h
   have val : valueAt z i = valueAt m i :=
-    congrArg GovProposal.readBytes (congrArg ChainAcct.data (kept i atM.2.1).1)
+    congrArg GovProposal.readBytes ((congrArg ChainAcct.data (kept i atM.2.1).1).trans rfl)
   refine ⟨((f i).prop atM).1, ?_, ?_,
     UInt64.le_trans counterLe ((f _).count (base.2.1 _ (links.realmOf i h))).2⟩
   · rw [val]

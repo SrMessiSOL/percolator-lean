@@ -46,7 +46,7 @@ private theorem rest {gov : Pubkey} {c m : Chain} (links : Linked gov c) (k : Pu
     (kept : (c.acctOrEmpty k).owner = gov → Only c m k) : Frame gov c m k := by
   by_cases own : (c.acctOrEmpty k).owner = gov
   · obtain ⟨l, more, eq⟩ := kept own
-    refine stable links (congrArg ChainAcct.data eq) (congrArg ChainAcct.owner eq) ?_
+    refine stable links ((congrArg ChainAcct.data eq).trans rfl) ((congrArg ChainAcct.owner eq).trans rfl) ?_
     intro live zero
     have empty : l = 0 := (congrArg ChainAcct.lamports eq).symm.trans zero
     rw [empty] at more

@@ -286,7 +286,7 @@ theorem op19 (d : Audit.Finish.Call) (ok : d.ok) (notSystem : d.pid ≠ systemPr
     Handler.ran_signed_ours (fun _ => checks sig) (authority := gate) (call := burnCall)
       (when_ := nonzero) (dupErr := Err.invalidArgument) (owned := rfl) (unsigned := fun _ _ _ => rfl)
       (fun _ => GovernanceFinish.safe sig _) (fun _ => GovernanceFinish.bounded sig _)
-      GovernanceFinish.sized d.fits ran
+      GovernanceFinish.sized d.fits ran.ranCalling
   have seen := ((GovernanceFinish.read_iff d sig v).mp read).1
   have spl := (publishFields d decision terms config proposal escrow mint token v seen).2.2.2
   have other : d.key token ≠ d.pid := fun e => notToken (e.symm.trans spl)
