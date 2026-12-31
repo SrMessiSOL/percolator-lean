@@ -10,7 +10,7 @@ The Reward target mint, realm mint and Incentives mint must agree.
 This uses free buyback proceeds for conditional auctions. Existing markets
 keep their governance. There is no spot pool or migration.
 
-### Replacing the test governor
+## Replacing the test governor
 
 The [signed substitution cases](../scripts/conditional/test_governor.py)
 initialize Incentives with this program and its realm, check both account
@@ -35,7 +35,14 @@ and return rent to the recorded payer.
 | When can it execute? | [Margin](../Percolator/Conditional/Audit/GovernanceMargin.lean) | Check the activation window against the distributor clock. |
 | Where does rent go? | [Cleanup](../Percolator/Conditional/Audit/Cleanup.lean) | Check that each ticket or book returns its lamports to its recorded payer. |
 
-These are starting points. The [instruction contracts](#promises-to-read)
+The [operations table](../OPS.md#what-a-human-has-to-read) counts the
+complete program including shared code. Relative to upstream `a3e2efe6`,
+counting each file once, B adds 1,925 implementation lines and 2,287
+promise lines including comments. Of those promise lines, 20 are in
+the common Incentives page. The same four distributor statements and
+their proofs serve both governors.
+
+The [instruction contracts](#promises-to-read)
 and the [history assumptions](#what-each-history-assumes) give the full
 scope. For settlement, also read the definitions of tickets and matching
 in [Flow](../Percolator/Conditional/FlowProofs.lean), fills in
