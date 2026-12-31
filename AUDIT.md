@@ -18,6 +18,7 @@ step that does not show there, and that every other file of a program is one of 
 | Matcher limit order book | [Handlers](Percolator/LimitBook/Impl/Handlers.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean); [that a trade goes through](Percolator/Matchers/Audit/LimitBookTrade.lean) |
 | Insurance: pools for both buffers, cross-margin and bankruptcy | [Impl/](Percolator/Insurance/Impl), [entries](Percolator/InsuranceModule.lean) | [all of them](Percolator/Insurance/Audit/InsuranceAll.lean) |
 | Reward auction | [Impl/](Percolator/Reward/Impl), [entries](Percolator/RewardModule.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean), [EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean), [Program](Percolator/Reward/Audit/Program.lean) |
+| Conditional Reward (fork) | [Impl/](Percolator/Conditional/Impl), [entries](Percolator/Conditional/Program.lean) | [promises by instruction and limits on histories](docs/conditional-reward.md#verification-scope) |
 | Governance | [Impl/](Percolator/Governance/Impl), [entries](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
 | Incentives | [Impl/](Percolator/Incentives/Impl), [entries](Percolator/IncentivesModule.lean) | [Audit/](Percolator/Incentives/Audit), one file per operation, [History](Percolator/Incentives/Audit/History.lean) |
 | Oracle adapter | [Init](Percolator/Oracle/Impl/AdapterInit.lean), [Record](Percolator/Oracle/Impl/AdapterRecord.lean), [Crank](Percolator/Oracle/Impl/AdapterCrank.lean), [entries](Percolator/OracleAdapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean), [Price from the feed](Percolator/Oracles/Audit/PriceFromTheFeed.lean) |
@@ -140,13 +141,14 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   calls, compiled code ([lean-svm#136](https://github.com/aeyakovenko/lean-svm/issues/136)); `TestMatcher` alone has a
   compiled certificate, for a call with at least one account and none passed twice.
 * **What a certificate of the bytes does not carry.** `elf_carries` of lean-svm turns the theorem about a `.so`
-  (`certify --kernel-proof`) into the same words about the bytes: calls, histories, steps, called programs. 27 sentences
-  of the pages are in no such word. The nine of [ChecksInside](Percolator/Audit/ChecksInside.lean) are about the
+  (`certify --kernel-proof`) into the same words about the bytes: calls, histories, steps, called programs. The base programs have 27 such exclusions. The fork adds a tenth guarded-read statement
+  and conditional auction formulas. The ten sentences of [ChecksInside](Percolator/Audit/ChecksInside.lean) are about the
   program's text and are not carried. 18 sentences on the pages of the oracles
   ([record](Percolator/Oracles/Audit/AdapterRecord.lean), [reading a feed](Percolator/Oracles/Audit/AdapterRead.lean),
   the cranks of the [adapter](Percolator/Oracles/Audit/AdapterCrank.lean) and the
   [EWMA](Percolator/Oracles/Audit/EwmaCrank.lean)) speak of the functions and formulas that the sentences about the entry
-  name. Read them after those; the sentence about the entry is what carries to the bytes.
+  name. Read them after those; the sentence about the entry is what carries to the bytes. See [the conditional histories](docs/conditional-reward.md#what-each-history-assumes) for the
+  additional scope limits of this fork.
 * **Writes to accounts of others.** Solana fails an instruction whose program changes the data of an account it does not
   own, takes lamports from one, or changes an account passed read-only. The model checks only the rules for owners and
   lengths, so there such a run can succeed ([lean-svm#267](https://github.com/aeyakovenko/lean-svm/issues/267)).

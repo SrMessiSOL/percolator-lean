@@ -8,7 +8,8 @@ For the second CPI we ask for a frame property of the first: the token
 instruction can modify the escrow and mint data, but preserves the rest
 of the transaction's layout, the caller context and the available stack
 for cancellation. This is not an assumption about Incentives' answer.
-The amount burned at the intermediate state is proved separately.
+The escrow balance and supply decrease by the burn amount both at the
+boundary between calls and at the final commit of the veto.
 -/
 set_option autoImplicit false
 set_option maxRecDepth 8192
@@ -44,10 +45,10 @@ def Burned (d : Call) (r : Close.Result) (paid : Chain) : Prop :=
   (paid.acctOrEmpty (d.key mint)).splSupply.toNat + r.burn.toNat =
     (d.c.acctOrEmpty (d.key mint)).splSupply.toNat
 
-/-- The balance equations are at the boundary between the two CPIs. -/
+/-- Neither token account is passed to the distributor. -/
 def Acceptance : Prop := ∀ (d : Call) (s : Challenge.State) (r : Close.Result),
   Combined d s r → TokenFrame d s r → pubkeyToBytes (d.key distributor) ∈ d.linked →
-    ∃ paid : Chain, paid.sysvars = d.c.sysvars ∧ Burned d r paid ∧
+    Burned d r d.committed ∧ ∃ paid : Chain, paid.sysvars = d.c.sysvars ∧ Burned d r paid ∧
       AcceptedAll d.cpi (d.key distributor) [opcode s] (sent d (opcode s)) d.pid [] paid d.committed
 
 end Percolator.Conditional.Audit.GovernanceBurn

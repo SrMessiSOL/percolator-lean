@@ -32,7 +32,7 @@ theorem claimAsked {ix : ByteArray} {v : UInt64} (data : ix.data.toList = IxOp.c
 private def Same (a b : ChainAcct) : Prop := b.lamports = a.lamports ∧ b.owner = a.owner ∧ b.data = a.data
 
 /-- One instruction of Core with the accounts and data of the claim moves `amount` from `vault` to `dest`. -/
-private theorem corePays {core dex market authority mint vault dest token : Pubkey} {amount : UInt64}
+theorem corePays {core dex market authority mint vault dest token : Pubkey} {amount : UInt64}
     {c c' : Chain}
     (ran : CalleeRan core Percolator.Core.program (IxOp.claimReward :: u64ToLeBytes amount)
       [(dex, true, false), (market, true, false), (authority, false, true), (dest, true, false),

@@ -32,7 +32,7 @@ private theorem debit (d : Call) (s : Challenge.State) (r : Close.Result) (paid 
     (received : AcceptedCall d.cpi splTokenProgId (SplBurn.data r.burn)
       (SplBurn.accounts (d.key escrow) (d.key mint) (d.key authority)) d.pid
       (changes d s r) d.c paid) :
-    Burned d r paid := by
+    Audit.GovernanceBurn.Burned d r paid := by
   obtain ⟨first, mem, inv, mem', wrote, shown, accepted, answered⟩ := received
   have op : mem inv.dataPtr ∈ modelledTokenOps := by
     obtain ⟨_, _, _, burn⟩ := SplBurn.shown shown
@@ -49,9 +49,58 @@ private theorem debit (d : Call) (s : Challenge.State) (r : Close.Result) (paid 
     simp only [changes, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or]
     exact ⟨d.apart_of_distinct n distinct (by decide), d.apart_of_distinct n distinct (by decide),
       d.apart_of_distinct n distinct (by decide), d.apart_of_distinct n distinct (by decide)⟩
-  unfold Burned
+  unfold Audit.GovernanceBurn.Burned
   rw [← wrote.others _ left, ← wrote.others _ supply]
   exact ⟨burned.left, burned.supply⟩
+
+private theorem disjoint (s : Challenge.State) (slot : UInt64) (r : Close.Result) (op : UInt8) :
+    ∀ e ∈ ((Challenge.revoke op).entries s slot r).list, e.1 ≠ escrow ∧ e.1 ≠ mint := by
+  simp only [Challenge.revoke, BoundCpiSpecExt.unsigned]
+  split
+  · decide
+  · split <;> decide
+
+/-- The distributor cannot overwrite either of the two token balances. -/
+private theorem retained (d : Call) (s : Challenge.State) (r : Close.Result)
+    (mid done : SvmState) (n : d.metas.length = count) (distinct : d.Distinct)
+    (full : ∀ i, (canonical (ix := d.ix) (sg := d.sg) d.fits d.pid).nonDup
+      (prefixIndex count d.enough i) = true)
+    (kept : MemStackOr (canonical (ix := d.ix) (sg := d.sg) d.fits d.pid).sPre mid
+      (dirtyData (canonical d.fits d.pid) (dirty d)))
+    (room : STACK_MEM_LO.toNat + 360 ≤ mid.stackSp.toNat ∧ mid.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (last : (Challenge.revoke (opcode s)).toAfter s d.c.slot r
+      (trailingCursor (canonical d.fits d.pid) (prefixIndex count d.enough) count) mid = .ok () done)
+    (agree : ∀ q, d.committed.accts q = (commitIx d.c d.metas d.sg done).accts q)
+    (balances : Audit.GovernanceBurn.Burned d r (commitIx d.c d.metas d.sg mid)) :
+    Audit.GovernanceBurn.Burned d r d.committed := by
+  let b := canonical (ix := d.ix) (sg := d.sg) d.fits d.pid
+  let idx := prefixIndex count d.enough
+  let spec := Challenge.revoke (opcode s)
+  let p := Query.slotCursor b idx
+  have sized := revokeSized (opcode s)
+  have run := (congrFun (Handler.invoke_trailing spec.target spec.reserve spec.ixReserve
+    (p.slot spec.progSlot) (spec.data s d.c.slot r) (spec.entries s d.c.slot r) none p
+    ⟨b.slotPtr count, UInt64.ofNat (d.metas.length - count)⟩ spec.err) mid).symm.trans last
+  have same (i : Fin count) (asset : i = escrow ∨ i = mint) :
+      d.committed.acctOrEmpty (d.key i) = (commitIx d.c d.metas d.sg mid).acctOrEmpty (d.key i) := by
+    have free : ∀ e ∈ (spec.entries s d.c.slot r).list, e.2.1 = true → b.key (idx e.1) ≠ d.key i := by
+      intro e member _
+      have other := disjoint s d.c.slot r (opcode s) e member
+      apply d.apart_of_distinct n distinct (i := e.1) (j := i)
+      rcases asset with rfl | rfl
+      · exact other.1
+      · exact other.2
+    have committed : (commitIx d.c d.metas d.sg done).accts (d.key i) =
+        (commitIx d.c d.metas d.sg mid).accts (d.key i) := by
+      refine commitIx_agree d.fits (fun j hj key nodup y lo hi => ?_) (fun j hj key nodup => ?_)
+      · exact slot_kept full sized.ixAligned (sized.ixFits s d.c.slot r) sized.aligned
+          (sized.sized s d.c.slot r) room kept run free hj key nodup d.fits y lo hi
+      · exact (len_after_writes b kept hj nodup).trans (by rw [key])
+    unfold Chain.acctOrEmpty
+    rw [agree, committed]
+  unfold Audit.GovernanceBurn.Burned
+  rw [same escrow (.inl rfl), same mint (.inr rfl)]
+  exact balances
 
 theorem acceptance : Acceptance := by
   rintro d s r ⟨ok, seen, positive, won, scheduled⟩ frame listed
@@ -150,7 +199,8 @@ theorem acceptance : Acceptance := by
       (revokeSized (opcode s)) d.fits d.enough unique writable (fun _ => Or.inl rfl)
       kept room (privileges.trans grants) (tables.2.trans lens) (time.trans clock) last
   have returned := keeps rfl (linked.symm ▸ listed)
-  refine ⟨paid, rfl, balances, ?_⟩
+  refine ⟨retained d s r mid done n apart full kept room last (fun q => by rw [committed, agree]) balances,
+    paid, rfl, balances, ?_⟩
   rw [← (named d s r).1, ← (named d s r).2]
   refine ⟨paid, mem, inv, mem', unmodified paid d.pid, shown, (handler'.trans cpi) ▸ accepted, ?_⟩
   intro i a info declared here wants length

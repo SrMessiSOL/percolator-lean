@@ -41,6 +41,62 @@ class WindDown(Market):
         self.assertEqual(self.word(self.cfg, 304), 20_000)
         self.assertEqual(self.supply(), 10_000)
         self.start(20_000)
+        # Redeem every user share. The initial, unowned shares are still
+        # backed by the insurance pot. Neither Reward nor B can take it.
+        out = self.wallet(self.quote, self.alice)
+        self.send(Instruction(self.ins, pack("<B2Q", 2, 99_000, 99_000), [
+            meta(self.insurance, "w"), meta(self.insurance_receipt, "w"), meta(self.alice, "s"),
+            meta(self.dex), meta(self.market, "w"), meta(out, "w"), meta(self.quote),
+            meta(self.vault, "w"), meta(TOKEN), meta(CORE)]))
+        self.assertEqual(self.balance(out), 99_000)
+        self.assertEqual(self.word(self.insurance_receipt, 8), 0)
+        self.assertEqual(self.word(self.insurance, 16), 1_000)
+        self.send(Instruction(CORE, bytes([26]), [meta(self.market, "w"), meta(self.payer, "w")]),
+                  reject=True)
+        self.assertEqual(self.word(self.market, 368), 1_000)
+        self.assertEqual(self.balance(self.cash), 20_000)
+
+
+class EmptyReserves(Market):
+    """Use another insurance target to earn COIN. The fee market has no deposits."""
+
+    def _insurance_receipt(self):
+        self.fee_market = self.dex, self.market, self.vault, self.insurance, self.buffer, self.reward
+        self.reward = self.key()
+        self._market()
+        return super()._insurance_receipt()
+
+    def _first_claim(self, receipt):
+        distributor = super()._first_claim(receipt)
+        self.dex, self.market, self.vault, self.insurance, self.buffer, self.reward = self.fee_market
+        return distributor
+
+    def test_closed_market_returns_the_budget_to_an_ordinary_epoch(self):
+        self.accrue()
+        p = self.propose()
+        d = self.open_decision(p)
+        last, age = self.word(self.market, 288), self.word(self.market, 264)
+        self.vm.warp_to_slot(last + age + 1)
+        self.send(Instruction(CORE, bytes([14]), [meta(self.market, "w")]))
+        self.vm.warp_to_slot(last + age + 2)
+        self.send(Instruction(CORE, bytes([16]), [meta(self.market, "w")]))
+        close = Instruction(CORE, bytes([26]), [meta(self.market, "w"), meta(self.payer, "w")])
+        self.send(close, reject=True)
+        self.assertEqual(self.collect(), 10_000)
+        self.assertEqual(self.data(self.market)[352:408], bytes(56))
+        self.send(close)
+        self.assertFalse(self.vm.get_balance(self.market))
+        self.assertEqual(unpack_from("<2Q", self.data(d), 168), (100, 100))
+        self.vm.warp_to_slot(max(self.word(d, 160), self.vm.get_clock().slot))
+        self.send(self.finalize_ix(d, p))
+        self.assertEqual(self.word(d, 200), VOID)
+        self.assertEqual(self.word(self.cfg, 304), 20_000)
+        ix = self._funding_ix(1)
+        self.send(ix)
+        self.assertEqual(self.word(ix.accounts[1].pubkey, 48), 20_000)
+        self.assertEqual(self.word(self.cfg, 304), 0)
+        self.assertEqual(self.balance(self.cash), 20_000)
+        self.assertFalse(self.vm.get_balance(self.market))
 
 
 class Delivery(Market):

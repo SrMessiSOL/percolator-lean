@@ -80,6 +80,7 @@ private theorem group {rows : List TicketRow} {n : Nat}
       have one : Fills.available buy level [t.order] =
           if Orders.eligible buy i level then t.v.lots.toNat else 0 := by
         simp [Fills.available, Fills.total, Fills.accepted, TicketRow.order, Depth.pick, tick]
+        split <;> rfl
       rw [one]
       split <;> simp
 

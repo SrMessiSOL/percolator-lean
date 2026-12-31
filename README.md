@@ -45,12 +45,20 @@ creators and bidders.
 
 ---
 
+## Conditional auctions on this fork
+
+[Conditional Reward](docs/conditional-reward.md) is a separate entry for new markets.
+It shares the ordinary Reward auctions and delivers decisions to the existing
+Incentives program. Traders supply both sides of the decision books. The
+protocol can buy remaining offers at a price set by those traders. The guide
+lists the exact history assumptions and the two experimental veto policies.
+
 ## Programs and bytes
 
-The promises are proved about the Lean programs. `scripts/build-and-test.sh` compiles 11 programs with `lean-svm build
+The promises are proved about the Lean programs. `scripts/build-and-test.sh` compiles 12 programs with `lean-svm build
 --certify`: the pinned compiler runs its checks on each compile, as native code, and Lean's kernel checks nothing
-about that one program. They are the 9 programs of [`programs.json`](programs.json), the test program `TestMatcher`
-and `noop.so`. `programs.json` pins the size and SHA-256 of each of the 9, the compile reproduces them, and the script
+about that one program. They are the 10 programs of [`programs.json`](programs.json), the test program `TestMatcher`
+and `noop.so`. `programs.json` pins the size and SHA-256 of each of the 10, the compile reproduces them, and the script
 fails if one differs.
 
 **There is at the moment no theorem in this repository that ties a promise to the bytes.** That is
@@ -81,7 +89,7 @@ python3 -B scripts/check_orphans.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py
 
-# Compile and --certify the 11 programs, then run the stories on LiteSVM
+# Compile and --certify the 12 programs, then run the stories on LiteSVM
 ./scripts/build-and-test.sh
 
 # Compare the compiled programs with programs.json

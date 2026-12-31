@@ -89,7 +89,7 @@ jobs:
         with:
           path: .lake/build
           key: b-partial-${{ steps.imports.outputs.cache-primary-key }}-${{ github.sha }}
-          restore-keys: b-partial-${{ steps.imports.outputs.cache-primary-key }}-
+          restore-keys: b-partial-
       - name: Check orders, posting histories, veto arithmetic and releases
         run: |
           lake build --wfail Percolator.Conditional.Proofs.Place Percolator.Conditional.Proofs.History \
@@ -127,7 +127,6 @@ jobs:
       - name: Replay the B closure in a fresh Lean kernel
         run: bash scripts/check-kernel.sh Percolator.Conditional
   audit:
-    needs: [proofs, svm]
     if: github.event_name == 'pull_request' || contains(github.event.head_commit.message, '[full-audit]')
     runs-on: ubuntu-24.04
     timeout-minutes: 280
@@ -165,6 +164,8 @@ jobs:
           restore-keys: |
             b-project-v1-
             b-used-1-
+            b-partial-
+            b-imports-v1-
       - name: Build the unchanged project imports
         run: |
           set -euo pipefail

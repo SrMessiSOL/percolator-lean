@@ -38,7 +38,7 @@ private theorem relay {d : Call} {s : Challenge.State} {r : Close.Result}
         (sent d (opcode s)) d.pid words source d.committed := by
     rcases direct with plain | ⟨combined, frame⟩
     · exact ⟨d.c, changes d s r, rfl, GovernanceDelivery.acceptance d s r plain deployed.1⟩
-    · obtain ⟨paid, clock, _, delivered⟩ := GovernanceBurn.acceptance d s r combined frame deployed.1
+    · obtain ⟨_, paid, clock, _, delivered⟩ := GovernanceBurn.acceptance d s r combined frame deployed.1
       exact ⟨paid, [], clock, delivered⟩
   rw [choice] at accepted
   obtain ⟨written, c, after, _, same, clock, ran, holds⟩ :=

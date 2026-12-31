@@ -192,7 +192,8 @@ private theorem cleanFrame {m : Pool} {c last : Chain} (step : Cleaning m c last
     rw [← same]
     by_cases isPayer : k = d.payer.key
     · subst k
-      exact congrArg ChainAcct.data payer
+      have data := congrArg ChainAcct.data payer
+      exact data
     have outside : k ∉ [d.ticket.key, d.book.key, d.payer.key] := by
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
       exact ⟨neTicket, neBook, isPayer⟩
@@ -211,7 +212,8 @@ private theorem cleanFrame {m : Pool} {c last : Chain} (step : Cleaning m c last
     rw [← same]
     by_cases isPayer : k = d.payer.key
     · subst k
-      exact congrArg ChainAcct.data payer
+      have data := congrArg ChainAcct.data payer
+      exact data
     have outside : k ∉ [d.book.key, d.payer.key] := by
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
       exact ⟨neBook, isPayer⟩

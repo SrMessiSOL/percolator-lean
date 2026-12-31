@@ -13,12 +13,12 @@ open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.
 open Percolator.Reward.Handlers Percolator.Conditional.Audit.Collect
 open Percolator.Reward.Proofs.StartEpoch (claim_sized checked)
 
-private abbrev checks (s : PdaSigner (Fin 10)) (t : UInt64) :=
+abbrev checks (s : PdaSigner (Fin 10)) (t : UInt64) :=
   (Funding.collectHandler s t).toVerifiedHandlerN
 
-private def always (_ : StartRead) (_ : UInt64) (_ : StartPlan) := true
+def always (_ : StartRead) (_ : UInt64) (_ : StartPlan) := true
 
-private theorem row (s : PdaSigner (Fin 10)) :
+theorem row (s : PdaSigner (Fin 10)) :
     ((5 : UInt8), exactly 10 (Handler.signedEntry gate (checks s) claimCall always Err.invalidArgument)
       Err.invalidArgument) ∈ Percolator.Conditional.rows := by
   have h : collect = exactly 10 (Handler.entryPda gate Funding.collectHandler Err.invalidArgument)
@@ -28,7 +28,7 @@ private theorem row (s : PdaSigner (Fin 10)) :
   rw [← j, ← h]
   simp [Percolator.Conditional.rows]
 
-private theorem safe (s : PdaSigner (Fin 10)) (t : UInt64) : (checks s t).toUpdateN.Safe := by
+theorem safe (s : PdaSigner (Fin 10)) (t : UInt64) : (checks s t).toUpdateN.Safe := by
   refine (checks s t).safe
     (tSpecs := fun _ =>
       { writable := true, owner := .program, minSize := Percolator.Reward.Rec.Reward.size,
@@ -38,7 +38,7 @@ private theorem safe (s : PdaSigner (Fin 10)) (t : UInt64) : (checks s t).toUpda
     (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => ?_)
   dsl_words
 
-private theorem read_iff (d : Call) (s : PdaSigner (Fin 10)) (v : StartRead) :
+theorem read_iff (d : Call) (s : PdaSigner (Fin 10)) (v : StartRead) :
     (checks s d.c.slot).read.eval d.inputs = .ok v ↔ d.ix.size = 1 ∧ startRead.eval d.inputs = .ok v := by
   change (do
     Query.check ((← Query.ixLen) == 1) Err.invalidInstructionData
@@ -47,7 +47,7 @@ private theorem read_iff (d : Call) (s : PdaSigner (Fin 10)) (v : StartRead) :
   query_ok []
   <;> rfl
 
-private theorem computed (s : PdaSigner (Fin 10)) (t : UInt64) (v : StartRead) (r : StartPlan) :
+theorem computed (s : PdaSigner (Fin 10)) (t : UInt64) (v : StartRead) (r : StartPlan) :
     ((checks s t).compute v t).eval = .ok r ↔
       0 < v.claim ∧ ∃ free : UInt64, free.toNat = v.rollover.toNat + v.claim.toNat ∧
         (⟨0, free, 0, 0, 0⟩ : StartPlan) = r := by

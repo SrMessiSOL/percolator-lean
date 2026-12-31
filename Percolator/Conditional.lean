@@ -12,6 +12,8 @@ import Percolator.Conditional.MathProofs
 import Percolator.Conditional.ClockProofs
 import Percolator.Conditional.SettlementWrites
 import Percolator.Conditional.Conservation
+import Percolator.Conditional.Proofs.Backing
+import Percolator.Conditional.Proofs.CollectArrives
 import Percolator.Conditional.Proofs.Numbering
 import Percolator.Conditional.Proofs.BooksHistoryDelivery
 import Percolator.Conditional.Proofs.GovernanceBurn
@@ -41,4 +43,4 @@ import Percolator.Conditional.Proofs.Shared
 import Percolator.Conditional.Proofs.CustodyTransfer
 
 /-! Conditional Reward is an independent entry under review. Import its
-    proofs in the project audit without changing the shipped program list. -/
+    proofs in the project audit alongside the original entries. -/

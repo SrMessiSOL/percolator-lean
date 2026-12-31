@@ -1,6 +1,6 @@
 """Signed B fixture. CI builds the programs from this checkout.
 
-The Core, Insurance and Incentives artifacts are checked against programs.json.
+The four program artifacts are checked against programs.json.
 SPL creates the mints and wallets. Only Incentives issues COIN, beginning
 with the first completed insurance epoch. No synthetic account writes.
 """
@@ -159,7 +159,7 @@ class ConditionalBank(unittest.TestCase):
         self.load_pinned(CORE, "percolator.so")
         self.load_pinned(self.ins, "insurance_module.so")
         self.load_pinned(self.inc, "incentives_module.so")
-        self.vm.add_program_from_file(PROGRAM, BUILD / "conditional.so")
+        self.load_pinned(PROGRAM, "conditional.so")
         self.period = PERIOD
         self.coin, self.quote = self.mint(), self.mint()
         self.cfg = self.create(336)
