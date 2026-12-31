@@ -70,8 +70,8 @@ theorem ticketOrder : TicketOrder := by
     have fit : levelQty d.book.before buy i + d.order.lots.toNat < 2^64 :=
       Nat.lt_of_le_of_lt (Nat.add_le_add_right ih.2 _) (sum ▸ bound)
     have changed : levelQty d.book.after buy i = levelQty d.book.before buy i + d.order.lots.toNat := by
-      unfold levelQty
-      rw [book, cell _ _ _ _ _ lt, price, added, Depth.increase, beq_self_eq_true, if_pos rfl,
+      unfold levelQty at fit ⊢
+      rw [book, cell _ _ _ _ _ lt, price, added, Depth.increase, beq_self_eq_true, ite_eq_left rfl,
         UInt64.toNat_add, Nat.mod_eq_of_lt fit]
     obtain ⟨_, tick, size, offset⟩ := ticket
     rw [receipt] at tick size offset

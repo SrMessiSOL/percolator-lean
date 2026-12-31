@@ -18,12 +18,12 @@ open LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMulti
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslPdaExt
 open Percolator.Conditional.Challenge.Finish Percolator.Conditional.Audit.GovernanceVeto
 open Percolator.Conditional.Audit.GovernanceDelivery
-open Percolator.Conditional.Audit.GovernanceVetoWorks (Prepared)
+open Percolator.Conditional.Audit.GovernanceVetoWorks (BeforeCalls)
 
 def Combined (d : Call) (s : Challenge.State) (r : Close.Result) : Prop :=
   d.ok ∧ Observed d s r ∧ r.burn ≠ 0 ∧ r.outcome = 1 ∧ s.clock.scheduled = true
 
-def dirty (d : Call) : List (Fin d.metas.length) :=
+noncomputable def dirty (d : Call) : List (Fin d.metas.length) :=
   let h := Challenge.finish (gate.signer d.inputs) d.c.slot
   let idx := prefixIndex count d.enough
   idx escrow :: idx mint :: slotsListN 4 (fun i => idx (h.targets i))
@@ -31,7 +31,7 @@ def dirty (d : Call) : List (Fin d.metas.length) :=
 def TokenFrame (d : Call) (s : Challenge.State) (r : Close.Result) : Prop :=
   let b := canonical (ix := d.ix) (sg := d.sg) d.fits d.pid
   let p := trailingCursor b (prefixIndex count d.enough) count
-  ∀ before mid, Prepared d s r before →
+  ∀ before mid, BeforeCalls d s r before →
     burnCall.toAfterSigned (gate.signer d.inputs) s d.c.slot r p before = .ok () mid →
     MemStackOr b.sPre mid (dirtyData b (dirty d)) ∧
     (STACK_MEM_LO.toNat + 360 ≤ mid.stackSp.toNat ∧ mid.stackSp.toNat ≤ STACK_MEM_HI.toNat) ∧

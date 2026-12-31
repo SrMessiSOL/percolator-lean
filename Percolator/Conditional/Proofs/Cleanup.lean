@@ -91,12 +91,12 @@ private theorem plan (d : Receipt) (r : Totals) :
     (d.ticket.before.buy ≤ 1 ∧ 0 < d.ticket.before.lots) ∧
     d.bidLots ≤ d.book.before.totalBid ∧ d.askLots ≤ d.book.before.totalAsk ∧ remaining d = r := by
   simp only [subtract, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require, exists_unit,
-    subtracted, Bool.and_eq_true, decide_eq_true_eq, Receipt.order, beq_iff_eq]
+    subtracted, Bool.and_eq_true, Receipt.order, beq_iff_eq]
   constructor
   · rintro ⟨args, bids, ⟨buy, rfl⟩, asks, ⟨sell, rfl⟩, rfl⟩
-    exact ⟨args, buy, sell, rfl⟩
+    exact ⟨⟨of_decide_eq_true args.1, of_decide_eq_true args.2⟩, buy, sell, rfl⟩
   · rintro ⟨args, buy, sell, rfl⟩
-    exact ⟨args, _, ⟨buy, rfl⟩, _, ⟨sell, rfl⟩, rfl⟩
+    exact ⟨⟨decide_eq_true args.1, decide_eq_true args.2⟩, _, ⟨buy, rfl⟩, _, ⟨sell, rfl⟩, rfl⟩
 
 private theorem ticketAllowed (d : Receipt) : d.ok ↔ d.Allowed := by
   constructor
@@ -174,7 +174,7 @@ private theorem lengthKept {c c₁ : Chain} {pid : Pubkey} {writes : List (Pubke
       unfold Chain.acctOrEmpty
       rw [wrote.written p member a found, found]
       have size : (afterWrites a p.2).size = a.data.size :=
-        (Contract.metadata p.2 (fun _ => a) Pubkey.zero).2.2.2
+        ((Contract.words Pubkey.zero p.2).metadata (fun _ => a) Pubkey.zero).2.2.2
       exact Nat.le_trans (Nat.le_of_eq size) (Nat.le_add_right _ _)
   · rw [wrote.others q listed]
     exact Nat.le_add_right _ _
@@ -228,8 +228,8 @@ theorem ticketEffect : Receipt.Effect := by
   have funded : (d.committed.acctOrEmpty (d.key payer)).lamports ≠ 0 := by
     intro zero
     have paid : (d.c.acctOrEmpty (d.key ticket)).lamports ≠ 0 := receipt.1
-    rw [zero] at amount
-    exact paid (by omega)
+    rw [zero, UInt64.toNat_zero] at amount
+    exact paid (UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega))
   have stayed := d.after_acct ok (.inl funded)
   let fields : List Book.Put := [.totalBid (remaining d).bids, .totalAsk (remaining d).asks]
   have listed : (d.key book, (Book.set fields).words) ∈ updates d := List.Mem.tail _ (List.Mem.head _)

@@ -74,7 +74,7 @@ private theorem group {rows : List TicketRow} {n : Nat}
       have direction : (t.v.buy == 1) = buy := by rw [h.side]; cases buy <;> rfl
       rw [direction, h.depth, tick, prefixLots, priority ok] at limit
       change (ahead d buy t.v.tick).toNat + t.v.prior.toNat = _ ∧ _
-      rw [amount, tick, priority ok, prefixLots, if_pos ok]
+      rw [amount, tick, priority ok, prefixLots, ite_eq_left ok]
       exact ⟨rfl, limit⟩
     · rw [across, amount]
       have one : Fills.available buy level [t.order] =

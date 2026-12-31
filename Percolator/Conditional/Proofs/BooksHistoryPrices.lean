@@ -40,37 +40,37 @@ theorem bidOrder (d : Depth) {level : UInt64} (inside : level < 8)
   have b0 : bucket d true 0 = d.bid0 := rfl
   have a0 : (ahead d true 0).toNat = d.bid1.toNat + d.bid2.toNat + d.bid3.toNat + d.bid4.toNat + d.bid5.toNat + d.bid6.toNat + d.bid7.toNat := by
     have h := exactSum 0 d.bid1 d.bid2 d.bid3 d.bid4 d.bid5 d.bid6 d.bid7 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.zero_add] at h
     exact h
   have b1 : bucket d true 1 = d.bid1 := rfl
   have a1 : (ahead d true 1).toNat = d.bid2.toNat + d.bid3.toNat + d.bid4.toNat + d.bid5.toNat + d.bid6.toNat + d.bid7.toNat := by
     have h := exactSum 0 0 d.bid2 d.bid3 d.bid4 d.bid5 d.bid6 d.bid7 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.zero_add] at h
     exact h
   have b2 : bucket d true 2 = d.bid2 := rfl
   have a2 : (ahead d true 2).toNat = d.bid3.toNat + d.bid4.toNat + d.bid5.toNat + d.bid6.toNat + d.bid7.toNat := by
     have h := exactSum 0 0 0 d.bid3 d.bid4 d.bid5 d.bid6 d.bid7 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.zero_add] at h
     exact h
   have b3 : bucket d true 3 = d.bid3 := rfl
   have a3 : (ahead d true 3).toNat = d.bid4.toNat + d.bid5.toNat + d.bid6.toNat + d.bid7.toNat := by
     have h := exactSum 0 0 0 0 d.bid4 d.bid5 d.bid6 d.bid7 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.zero_add] at h
     exact h
   have b4 : bucket d true 4 = d.bid4 := rfl
   have a4 : (ahead d true 4).toNat = d.bid5.toNat + d.bid6.toNat + d.bid7.toNat := by
     have h := exactSum 0 0 0 0 0 d.bid5 d.bid6 d.bid7 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.zero_add] at h
     exact h
   have b5 : bucket d true 5 = d.bid5 := rfl
   have a5 : (ahead d true 5).toNat = d.bid6.toNat + d.bid7.toNat := by
     have h := exactSum 0 0 0 0 0 0 d.bid6 d.bid7 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.zero_add] at h
     exact h
   have b6 : bucket d true 6 = d.bid6 := rfl
   have a6 : (ahead d true 6).toNat = d.bid7.toNat := by
     have h := exactSum 0 0 0 0 0 0 0 d.bid7 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.zero_add] at h
     exact h
   have b7 : bucket d true 7 = d.bid7 := rfl
   have a7 : (ahead d true 7).toNat = 0 := rfl
@@ -98,37 +98,37 @@ theorem askOrder (d : Depth) {level : UInt64} (inside : level < 8)
   have b1 : bucket d false 1 = d.ask1 := rfl
   have a1 : (ahead d false 1).toNat = d.ask0.toNat := by
     have h := exactSum d.ask0 0 0 0 0 0 0 0 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.add_zero] at h
     exact h
   have b2 : bucket d false 2 = d.ask2 := rfl
   have a2 : (ahead d false 2).toNat = d.ask0.toNat + d.ask1.toNat := by
     have h := exactSum d.ask0 d.ask1 0 0 0 0 0 0 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.add_zero] at h
     exact h
   have b3 : bucket d false 3 = d.ask3 := rfl
   have a3 : (ahead d false 3).toNat = d.ask0.toNat + d.ask1.toNat + d.ask2.toNat := by
     have h := exactSum d.ask0 d.ask1 d.ask2 0 0 0 0 0 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.add_zero] at h
     exact h
   have b4 : bucket d false 4 = d.ask4 := rfl
   have a4 : (ahead d false 4).toNat = d.ask0.toNat + d.ask1.toNat + d.ask2.toNat + d.ask3.toNat := by
     have h := exactSum d.ask0 d.ask1 d.ask2 d.ask3 0 0 0 0 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.add_zero] at h
     exact h
   have b5 : bucket d false 5 = d.ask5 := rfl
   have a5 : (ahead d false 5).toNat = d.ask0.toNat + d.ask1.toNat + d.ask2.toNat + d.ask3.toNat + d.ask4.toNat := by
     have h := exactSum d.ask0 d.ask1 d.ask2 d.ask3 d.ask4 0 0 0 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.add_zero] at h
     exact h
   have b6 : bucket d false 6 = d.ask6 := rfl
   have a6 : (ahead d false 6).toNat = d.ask0.toNat + d.ask1.toNat + d.ask2.toNat + d.ask3.toNat + d.ask4.toNat + d.ask5.toNat := by
     have h := exactSum d.ask0 d.ask1 d.ask2 d.ask3 d.ask4 d.ask5 0 0 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.add_zero] at h
     exact h
   have b7 : bucket d false 7 = d.ask7 := rfl
   have a7 : (ahead d false 7).toNat = d.ask0.toNat + d.ask1.toNat + d.ask2.toNat + d.ask3.toNat + d.ask4.toNat + d.ask5.toNat + d.ask6.toNat := by
     have h := exactSum d.ask0 d.ask1 d.ask2 d.ask3 d.ask4 d.ask5 d.ask6 0 (by simp only [UInt64.reduceToNat] <;> omega)
-    simp only [UInt64.reduceToNat, Nat.zero_add, Nat.add_zero] at h
+    simp only [UInt64.reduceToNat, Nat.add_zero] at h
     exact h
   rcases eight inside with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals

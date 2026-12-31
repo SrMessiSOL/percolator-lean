@@ -17,7 +17,7 @@ open LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerC
 open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslBoundCpiExt
 open Percolator.Conditional.Challenge.Finish Percolator.Conditional.Audit.GovernanceVeto
 
-def Prepared (d : Call) (s : Challenge.State) (r : Close.Result) (before : SvmState) : Prop :=
+def BeforeCalls (d : Call) (s : Challenge.State) (r : Close.Result) (before : SvmState) : Prop :=
   let b := canonical (ix := d.ix) (sg := d.sg) d.fits d.pid
   let h := Challenge.finish (gate.signer d.inputs) d.c.slot
   before.cpiHandler = d.cpi ∧ before.callerProgramId = pubkeyToBytes d.pid ∧
@@ -28,7 +28,7 @@ def Prepared (d : Call) (s : Challenge.State) (r : Close.Result) (before : SvmSt
 def Ready (d : Call) (s : Challenge.State) (r : Close.Result) : Prop :=
   let p := trailingCursor (canonical (ix := d.ix) (sg := d.sg) d.fits d.pid)
     (prefixIndex count d.enough) count
-  ∀ before, Prepared d s r before →
+  ∀ before, BeforeCalls d s r before →
     ∃ mid : SvmState,
       (if r.burn != 0 then
         burnCall.toAfterSigned (gate.signer d.inputs) s d.c.slot r p before = .ok () mid

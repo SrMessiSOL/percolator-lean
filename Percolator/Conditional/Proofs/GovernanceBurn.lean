@@ -13,7 +13,7 @@ open LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMulti
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslPdaExt
 open Percolator.Conditional.Challenge.Finish Percolator.Conditional.Audit.GovernanceVeto
 open Percolator.Conditional.Audit.GovernanceBurn
-open Percolator.Conditional.Audit.GovernanceVetoWorks (Prepared)
+open Percolator.Conditional.Audit.GovernanceVetoWorks (BeforeCalls)
 open Percolator.Conditional.Proofs.GovernanceDelivery (named revokeSized)
 
 private theorem burnSized : Handler.WellSized burnCall := by
@@ -104,7 +104,7 @@ theorem acceptance : Acceptance := by
     have rent : w.rent = d.c.rent := record.rent
     simp only [SvmState.sysvars, Chain.sysvars, slot, time, rent]
   have cpi : before.cpiHandler = d.cpi := by rw [only]; exact handler
-  have prepared : Prepared d s r before := by
+  have prepared : BeforeCalls d s r before := by
     refine ⟨cpi, ?_, ?_, clock, low, memory, wrote⟩
     · rw [only]; exact caller
     · rw [only]; exact record.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩

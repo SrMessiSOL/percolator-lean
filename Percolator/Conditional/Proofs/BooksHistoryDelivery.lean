@@ -45,8 +45,7 @@ private theorem rollover (d : Audit.Finish.Call) (ok : d.ok) {v : Close.View} {r
       change d.committed.accts (d.key config) = _ at now
       simp only [Chain.acctOrEmpty, get, now]
       exact TypedRecord.afterWrites_eq _ _
-  rw [is, Reward.readBytes_set _ ps (Nat.le_of_eq record.2.2.1.symm)]
-  rfl
+  rw [is, Reward.readBytes_set _ ps (Nat.le_of_eq record.2.2.1.symm)] <;> rfl
 
 /-- With only postings interleaved, quote including rollover and the hold
 is conserved. The only loss of COIN is the burn at publication. -/

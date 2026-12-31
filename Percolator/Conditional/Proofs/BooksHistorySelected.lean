@@ -75,7 +75,7 @@ theorem selection : Selection := by
   intro won session v slot deadline rows closed
   unfold Selected
   cases closed with
-  | void expired => rw [if_pos expired]
+  | void expired => rw [ite_eq_left expired]
   | live valid trace =>
     rw [valid]
     exact pairs trace

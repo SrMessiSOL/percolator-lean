@@ -15,6 +15,11 @@ open Percolator.Conditional.Audit.GovernanceMargin
 open Percolator.Incentives
 open Percolator.Reward.Proofs.Scalar (add_ok mulDiv_ok)
 
+private theorem slots (base elapsed len period genesis slot advance : Nat)
+    (splitEpoch : base + elapsed = slot - genesis) (last : elapsed < len)
+    (margin : period + len + len ≤ advance) :
+    slot + period + len < genesis + (base + advance) := by omega
+
 private theorem lowerBound (len delay period genesis slot : Nat) (positive : 0 < len)
     (margin : period + len ≤ (delay - 1) * len) :
     1 < (slot - genesis) / len + delay ∧
@@ -29,8 +34,13 @@ private theorem lowerBound (len delay period genesis slot : Nat) (positive : 0 <
   have splitEpoch := Nat.div_add_mod (slot - genesis) len
   rw [Nat.mul_comm len] at splitEpoch
   rw [Nat.sub_mul, Nat.one_mul] at margin
+  have enough : len ≤ delay * len := by
+    simpa only [Nat.one_mul] using Nat.mul_le_mul_right len (Nat.le_of_lt delayed)
+  have span := Nat.add_le_add_right margin len
+  rw [Nat.sub_add_cancel enough] at span
   rw [Nat.add_mul]
-  omega
+  exact ⟨Nat.lt_of_lt_of_le delayed (Nat.le_add_left _ _),
+    slots _ _ _ _ _ _ _ splitEpoch last span⟩
 
 private theorem minimum (init : Audit.BooksTerms.Call) (ok : init.ok) :
     0 < init.terms.after.epoch.toNat ∧
@@ -38,7 +48,8 @@ private theorem minimum (init : Audit.BooksTerms.Call) (ok : init.ok) :
       (init.terms.after.delay.toNat - 1) * init.terms.after.epoch.toNat := by
   obtain ⟨_, _, _, _, _, n, good, created⟩ := BooksTerms.effect init ok
   obtain ⟨_, _, ⟨epoch, delay⟩, _, _, _, _, margin, total, available, bound, fits, _⟩ := good
-  have one : (1 : UInt64) ≤ init.params.delay := by omega
+  have one : (1 : UInt64) ≤ init.params.delay :=
+    UInt64.le_iff_toNat_le.mpr (UInt64.lt_iff_toNat_lt.mp delay)
   have room := UInt64.le_iff_toNat_le.mp fits
   rw [total, bound, UInt64.toNat_sub_of_le _ _ one] at room
   rw [created]
@@ -80,7 +91,10 @@ theorem application : Application := by
 
 theorem replaced : Replaced := by
   intro id pending epoch applied active deadline newer
-  have different : pending ≠ id := by omega
+  have different : pending ≠ id := by
+    intro same
+    rw [same] at newer
+    exact UInt64.lt_irrefl _ newer
   have old : VetoClock.code id pending epoch applied = 0 := by
     simp [VetoClock.code, different, newer]
   rw [old]

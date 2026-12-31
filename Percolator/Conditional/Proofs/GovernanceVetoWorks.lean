@@ -149,7 +149,7 @@ private theorem revokeSized (op : UInt8) : Handler.WellSized (Challenge.revoke o
       | split <;> first | exact Nat.le_of_ble_eq_true rfl | (split <;> exact Nat.le_of_ble_eq_true rfl)
 
 private theorem continueSynced (d : Call) (s : Challenge.State) (r : Close.Result)
-    (before mid done : SvmState) (prepared : Prepared d s r before)
+    (before mid done : SvmState) (prepared : BeforeCalls d s r before)
     (full : ∀ i, (canonical (ix := d.ix) (sg := d.sg) d.fits d.pid).nonDup
       (prefixIndex count d.enough i) = true)
     (one : if r.burn != 0 then burnCall.toAfterSigned (gate.signer d.inputs) s d.c.slot r
@@ -227,7 +227,7 @@ theorem works : Works := by
   obtain ⟨before, only, memory, _, _, wrote, finish⟩ :=
     Handler.run_from (Challenge.finish sig d.c.slot) (GovernanceVeto.safe sig _)
       (Reads.finishVetoBounded sig _) d.fits d.enough full long specs separate read computed fresh
-  have prepared : Prepared d s r before := by
+  have prepared : BeforeCalls d s r before := by
     refine ⟨?_, ?_, ?_, ?_, ?_, memory, wrote⟩
     · rw [only]
       exact cpi

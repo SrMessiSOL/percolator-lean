@@ -83,6 +83,13 @@ jobs:
         with:
           path: .lake/build
           key: ${{ steps.imports.outputs.cache-primary-key }}
+      - name: Restore partial auction proofs for Lake to recheck
+        id: partial
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: b-partial-${{ steps.imports.outputs.cache-primary-key }}-${{ github.sha }}
+          restore-keys: b-partial-${{ steps.imports.outputs.cache-primary-key }}-
       - name: Check orders, posting histories, veto arithmetic and releases
         run: |
           lake build --wfail Percolator.Conditional.Proofs.Place Percolator.Conditional.Proofs.History \
@@ -92,6 +99,12 @@ jobs:
           set -euo pipefail
           mapfile -t modules < <(awk '$1 == "import" && $2 != "Percolator.Conditional.Proofs.Numbering" {print $2}' Percolator/Conditional.lean)
           lake build --wfail "${modules[@]}"
+      - name: Save the completed modules on the first partial build
+        if: failure() && steps.partial.outcome == 'success' && !steps.partial.outputs.cache-matched-key
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: ${{ steps.partial.outputs.cache-primary-key }}
       - name: Restore the verified history dependencies
         id: history
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
@@ -169,6 +182,16 @@ jobs:
           set -euo pipefail
           lake build --wfail Percolator
           lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
+      - name: Restore the pinned compiler for the full round
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/packages/lean-svm/.lake/build
+          key: b-compiler-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Build every ELF, verify the manifest and run the repository LiteSVM tests
+        env:
+          CERTIFY_JOBS: 2
+          CARGO_BUILD_JOBS: 3
+        run: bash scripts/build-and-test.sh
   svm:
     if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '[proofs-only]')
     runs-on: ubuntu-24.04
