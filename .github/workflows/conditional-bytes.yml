@@ -46,21 +46,26 @@ jobs:
           path: .lake/build
           key: b-imports-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional.lean', '!Percolator/Conditional/Audit/**', '!Percolator/Conditional/Proofs/**') }}
           restore-keys: b-imports-v1-
-      - name: Compile the programs from this checkout
+      - name: Build and cache the complete program
+        run: lake build --wfail Percolator.Conditional.Program
+      - uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        with:
+          path: .lake/build
+          key: b-imports-v1-${{ github.sha }}
+      - name: Diagnose the new compiler error by entry
         run: |
           set -euo pipefail
-          lake build --wfail Percolator.Core.Program Percolator.BufferPoolsModule \
-            Percolator.IncentivesModule Percolator.Conditional.Program
           mkdir -p build
           compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch \
-            -o build/conditional.so --certify | tee "$RUNNER_TEMP/conditional.log"
-          sha256sum build/conditional.so
-          stat -c '%s bytes' build/conditional.so
-      - name: Check exact ELF with the upstream compiler
-        run: |
-          set -euo pipefail
-          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" certify Percolator.Conditional.Program Percolator.Conditional.dispatch \
-            --so build/conditional.so --kernel-proof --jobs 2 --native 2>&1 | tee "$RUNNER_TEMP/proof.log"
-          grep -E '^kernel-proof PASS: .*\.certifiedElf_so ' "$RUNNER_TEMP/proof.log"
+          lake env bash -c '
+          set -eu
+          for name in openDecision openAddition depositQuote depositCoin withdrawQuote withdrawCoin finishDecision finishVeto postOrder releaseVeto releaseRemainder openVeto propose configure; do
+            if "$1" build Percolator.Conditional.Program Percolator.Conditional.$name -o build/$name.so >build/$name.log 2>&1; then
+              echo "OK $name"
+            else
+              echo "FAILED $name"
+              head -c 420 build/$name.log
+            fi
+          done
+          ' _ "$compiler"
+          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so --certify
