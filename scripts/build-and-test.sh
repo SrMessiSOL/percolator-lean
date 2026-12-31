@@ -8,7 +8,7 @@ python3 -B scripts/check_certified_artifacts.py --no-build-dir
 
 echo "=== 1. Build the typed core, companion programs, and companion proofs ==="
 lake build Percolator Percolator.Core.Program Percolator.PropAmm Percolator.OracleAdapter \
-  Percolator.RewardModule Percolator.BufferPoolsModule \
+  Percolator.RewardModule Percolator.Conditional.Program Percolator.BufferPoolsModule \
   Percolator.TestMatcher Percolator.LimitBook \
   Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
   Examples.Noop
@@ -24,7 +24,7 @@ if [ ! -x "${LEAN_SVM_BIN}" ]; then
   exit 1
 fi
 
-echo "=== 2. Compile and certify the typed core, 8 companion modules, and 2 LiteSVM fixtures ==="
+echo "=== 2. Compile and certify the typed core, 9 companion modules, and 2 LiteSVM fixtures ==="
 CERTIFY_JOBS="${CERTIFY_JOBS:-4}"
 CERTIFY_LOG_DIR="build/certify-logs"
 rm -rf "${CERTIFY_LOG_DIR}"
@@ -48,6 +48,7 @@ build Percolator.Core.Program Percolator.Core.program -o build/percolator.so --c
 build Percolator.PropAmm Percolator.PropAmm.entry -o build/propamm.so --certify
 build Percolator.OracleAdapter Percolator.Oracle.Adapter.dispatch -o build/oracle_adapter.so --certify
 build Percolator.RewardModule Percolator.Reward.Handlers.dispatch -o build/reward_module.so --certify
+build Percolator.Conditional.Program Percolator.Conditional.dispatch -o build/conditional.so --certify
 build Percolator.BufferPoolsModule Percolator.BufferPoolsModule.dispatch -o build/buffer_pools.so --certify
 build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify --require-read-bounds
 build Percolator.LimitBook Percolator.LimitBook.entry -o build/limit_book.so --certify

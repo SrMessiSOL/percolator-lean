@@ -1,0 +1,294 @@
+# Conditional Reward
+
+This candidate adds one independent Lean entry,
+[`Percolator.Conditional.dispatch`](../Percolator/Conditional/Program.lean).
+The existing Reward, Governance and Incentives entries are unchanged.
+The [release manifest](../programs.json) lists the additional binary.
+For a new market, set the Incentives configuration's `govProgram` to the
+program ID of `conditional.so` and `govRealm` to the realm it owns.
+The Reward target mint, realm mint and Incentives mint must agree.
+This uses free buyback proceeds for conditional auctions. Existing markets
+keep their governance. There is no spot pool or migration.
+
+## First review
+
+| Question | Start here | What to check |
+| --- | --- | --- |
+| What can run? | [Program](../Percolator/Conditional/Audit/Program.lean) | Only the 31 listed opcodes can succeed. The first five reuse Reward. |
+| Who owns each balance? | [Settlement](../Percolator/Conditional/Audit/SettlementHistory.lean) | Read the premises on funding, matched tickets, outside liabilities and the two calls in a veto. |
+| Which side wins? | [Veto](../Percolator/Conditional/Audit/Veto.lean) | Compare exact ratios and the optional endpoint tie rule. |
+| Can a proposal number be reused? | [Numbering](../Percolator/Conditional/Audit/Numbering.lean) | Check the trace projection and the realm counter assumptions. |
+| When can it execute? | [Margin](../Percolator/Conditional/Audit/GovernanceMargin.lean) | Check the activation window against the distributor clock. |
+| Where does rent go? | [Cleanup](../Percolator/Conditional/Audit/Cleanup.lean) | Check that each ticket or book returns its lamports to its recorded payer. |
+
+These are starting points. The [instruction contracts](#promises-to-read)
+and the [history assumptions](#what-each-history-assumes) give the full
+scope. For settlement, also read the definitions of tickets and matching
+in [Flow](../Percolator/Conditional/FlowProofs.lean), fills in
+[Fill](../Percolator/Conditional/FillProofs.lean), deltas in
+[Posting](../Percolator/Conditional/PostingProofs.lean), reserve amounts
+in [Reserve](../Percolator/Conditional/ReserveProofs.lean) and the
+accounting predicates in [Conservation](../Percolator/Conditional/Conservation.lean).
+These definitions live outside the folders counted as promises by OPS.
+
+## A decision
+
+1. Users earn COIN through Incentives. A realm binds one immutable
+   configuration to its Reward account and distributor. Configuration
+   fixes the grid, lot size, minimum peer volume, fee, windows, caps and
+   veto experiment. The signed examples use test quantities.
+2. A proposal uses the existing GVRP record. Opening takes both budgets
+   from free Reward quote in the slot of proposal creation. It fixes
+   the virtual demand of both markets using the current reserve rate.
+   Ordinary buybacks can still use free quote.
+3. Users deposit COIN and quote in session positions. Principal covers
+   the larger requirement across the two exclusive worlds. Fee holds
+   cover both worlds. In each window, users alone set the price in
+   each book. Eight ticks are scanned from low to high. The first tick
+   with maximum matched lots wins. Better limits fill first, then older
+   tickets at the same limit.
+4. Reward can buy residual lots at that price within its precommitted
+   cap. It burns only the residual purchase in the selected world. All
+   eligible tickets on both sides pay the rounded-up quote fee on a
+   valid decision, including unfilled quantity. Posting adds these fees
+   to future free quote. A void round permits direct full withdrawals.
+5. PASS requires a strictly larger slot-weighted price sum than FAIL.
+   Any missing window, insufficient peer volume in either book or late
+   settlement voids the decision. A successful approval publishes the
+   proposal. A separate instruction schedules it in Incentives.
+6. A veto compares revoke versus keep to the original PASS versus FAIL
+   by exact cross-products. The strict experiment requires a larger
+   ratio. The alternative also accepts equality when both pairs are
+   exactly at opposite endpoints for the full period. These are distinct
+   initialization choices. Neither is a production recommendation.
+7. A winning veto revokes a scheduled action in the same instruction.
+   A replaced or expired action voids the veto. An inconclusive veto
+   leaves the change in place. Release instructions return the held
+   remainder once its applicable deadline has passed.
+
+The [standalone Governance veto](../Percolator/Governance/Audit/Decide.lean)
+uses vote counts and adjusts the original vote threshold for a fall in
+supply before the veto. The [conditional veto](../Percolator/Conditional/Audit/Veto.lean)
+uses the two pairs of price sums. A COIN burn does not rescale those sums.
+
+## Where to review the program
+
+| Opcodes | Role | Source |
+| --- | --- | --- |
+| 0–4 | Ordinary buyback | [Reward](../Percolator/RewardModule.lean) |
+| 5–8 | Collect earned fees, create a realm or proposal, configure | [Funding](../Percolator/Conditional/Impl/Funding.lean) |
+| 9, 24 | Open decisions | [Opening](../Percolator/Conditional/Impl/Opening.lean) |
+| 10–14 | Deposit and withdraw both assets | [Custody](../Percolator/Conditional/Impl/Custody.lean) |
+| 15–18 | Open books, place orders, seal and combine | [Orders](../Percolator/Conditional/Impl/Orders.lean), [Batches](../Percolator/Conditional/Impl/Batches.lean) |
+| 19–20 | Publish the decision and post tickets | [Settlement](../Percolator/Conditional/Impl/Settlement.lean), [Orders](../Percolator/Conditional/Impl/Orders.lean) |
+| 21–23, 25 | Open, decide and release veto funds | [Veto](../Percolator/Conditional/Impl/Veto.lean), [Clock](../Percolator/Conditional/Impl/Clock.lean) |
+| 26–28 | Prepare a book or ticket and cancel an unused preparation | [Preparation](../Percolator/Conditional/Impl/Preparation.lean) |
+| 29–30 | Refund settled tickets and empty books | [Cleanup](../Percolator/Conditional/Impl/Cleanup.lean) |
+
+### Temporary accounts and market close
+
+The System Program charges the signing payer for one PDA per book or
+ticket. The seeds are `BPRB` or `BPRT`, payer and a little-endian u64
+nonce. The instruction contains the nonce and the key allowed to activate
+the account. Only the payer can cancel an unused preparation. The operator
+signs for both books in 15 and the trader signs for a ticket in 16. The
+296-byte book and 144-byte ticket each keep the original payer.
+
+Anyone may return a ticket's lamports to that payer once it has been
+posted or the session is void. After settlement, the two side totals
+count lots still attached to live tickets. Closing one ticket subtracts
+its lots once, leaving the eight levels used for fills untouched.
+Both totals must be zero before the book can be closed. These instructions
+do not retire session records, positions or governance records.
+
+Core can resolve while a decision is pending. Its own close instruction
+requires empty pots and no outstanding obligations. The cross-margin and
+bankruptcy buffers are excluded from buyback funds. Reward can open its final ordinary
+auction with rollover after Core closes. See the
+[signed cases](../scripts/conditional/test_delivery.py).
+
+## Verification scope
+
+[The root import](../Percolator/Conditional.lean) includes the candidate in
+the project audit. [The implementation check](../Percolator/Verify/ImplCheck/Conditional.lean)
+lists the deployed entry modules and the existing shared definitions.
+[OnlyListed](../Percolator/Conditional/Audit/Program.lean) specifies which
+instruction bytes can succeed. [Placement and posting](../Percolator/Conditional/Proofs/OrderSafety.lean)
+connect the dispatcher to the handler preconditions and writes for
+opcodes 16 and 20. The signed test clients live under
+[scripts/conditional](../scripts/conditional).
+
+### Promises to read
+
+[OPS.md](../OPS.md) lists the 31 instructions. For each of the 26
+instructions after Reward, read the necessary checks (`OnlyIf`), the
+conditions for success (`Works`) and the state changes (`Effect`).
+For 6 and 7, `WhoCan` states both directions in a single equivalence.
+Where another program must accept a call, its conditions matter too.
+
+| Call | Promise and scope |
+| --- | --- |
+| [0–4 · Reward](../Percolator/Conditional/Audit/Shared.lean) | Same call result as the original Reward dispatch on each listed opcode. |
+| [5 · Collect](../Percolator/Conditional/Audit/Collect.lean) | With [Core deployed](../Percolator/Conditional/Audit/CollectArrives.lean), the accrued fee leaves its vault, reaches Reward and increases free quote by that amount. |
+| [6–7 · Constructors](../Percolator/Conditional/Audit/Constructors.lean) | Realm and proposal initialization, with the shared governance record layouts. |
+| [8 · Terms](../Percolator/Conditional/Audit/BooksTerms.lean) | Immutable configuration and account links. Creation requires usual rent, sufficient funds and nonexecutable payer and terms accounts. |
+| [9 and 24 · Open](../Percolator/Conditional/Audit/BooksOpen.lean) | Reserve both budgets and pin the decision window. Check the two ceilings in `VirtualBid` for atoms and whole lots. |
+| [10–14 · Custody](../Percolator/Conditional/Audit/Custody.lean) | Position creation, [admission](../Percolator/Conditional/Audit/CustodyWorks.lean) and SPL transfers. |
+| [15, 17 and 18 · Books](../Percolator/Conditional/Audit/Books.lean) | Pair creation, clearing and aggregation. |
+| [16 · Place](../Percolator/Conditional/Audit/Place.lean) | The same `Amounts` equations bind admission and the final reservation. Each outcome must cover its own principal and both fee holds. The order changes one level and records the prior size. |
+| [19 · Finish](../Percolator/Conditional/Audit/Finish.lean) | [Admission and success](../Percolator/Conditional/Audit/GovernanceFinish.lean) include the signer bounds and acceptance of any required SPL burn. The burn reduces escrow and supply equally. |
+| [20 · Post](../Percolator/Conditional/Audit/Post.lean) | Admission in both directions. The new position reflects the fill, the fee goes to Reward, and the ticket is consumed. |
+| [21 · Challenge](../Percolator/Conditional/Audit/GovernanceStart.lean) | Start a veto against the original change. |
+| [22 · Veto](../Percolator/Conditional/Audit/GovernanceVeto.lean) | [Exact comparison](../Percolator/Conditional/Audit/Veto.lean) covers both grid policies. [Success](../Percolator/Conditional/Audit/GovernanceVetoWorks.lean) requires the signer bounds and acceptance of each required call in order. |
+| [23 and 25 · Release](../Percolator/Conditional/Audit/Release.lean) | Given the handler's guarded account reads, success requires a positive hold, an elapsed deadline and a representable sum. The two exact writes clear the hold and credit Reward. |
+| [26–28 · Preparation](../Percolator/Conditional/Audit/Preparation.lean) | Creation and cancellation by the payer. |
+| [29–30 · Cleanup](../Percolator/Conditional/Audit/Cleanup.lean) | Ticket eligibility, checked side totals and return of rent. |
+
+The [read proof](../Percolator/Conditional/ReadProofs.lean) covers all 31
+dispatch rows. [Reserve independence](../Percolator/Conditional/ReserveIndependence.lean)
+uses the SDK's SIMD-0460 model to vary a non-duplicate slot's growth
+reserve. It preserves each guarded query's result, including failures.
+This says nothing about the bytes a compiled helper can read.
+
+The [clearing theorem](../Percolator/Conditional/ClearingProofs.lean)
+uses the actual eight-tick scan. Its natural-number version requires
+both depth totals to fit in a word. [Fee coverage](../Percolator/Conditional/Proofs/SealedFee.lean)
+links a ticket to its submission and final book. The [conservation proof](../Percolator/Conditional/Conservation.lean)
+starts from zero paired totals, accumulates actual successful plans and
+allows posting in any permutation. Its two final equalities are
+
+* position quote plus free Reward quote plus the remaining veto hold
+  equals initial position quote plus initial free quote and both holds
+* final position COIN plus burned COIN equals initial position COIN.
+
+The intermediate vault equation includes signed changes still due on
+unposted tickets. Other sessions and ordinary Reward liabilities are held
+fixed. The [signed permutations](../scripts/conditional/test_conservation.py)
+exercise interleaved withdrawals against both mints.
+
+[Posting histories](../Percolator/Conditional/Audit/History.lean) use a
+fixed list of distinct position keys for one session. Ticket accounts
+are separate from positions and Reward. Time may pass between calls if
+the accounts stay unchanged. [The proof](../Percolator/Conditional/Proofs/History.lean)
+derives ticket uniqueness and both aggregate balance changes from the
+calls. [Delivery](../Percolator/Conditional/Proofs/Delivery.lean) connects
+an accepted original close and any such posting prefix to the vault
+equations, including pending amounts and the actual SPL burn.
+
+### What each history assumes
+
+Start with the [two settlement promises](../Percolator/Conditional/Audit/SettlementHistory.lean).
+`FinalBalances` accounts for both vaults once all receipts have been
+posted, in any order. Quote equals user balances plus free Reward quote,
+the veto hold and outside obligations. COIN equals user balances plus
+outside obligations. The mint supply falls by the burn at publication.
+`BurnAndCancel` ties the winning veto's order flows and token balances
+to the cancellation in Incentives when the same instruction does both.
+Both statements enter the project axiom audit. Their
+[proofs](../Percolator/Conditional/Proofs/SettlementHistory.lean) use
+the following histories and assumptions.
+
+[Book histories](../Percolator/Conditional/Audit/BooksHistory.lean)
+start at an accepted pair. On each side, a submission adds its lots at
+one tick and records the prior quantity. The eight levels fit because
+the side total was checked on each admission. The
+[selection](../Percolator/Conditional/Audit/BooksHistorySelected.lean)
+relates these admissions to the sealed pair, its contribution to the
+accumulators and the selected world. The history must contain all
+relevant admissions and link them to the same receipts and accounts.
+
+[Custody histories](../Percolator/Conditional/Audit/CustodyHistory.lean)
+track transfers, posting and rent returns in a single session. The
+[delivery lemmas](../Percolator/Conditional/Proofs/BooksHistoryDelivery.lean)
+join this accounting to the actual close. They take the set of position
+keys, the starting balances and the correspondence of tickets as inputs.
+They do not reconstruct every session and every ordinary auction from a
+fresh deployment. [Backing](../Percolator/Conditional/Audit/Backing.lean) derives both opening
+holds and follows the vault balances up to publication given initial
+funding and matching session fields. [Veto balances](../Percolator/Conditional/Proofs/BooksHistoryVeto.lean)
+relate the winning orders to the final escrow and mint balances across
+both calls.
+
+[Incentives delivery](../Percolator/Conditional/Audit/GovernanceIncentives.lean)
+requires a registered, linked callee. For a burn followed by a veto,
+[the first call](../Percolator/Conditional/Audit/GovernanceBurn.lean)
+must preserve the caller context and the other account data needed by
+the second. [Numbering](../Percolator/Conditional/Audit/Numbering.lean)
+projects a trace onto Incentives steps and governance records. Instruction
+7 supplies the new number. The projection must account for every creation,
+the allowed status changes and the monotonicity of existing realm counters.
+This is a condition on the trace, not a theorem about all possible calls.
+The [activation window](../Percolator/Conditional/Audit/GovernanceMargin.lean)
+uses the distributor's epoch length and delay.
+
+The guarded read statement concerns the handlers' checks. The compiler
+checks optimized IR reads separately. Native certification, replay of
+source proofs and a proof about the exact deployed bytes are separate
+results. The project-wide axiom check covers the public sentences, with
+their stated premises. It does not establish that every reachable state
+meets those premises or that a caller will submit a transaction on time.
+
+## Reproduction
+
+Use the pinned Lean and lean-svm versions from the repository. The
+[workflow](../.github/workflows/conditional-reward.yml) builds the program
+and the three existing dependencies from the same checkout, checks their
+registered hashes and exercises the signed transactions. For the new
+entry specifically, run
+
+```sh
+lake build --wfail Percolator.Conditional
+bash scripts/check-kernel.sh Percolator.Conditional
+lake build lean-svm:lean-svm
+mkdir -p build
+compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
+lake env "$compiler" build Percolator.Conditional.Program \
+  Percolator.Conditional.dispatch -o build/conditional.so --certify
+```
+
+The independent compiled-read and byte-level checks are
+
+```sh
+lake env "$compiler" certify Percolator.Conditional.Program \
+  Percolator.Conditional.dispatch --require-read-bounds \
+  --dump-cert build/ConditionalCert.lean ConditionalCert &&
+  lake env lean -DwarningAsError=true build/ConditionalCert.lean
+
+sha256sum build/conditional.so
+lake env "$compiler" certify Percolator.Conditional.Program \
+  Percolator.Conditional.dispatch --so build/conditional.so --kernel-proof --jobs 2
+```
+
+The first check must produce and replay `dataLenBoundsChecked` for
+`optProg`. If it fails, no read bound has been established by this test.
+For the second, look for a kernel PASS for `certifiedElf_so` and the hash
+of the exact file used in LiteSVM. Carry the applicable public statements
+with `elf_carries`. The two checks answer different questions.
+
+The full audit job runs on a pull request or a branch push tagged
+`[full-audit]`. It builds the root with `lake build --wfail Percolator`
+and runs `lake env lean -DwarningAsError=true scripts/AxiomAudit.lean`.
+
+It then runs [build-and-test.sh](../scripts/build-and-test.sh) to build the
+twelve binaries, compare the ten release entries with the manifest and
+run the Cargo tests. The repository requires the optimized read certificate
+for TestMatcher. The independent Conditional diagnostic above is still open.
+
+### Signed transactions
+
+After the full build, run the same signed cases as the workflow from
+the repository root. Use a fresh virtual environment outside the checkout.
+
+```sh
+python3 -m venv "$HOME/.venvs/conditional-reward"
+. "$HOME/.venvs/conditional-reward/bin/activate"
+python -m pip install --only-binary=:all: solders==0.29.0
+(cd scripts/conditional && python -B -m unittest -v test_svm test_delivery test_replacement test_conservation)
+```
+
+The [conservation cases](../scripts/conditional/test_conservation.py)
+run the 24 orders of four receipts for each outcome, PASS and FAIL.
+After each posting they reconcile both vaults and the two mint supplies.
+Each user withdraws as soon as their own receipts are settled. The
+[rent cases](../scripts/conditional/test_svm.py) use different payers
+and check the refund after cancellation, a void decision and settlement.

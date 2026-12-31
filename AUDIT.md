@@ -18,6 +18,7 @@ step that does not show there, and that every other file of a program is one of 
 | Matcher limit order book | [Handlers](Percolator/LimitBook/Impl/Handlers.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean); [that a trade goes through](Percolator/Matchers/Audit/LimitBookTrade.lean) |
 | BufferPools: pools for both buffers, cross-margin and bankruptcy | [Impl/](Percolator/BufferPools/Impl), [entries](Percolator/BufferPoolsModule.lean) | [all of them](Percolator/BufferPools/Audit/BufferPoolsAll.lean) |
 | Reward auction | [Impl/](Percolator/Reward/Impl), [entries](Percolator/RewardModule.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean), [EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean), [Program](Percolator/Reward/Audit/Program.lean) |
+| Conditional Reward | [Impl/](Percolator/Conditional/Impl), [entries](Percolator/Conditional/Program.lean) | [settlement and veto](Percolator/Conditional/Audit/SettlementHistory.lean), [promises by instruction and limits on histories](docs/conditional-reward.md#verification-scope) |
 | Governance | [Impl/](Percolator/Governance/Impl), [entries](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
 | Incentives | [Impl/](Percolator/Incentives/Impl), [entries](Percolator/IncentivesModule.lean) | [Audit/](Percolator/Incentives/Audit), one file per operation, [History](Percolator/Incentives/Audit/History.lean) |
 | Oracle adapter | [Init](Percolator/Oracle/Impl/AdapterInit.lean), [Record](Percolator/Oracle/Impl/AdapterRecord.lean), [Crank](Percolator/Oracle/Impl/AdapterCrank.lean), [entries](Percolator/OracleAdapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean), [Price from the feed](Percolator/Oracles/Audit/PriceFromTheFeed.lean) |
@@ -64,30 +65,30 @@ failed transaction did, apart from the fee.
 | Operation | Promises, lines | Code, lines |
 |---|---|---|
 | 0 set up a DEX and its vault | [InitDex](Percolator/Core/Audit/InitDex.lean) 109 | [InitDex](Percolator/Core/Impl/InitDex.lean) 79 |
-| 2 create a market | [CreateMarket](Percolator/Core/Audit/CreateMarket.lean) 149 | [CreateMarket](Percolator/Core/Impl/CreateMarket.lean) 109 |
+| 2 create a market | [CreateMarket](Percolator/Core/Audit/CreateMarket.lean) 145 | [CreateMarket](Percolator/Core/Impl/CreateMarket.lean) 113 |
 | 4 give a market its price | [Cranks](Percolator/Core/Audit/Cranks.lean) 194 | [NewPrice](Percolator/Core/Impl/NewPrice.lean) 121 |
 | 5 open a portfolio | [Cranks](Percolator/Core/Audit/Cranks.lean) 194 | [NewPortfolio](Percolator/Core/Impl/NewPortfolio.lean) 51 |
-| 6, 8, 24 pay in: collateral, cross-margin buffer, bankruptcy buffer | [PayIn](Percolator/Core/Audit/PayIn.lean) 125 | [Deposit](Percolator/Core/Impl/Deposit.lean) 89 |
-| 7 withdraw collateral | [WithdrawCollateral](Percolator/Core/Audit/WithdrawCollateral.lean) 137 | [WithdrawCollateral](Percolator/Core/Impl/WithdrawCollateral.lean) 73 |
-| 9, 25, 21 take out cross-margin buffer, bankruptcy buffer or reward | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 159 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 137, [ClaimReward](Percolator/Core/Impl/ClaimReward.lean) 44 |
-| 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 287 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 187 |
+| 6, 8, 24 pay in: collateral, cross-margin buffer, bankruptcy buffer | [PayIn](Percolator/Core/Audit/PayIn.lean) 126 | [Deposit](Percolator/Core/Impl/Deposit.lean) 89 |
+| 7 withdraw collateral | [WithdrawCollateral](Percolator/Core/Audit/WithdrawCollateral.lean) 138 | [WithdrawCollateral](Percolator/Core/Impl/WithdrawCollateral.lean) 73 |
+| 9, 25, 21 take out cross-margin buffer, bankruptcy buffer or reward | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 162 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 138, [ClaimReward](Percolator/Core/Impl/ClaimReward.lean) 44 |
+| 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 329 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 211 |
 | 11, 23 trade: two signers, or a matcher | [TradeOp11](Percolator/Core/Audit/TradeOp11.lean) 110, [TradeOp23](Percolator/Core/Audit/TradeOp23.lean) 197 | [Trade](Percolator/Core/Impl/Trade.lean) 139, [TradeWithMatcher](Percolator/Core/Impl/TradeWithMatcher.lean) 217 |
 | 15 take a position over | [Takeover](Percolator/Core/Audit/Takeover.lean) 220 | [TakeoverProgram](Percolator/Core/Impl/TakeoverProgram.lean) 195 |
 | 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 96 | [ClearPosition](Percolator/Core/Impl/ClearPosition.lean) 119 |
 | 14 start a market's wind-down | [Cranks](Percolator/Core/Audit/Cranks.lean) 194 | [StartWindDown](Percolator/Core/Impl/StartWindDown.lean) 37 |
-| 16, 17 resolve a market, claim from it | [Resolve](Percolator/Core/Audit/Resolve.lean) 114 | [Resolve](Percolator/Core/Impl/Resolve.lean) 53, [Claim](Percolator/Core/Impl/Claim.lean) 69 |
-| 19 close a portfolio | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 49 |
+| 16, 17 resolve a market, claim from it | [Resolve](Percolator/Core/Audit/Resolve.lean) 118 | [Resolve](Percolator/Core/Impl/Resolve.lean) 54, [Claim](Percolator/Core/Impl/Claim.lean) 70 |
+| 19 close a portfolio | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 70 |
 | 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 31 |
 | 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 42 |
-| 27 close a portfolio that a bankruptcy emptied | [CloseThin](Percolator/Core/Audit/CloseThin.lean) 73 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 49 |
+| 27 close a portfolio that a bankruptcy emptied | [CloseThin](Percolator/Core/Audit/CloseThin.lean) 92 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 70 |
 
-The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 303, [Headline](Percolator/Core/Audit/Headline.lean) 465, [Never](Percolator/Core/Audit/Never.lean) 180.
+The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 329, [Headline](Percolator/Core/Audit/Headline.lean) 482, [Never](Percolator/Core/Audit/Never.lean) 190.
 
-Shared code: [Places](Percolator/Core/Compiled/Places.lean) 64, [Portfolio](Percolator/Core/Compiled/Portfolio.lean) 19, [Takeover](Percolator/Core/Compiled/Takeover.lean) 100, [Trade](Percolator/Core/Compiled/Trade.lean) 281, [Funding](Percolator/Core/Impl/Funding.lean) 51, [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Keys](Percolator/Core/Impl/Keys.lean) 33, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 144, [Position](Percolator/Core/Impl/Position.lean) 80, [Settle](Percolator/Core/Impl/Settle.lean) 148, [Takeover](Percolator/Core/Impl/Takeover.lean) 113, [TradeBook](Percolator/Core/Impl/TradeBook.lean) 40, [TradeFill](Percolator/Core/Impl/TradeFill.lean) 174, [TradeMoney](Percolator/Core/Impl/TradeMoney.lean) 56, [TradeRecords](Percolator/Core/Impl/TradeRecords.lean) 280, [TradeSides](Percolator/Core/Impl/TradeSides.lean) 25, [TradeStep](Percolator/Core/Impl/TradeStep.lean) 33, [Program](Percolator/Core/Program.lean) 120, [Layout](Percolator/Layout.lean) 120, [MatcherRequest](Percolator/MatcherRequest.lean) 251, [Records](Percolator/Records.lean) 107.
+Shared code: [Places](Percolator/Core/Compiled/Places.lean) 64, [Portfolio](Percolator/Core/Compiled/Portfolio.lean) 31, [Takeover](Percolator/Core/Compiled/Takeover.lean) 100, [Trade](Percolator/Core/Compiled/Trade.lean) 281, [Funding](Percolator/Core/Impl/Funding.lean) 51, [HandOn](Percolator/Core/Impl/HandOn.lean) 40, [Keys](Percolator/Core/Impl/Keys.lean) 33, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 135, [Position](Percolator/Core/Impl/Position.lean) 80, [Settle](Percolator/Core/Impl/Settle.lean) 149, [Takeover](Percolator/Core/Impl/Takeover.lean) 113, [TradeBook](Percolator/Core/Impl/TradeBook.lean) 40, [TradeFill](Percolator/Core/Impl/TradeFill.lean) 174, [TradeMoney](Percolator/Core/Impl/TradeMoney.lean) 56, [TradeRecords](Percolator/Core/Impl/TradeRecords.lean) 280, [TradeSides](Percolator/Core/Impl/TradeSides.lean) 25, [TradeStep](Percolator/Core/Impl/TradeStep.lean) 33, [Program](Percolator/Core/Program.lean) 124, [Layout](Percolator/Layout.lean) 121, [MatcherRequest](Percolator/MatcherRequest.lean) 251, [Records](Percolator/Records.lean) 113.
 
-Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 107, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Funding](Percolator/Core/Audit/Funding.lean) 60, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 35, [Positions](Percolator/Core/Audit/Positions.lean) 159, [TakeoverWords](Percolator/Core/Audit/TakeoverWords.lean) 67, [Trade](Percolator/Core/Audit/Trade.lean) 252, [TradeWords](Percolator/Core/Audit/TradeWords.lean) 190.
+Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 109, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Funding](Percolator/Core/Audit/Funding.lean) 60, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 35, [Positions](Percolator/Core/Audit/Positions.lean) 179, [TakeoverWords](Percolator/Core/Audit/TakeoverWords.lean) 67, [Trade](Percolator/Core/Audit/Trade.lean) 254, [TradeWords](Percolator/Core/Audit/TradeWords.lean) 190.
 
-**In all: promises 3,862 lines, code 4,119 lines, each file counted once.**
+**In all: promises 4,078 lines, code 4,187 lines, each file counted once.**
 <!-- end guide -->
 
 ## 4. What is assumed about Solana
@@ -141,13 +142,14 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   calls, compiled code ([lean-svm#136](https://github.com/aeyakovenko/lean-svm/issues/136)); `TestMatcher` alone has a
   compiled certificate, for a call with at least one account and none passed twice.
 * **What a certificate of the bytes does not carry.** `elf_carries` of lean-svm turns the theorem about a `.so`
-  (`certify --kernel-proof`) into the same words about the bytes: calls, histories, steps, called programs. 27 sentences
-  of the pages are in no such word. The nine of [ChecksInside](Percolator/Audit/ChecksInside.lean) are about the
+  (`certify --kernel-proof`) into the same words about the bytes: calls, histories, steps, called programs. The base programs have 27 such exclusions. The fork adds a tenth guarded-read statement
+  and conditional auction formulas. The ten sentences of [ChecksInside](Percolator/Audit/ChecksInside.lean) are about the
   program's text and are not carried. 18 sentences on the pages of the oracles
   ([record](Percolator/Oracles/Audit/AdapterRecord.lean), [reading a feed](Percolator/Oracles/Audit/AdapterRead.lean),
   the cranks of the [adapter](Percolator/Oracles/Audit/AdapterCrank.lean) and the
   [EWMA](Percolator/Oracles/Audit/EwmaCrank.lean)) speak of the functions and formulas that the sentences about the entry
-  name. Read them after those; the sentence about the entry is what carries to the bytes.
+  name. Read them after those; the sentence about the entry is what carries to the bytes. See [the conditional histories](docs/conditional-reward.md#what-each-history-assumes) for the
+  additional scope limits of this fork.
 * **Writes to accounts of others.** Solana fails an instruction whose program changes the data of an account it does not
   own, takes lamports from one, or changes an account passed read-only. The model checks only the rules for owners and
   lengths, so there such a run can succeed ([lean-svm#267](https://github.com/aeyakovenko/lean-svm/issues/267)).
@@ -232,6 +234,12 @@ program on a 64-core machine, and up to 14 GB a process.
 **A bidder** of a reward should read [the risk of a bidder](Percolator/Reward/Audit/InitReward.lean): which Core the
 reward trusts is the choice of whoever set it up, the target token's issuer can print more, and a mint that can be
 frozen can stop all claims. A bid cannot be taken back, later bids lower what it gets, and a small bid can get
-nothing. **A voter:** the tally of a proposal is exactly the coins of the votes cast on it, and a proposal that
+nothing. **A voter in Governance** can check that the tally of a proposal is exactly the coins of the votes cast on it, and a proposal that
 failed has no stored result; it looks like one that is still open
 ([History](Percolator/Governance/Audit/History.lean)).
+
+**A conditional trader** should check the [auction terms](Percolator/Conditional/Audit/BooksTerms.lean)
+before placing orders. A valid decision charges fees on eligible quantities in both books,
+including unfilled quantities. Only the winning book trades. A void decision allows direct
+withdrawal. The [settlement equations](Percolator/Conditional/Audit/SettlementHistory.lean)
+assume a funded session, matching receipts and fixed outside obligations.

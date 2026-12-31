@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**76 of 77 operations are done.**
+**108 of 108 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -17,19 +17,24 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 23 of 23 | 4,119 | 4,044 |
-| BufferPools | 9 of 9 | 987 | 1,181 |
-| Governance | 10 of 10 | 810 | 701 |
-| Incentives | 14 of 14 | 1,715 | 1,209 |
-| Reward | 5 of 5 | 1,117 | 1,235 |
-| OracleAdapter, EwmaOracle | 5 of 5 | 2,049 | 1,284 |
-| PropAmm, LimitBook | 10 of 10 | 2,040 | 1,228 |
-| **All finished** | | **10,833** | **10,882** |
+| Core | 24 of 24 | 4,187 | 4,265 |
+| BufferPools | 9 of 9 | 1,001 | 1,198 |
+| Governance | 10 of 10 | 816 | 714 |
+| Incentives | 14 of 14 | 1,725 | 1,210 |
+| Reward | 5 of 5 | 1,124 | 1,235 |
+| OracleAdapter, EwmaOracle | 5 of 5 | 2,057 | 1,284 |
+| PropAmm, LimitBook | 10 of 10 | 2,047 | 1,228 |
+| Conditional | 31 of 31 | 3,557 | 2,182 |
+| **All finished** | | **12,830** | **13,316** |
 
-For comparison, their proofs, which nobody has to read: 187,084 lines.
+For comparison, their proofs, which nobody has to read: 196,310 lines.
 <!-- end lines -->
 
 ## The operations
+
+The [first full round for Conditional](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52876341164)
+checked all 31 handlers. See the [audit guide](docs/conditional-reward.md#verification-scope)
+for the five shared Reward instructions, the 26 additional instructions and the limits of the compiler checks.
 
 An operation is **done** when all of this holds:
 
@@ -82,7 +87,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 24 | DepositBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Core 25 | WithdrawBankruptcyBuffer | yes | - | 058f2d7b | all |
 | Core 26 | CloseMarket | yes | - | 058f2d7b | all |
-| Core 27 | CloseEmptied | yes | - | not yet | all |
+| Core 27 | CloseEmptied | yes | - | 86970a2e | all |
 | BufferPools 0 | InitPool | yes | - | 058f2d7b | all |
 | BufferPools 1 | Deposit | yes | - | 058f2d7b | all |
 | BufferPools 2 | Withdraw | yes | - | 058f2d7b | all |
@@ -121,6 +126,37 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Reward 2 | SubmitBid | yes | - | 058f2d7b | all |
 | Reward 3 | SettleEpoch | yes | - | 058f2d7b | all |
 | Reward 4 | ClaimQuote | yes | - | 058f2d7b | all |
+| Conditional 0 | InitReward | yes | - | 748a8aab | same result as Reward |
+| Conditional 1 | StartEpoch | yes | - | 748a8aab | same result as Reward |
+| Conditional 2 | SubmitBid | yes | - | 748a8aab | same result as Reward |
+| Conditional 3 | SettleEpoch | yes | - | 748a8aab | same result as Reward |
+| Conditional 4 | ClaimQuote | yes | - | 748a8aab | same result as Reward |
+| Conditional 5 | Collect | yes | - | 748a8aab | all, Works under Collect.Ready |
+| Conditional 6 | OpenRealm | yes | - | 748a8aab | all |
+| Conditional 7 | Propose | yes | - | 748a8aab | all |
+| Conditional 8 | Configure | yes | - | 748a8aab | all, Works with payable rent and nonexecutable accounts |
+| Conditional 9 | OpenDecision | yes | - | 748a8aab | all |
+| Conditional 10 | OpenPosition | yes | - | 748a8aab | all, Works under CanCreate |
+| Conditional 11 | DepositQuote | yes | - | 748a8aab | all, Works under CanSend and the signer bounds |
+| Conditional 12 | DepositCoin | yes | - | 748a8aab | all, Works under CanSend and the signer bounds |
+| Conditional 13 | WithdrawQuote | yes | - | 748a8aab | all, Works under CanSend and the signer bounds |
+| Conditional 14 | WithdrawCoin | yes | - | 748a8aab | all, Works under CanSend and the signer bounds |
+| Conditional 15 | OpenBooks | yes | - | 748a8aab | all |
+| Conditional 16 | PlaceOrder | yes | - | 748a8aab | all |
+| Conditional 17 | SealBook | yes | - | 748a8aab | all |
+| Conditional 18 | CombineBooks | yes | - | 748a8aab | all |
+| Conditional 19 | FinishDecision | yes | - | 748a8aab | all, Works under TokenReady |
+| Conditional 20 | PostOrder | yes | - | 748a8aab | all |
+| Conditional 21 | OpenVeto | yes | - | 748a8aab | all |
+| Conditional 22 | FinishVeto | yes | - | 748a8aab | all, Works under the signer bounds and required CPI acceptance |
+| Conditional 23 | ReleaseVeto | yes | - | 748a8aab | all |
+| Conditional 24 | OpenAddition | yes | - | 748a8aab | all |
+| Conditional 25 | ReleaseRemainder | yes | - | 748a8aab | all |
+| Conditional 26 | PrepareBook | yes | - | 748a8aab | all, Works under CanCreate |
+| Conditional 27 | PrepareTicket | yes | - | 748a8aab | all, Works under CanCreate |
+| Conditional 28 | CancelPreparation | yes | - | 748a8aab | all |
+| Conditional 29 | CloseTicket | yes | - | 748a8aab | all |
+| Conditional 30 | CloseBook | yes | - | 748a8aab | all |
 | OracleAdapter 0 | InitAdapter | yes | - | 058f2d7b | all |
 | OracleAdapter 1 | Crank | yes | - | 058f2d7b | all; Works if Core accepts the call |
 | OracleAdapter 2 | Record | yes | - | 058f2d7b | all |
