@@ -197,7 +197,7 @@ checks that a program's `.so` does what its Lean entry does: where the `.so` suc
 account memory and calls, and where the entry succeeds, so does the `.so`, given enough compute units (they are not
 counted), on lean-svm's model of the runtime and of the programs it calls. No program has passed it on its present
 bytes: PropAMM, Governance, Incentives, BufferPools, Reward, both oracles and the limit order book had passed it, but
-their bytes changed with #456, #458, #464, #478, #485 and #492; the run on the new bytes follows. Core is open work
+their bytes changed with #456, #458, #464, #478, #485, #492 and #497; the run on the new bytes follows. Core is open work
 ([lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173)). It takes 10 to 45 minutes a
 program on a 64-core machine, and up to 14 GB a process.
 
@@ -215,6 +215,8 @@ program on a 64-core machine, and up to 14 GB a process.
 * [credit for unpaid gains is an estimate, not a reservation](Percolator/Core/Audit/TradeWords.lean) (`credit`)
 * [a second market with an old price can hold up your exit](Percolator/Core/Audit/Exit.lean) (`OthersAreYoung`)
 * [what is left of cross margin](Percolator/Core/Audit/Headline.lean) ("WHAT IS LEFT" at the top)
+* [a market on a token under $0.01 can be wound down, and your position then ends at $0.01](Percolator/Oracles/Audit/EwmaCrank.lean)
+  (`UnderAPenny`)
 
 **A pool investor** (cross-margin buffer or bankruptcy buffer) should read the trader's list and:
 
@@ -228,6 +230,7 @@ program on a 64-core machine, and up to 14 GB a process.
 
 * [what your price key can do, and when the index runs out](Percolator/Core/Audit/Cranks.lean) (`Price.new`)
 * [the program does not judge your settings](Percolator/Core/Audit/Headline.lean) ("NOT OURS"), and they never change
+* [a market on a token near $0.01 is a bad idea](Percolator/Oracles/Audit/EwmaInit.lean)
 
 **A bidder** of a reward should read [the risk of a bidder](Percolator/Reward/Audit/InitReward.lean): which Core the
 reward trusts is the choice of whoever set it up, the target token's issuer can print more, and a mint that can be
