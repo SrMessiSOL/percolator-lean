@@ -88,7 +88,7 @@ theorem op22 (d : Call) (ok : d.ok) (notSystem : d.pid ≠ systemProgId)
   have every : ∀ j : Fin d.metas.length, ((txAccSpecs d.c d.metas d.sg)[j.val]'(
       (txAccSpecs_length d.c d.metas d.sg).symm ▸ j.isLt)).isDup = false → bundle.nonDup j = true := by
     intro j _
-    let i : Fin count := ⟨j.val, n ▸ j.isLt⟩
+    let i : Fin count := ⟨j.val, Nat.lt_of_lt_of_le j.isLt (Nat.le_of_eq n)⟩
     exact full i
   have policy : CpiPolicyNested d.pid before.cpiHandler := cpi.symm ▸ d.policy
   have table : before.linkedCalleeProgs = d.linked := by rw [only]; exact record.linked
