@@ -92,7 +92,7 @@ open Configure Percolator.GovernanceModule Percolator.Incentives in
     let span ← Scalar.mulDiv v.step 7 1
     let _ ← Scalar.add v.low span
     let margin ← Scalar.add v.period v.epoch
-    let available ← Scalar.mulDiv (v.delay - 1) v.epoch 1
+    let available ← Scalar.mulDiv v.delay v.epoch 1
     Scalar.require (margin <= available) Err.invalidArgument
     let n := v.period / v.interval
     Scalar.require (n > 0 && n * v.interval == v.period) Err.invalidArgument
