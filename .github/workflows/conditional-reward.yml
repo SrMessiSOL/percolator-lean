@@ -38,7 +38,7 @@ jobs:
           python3 -B scripts/ops_table.py
           # Compare with the actual target even when the fork's default branch is older.
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            base=$(git merge-base HEAD origin/main)
+            base=$(git merge-base HEAD "${{ github.event.pull_request.base.sha }}")
           else
             git fetch --no-tags https://github.com/aeyakovenko/percolator-lean.git main
             base=$(git merge-base HEAD FETCH_HEAD)
