@@ -12,12 +12,12 @@ set_option autoImplicit false
 namespace Percolator.Conditional.Audit.VetoHistory
 
 def VetoedNeverApplied : Prop := Incentives.VetoedNeverAppliedFor Reachable.OnChain
-def VetoStopsRate : Prop := Incentives.VetoStopsRateFor Reachable.OnChain
-def VetoStopsWeight : Prop := Incentives.VetoStopsWeightFor Reachable.OnChain
-def VetoStopsAdd : Prop := Incentives.VetoStopsAddFor Reachable.OnChain
+def VetoStopsRate : Prop := Incentives.VetoStopsRateFor (@Incentives.VetoedLaterFor Reachable.OnChain)
+def VetoStopsWeight : Prop := Incentives.VetoStopsWeightFor (@Incentives.VetoedLaterFor Reachable.OnChain)
+def VetoStopsAdd : Prop := Incentives.VetoStopsAddFor (@Incentives.VetoedLaterFor Reachable.OnChain)
 
 def TwoVotingPeriodsBeforeAChange : Prop :=
-  Incentives.TwoVotingPeriodsBeforeAChangeFor Reachable.OnChain
+  Incentives.TwoVotingPeriodsBeforeAChangeFor (@Incentives.VetoedLaterFor Reachable.OnChain)
 
 def Promises : Prop :=
   VetoedNeverApplied ∧ VetoStopsRate ∧ VetoStopsWeight ∧ VetoStopsAdd ∧ TwoVotingPeriodsBeforeAChange

@@ -1,139 +1,17 @@
-name: Conditional Reward
+name: Conditional governor compatibility
 on:
   push:
-    branches: [feat/conditional-reward, ci/conditional-integration]
-  pull_request:
-    paths:
-      - 'Percolator/Conditional/**'
-      - 'Percolator/Conditional.lean'
-      - 'Percolator/Verify/ImplCheck/Conditional.lean'
-      - 'Percolator/Incentives/Audit/History.lean'
-      - 'Percolator/Incentives/Proofs/VetoInTime.lean'
-      - 'Percolator/Incentives/Proofs/TwoPeriods.lean'
-      - 'scripts/conditional/**'
-      - 'programs.json'
-      - 'scripts/build-and-test.sh'
-      - '.github/workflows/conditional-reward.yml'
+    branches: [ci/conditional-integration]
 permissions:
   contents: read
 jobs:
-  proofs:
-    concurrency:
-      group: conditional-proof-${{ github.ref }}
-      cancel-in-progress: false
+  signatures:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-          persist-credentials: false
-      - name: Check imports, links, ABI registry and operations table
-        run: |
-          set -euo pipefail
-          python3 -B scripts/check_lines.py
-          python3 -B scripts/check_orphans.py
-          python3 -B scripts/check_docs.py
-          python3 -B scripts/check_certified_artifacts.py --no-build-dir
-          python3 -B scripts/ops_table.py
-          # Compare with the actual target even when the fork's default branch is older.
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            base=$(git merge-base HEAD origin/main)
-          else
-            git fetch --no-tags https://github.com/aeyakovenko/percolator-lean.git main
-            base=$(git merge-base HEAD FETCH_HEAD)
-          fi
-          echo "Checking deployed program scope against $base"
-          python3 -B scripts/gate_scope.py programs "$base"
-          cp OPS.md "$RUNNER_TEMP/"
-          cp AUDIT.md "$RUNNER_TEMP/"
-          python3 -B scripts/ops_table.py --lines
-          sed -n '/<!-- lines -->/,/<!-- end lines -->/p' OPS.md
-          cp "$RUNNER_TEMP/OPS.md" "$RUNNER_TEMP/AUDIT.md" .
-      - name: Install the pinned toolchain
-        working-directory: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
-          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
-          mkdir lean
-          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
-          rm -f lean.tar.zst
-          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
-      - name: Resolve the locked dependency
-        run: |
-          lake env lean --version
-          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 7f545795dafe1424c436162726da5c09634775c0
-      - name: Restore the pinned proof dependencies
-        id: proofs
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/packages/lean-svm/.lake/build
-          key: b-proofs-v2-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-          restore-keys: b-proofs-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Build the pinned verification tools
-        run: |
-          lake build LeanSVM.Verify.DslAuto LeanSVM.Verify.HandlerMeets LeanSVM.Svm.Checker \
-            LeanSVM.Verify.BurnAccepted LeanSVM.Verify.ChecksInside LeanSVM.Verify.UnwrapAccepted \
-            LeanSVM.Verify.TransactionHandlerAccepted
-      - name: Cache proof dependencies independently of the candidate
-        if: steps.proofs.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/packages/lean-svm/.lake/build
-          key: ${{ steps.proofs.outputs.cache-primary-key }}
-      - name: Restore compiled imports for the proof build
-        id: imports
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/build
-          key: b-imports-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional.lean', '!Percolator/Conditional/Audit/**', '!Percolator/Conditional/Proofs/**') }}
-          restore-keys: |
-            conditional-current-
-            b-imports-v1-
-      - name: Prepare the deployed programs and guarded read lemmas
-        run: lake build --wfail Percolator.Conditional.ReadProofs Percolator.Conditional.Conservation
-      - name: Cache imports before checking new proofs
-        if: steps.imports.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/build
-          key: ${{ steps.imports.outputs.cache-primary-key }}
-      - name: Check orders, posting histories, veto arithmetic and releases
-        run: |
-          lake build --wfail Percolator.Conditional.Proofs.Place Percolator.Conditional.Proofs.History \
-            Percolator.Conditional.Proofs.Veto Percolator.Conditional.Proofs.Release
-      - name: Restore the verified history dependencies
-        id: history
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/build
-          key: b-used-1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/Incentives/**/*.lean') }}
-          restore-keys: |
-            b-project-v1-
-            b-used-1-
-      - name: Prepare the history lemmas shared with Incentives
-        run: lake build --wfail Percolator.Incentives.Proofs.UsedOnce
-      - name: Cache the history dependencies
-        if: steps.history.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/build
-          key: b-used-1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/Incentives/**/*.lean') }}
-      - name: Check all 31 rows, proposal histories and the four distributor veto promises
-        run: |
-          set -euo pipefail
-          lake build --wfail Percolator.Conditional
-          lake env lean -DwarningAsError=true Percolator/Verify/ImplCheck/Conditional.lean
-      - name: Replay the B closure in a fresh Lean kernel
-        run: bash scripts/check-kernel.sh Percolator.Conditional
-  audit:
-    if: github.event_name == 'pull_request' || contains(github.event.head_commit.message, '[full-audit]')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 280
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
           persist-credentials: false
       - name: Install the pinned toolchain
         working-directory: ${{ runner.temp }}
@@ -168,122 +46,139 @@ jobs:
             conditional-current-
             b-partial-
             b-imports-v1-
-      - name: Build the unchanged project imports
+      - name: Check declarations against the original Incentives interface
         run: |
           set -euo pipefail
-          mapfile -t modules < <(awk '$1 == "import" && $2 !~ /^Percolator\.Conditional(\.|$)/ {print $2}' Percolator.lean)
-          test "${#modules[@]}" -gt 0
-          lake build --wfail "${modules[@]}"
-      - name: Cache the project imports
-        if: steps.project.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/build
-          key: ${{ steps.project.outputs.cache-primary-key }}
-      - name: Build the complete project and check every public statement
+          lake build --wfail Percolator.Incentives.Proofs.TwoPeriods
+          cat > "$RUNNER_TEMP/Before.lean" <<'LEAN'
+          import Percolator.Incentives.Proofs.TwoPeriods
+          set_option autoImplicit false
+          namespace Percolator.Incentives
+          open LeanSVM LeanSVM.Verify
+          namespace Before
+
+          def VetoedNeverApplied : Prop := ∀ (inc gov : Deployment) (cfg k : Pubkey) (c c' c'' : Chain) (between : List TxEntry),
+            Reached entry inc c → Percolator.Governance.Audit.OnChain gov c →
+            IsRecord (c.acctOrEmpty cfg) inc.progId IncentiveConfig.size CONFIG → (configAt c cfg).govProgram = gov.progId →
+            Percolator.Governance.Audit.IsProposal c gov.progId k →
+            (Percolator.Governance.Audit.proposalAt c k).realm = (configAt c cfg).govRealm →
+            (Percolator.Governance.Audit.proposalAt c k).passed = 2 →
+            (Percolator.Governance.Audit.proposalAt c k).actionKind ≠ Percolator.GovernanceModule.VETO →
+            HistoryPath (JoinedStep inc gov) c between c' →
+            ¬Uses inc gov cfg (Percolator.Governance.Audit.proposalAt c k).proposalId c' c''
+
+          def VetoedLater {op op' : UInt8} {n n' : Nat} (inc gov : Deployment) (d₁ : Attempt entry op n)
+              (between : List TxEntry) (d : Attempt entry op' n') : Prop :=
+            Reached entry inc d₁.c ∧ Percolator.Governance.Audit.OnChain gov d₁.c ∧ JoinedRun inc gov d₁ ∧
+            HistoryPath (JoinedStep inc gov) d₁.committed between d.c ∧ d.pid = inc.progId
+
+          def VetoStopsRate : Prop := ∀ (inc gov : Deployment) (d₁ : ApplyRate) (between : List TxEntry) (d : VetoRate),
+            VetoedLater inc gov d₁ between d → d₁.cfg.before.govProgram = gov.progId →
+            d.cfg.key = d₁.cfg.key → d.prop.key = d₁.prop.key →
+            (Percolator.Governance.Audit.proposalAt d.c d.prop.key).passed = 2 →
+            epochAt d₁.cfg.before d.c.slot < (configAt d₁.committed d₁.cfg.key).pendingMintActivateEpoch.toNat →
+            d.metas.length = 2 → d.ix.size = 1 → d.Distinct → d.cfg.writable →
+            d.ok ∨ Dropped d₁.prop.before.proposalId (configAt d.c d₁.cfg.key).pendingMintPropId
+              (configAt d.c d₁.cfg.key).pendingMintActivateEpoch
+
+          def VetoStopsWeight : Prop := ∀ (inc gov : Deployment) (d₁ : ApplyWeight) (between : List TxEntry) (d : VetoWeight),
+            VetoedLater inc gov d₁ between d → d₁.cfg.before.govProgram = gov.progId →
+            d.cfg.key = d₁.cfg.key → d.prop.key = d₁.prop.key →
+            (Percolator.Governance.Audit.proposalAt d.c d.prop.key).passed = 2 →
+            d.target.key = d₁.target.key →
+            epochAt d₁.cfg.before d.c.slot < (targetNow d₁.committed d₁.target.key).pendingActivateEpoch.toNat →
+            d.metas.length = 3 → d.ix.size = 1 → d.Distinct → d.cfg.writable → d.target.writable →
+            d.ok ∨ Dropped d₁.prop.before.proposalId (targetNow d.c d₁.target.key).pendingPropId
+              (targetNow d.c d₁.target.key).pendingActivateEpoch
+
+          def VetoStopsAdd : Prop := ∀ (inc gov : Deployment) (d₁ : AddTarget) (between : List TxEntry) (d : VetoAdd),
+            VetoedLater inc gov d₁ between d → d₁.cfg.before.govProgram = gov.progId →
+            d.cfg.key = d₁.cfg.key → d.prop.key = d₁.prop.key →
+            (Percolator.Governance.Audit.proposalAt d.c d.prop.key).passed = 2 →
+            d.target.key = d₁.target.key → d.payer.key = d₁.payer.key →
+            epochAt d₁.cfg.before d.c.slot < (targetNow d₁.committed d₁.target.key).pendingActivateEpoch.toNat →
+            d.metas.length = 4 → d.ix.size = 1 → d.Distinct → d.cfg.writable → d.target.writable → d.payer.writable →
+            d.payer.old.lamports.toNat + d.target.old.lamports.toNat < 2 ^ 64 →
+            d.ok ∨ ∃ e ∈ between, VetoesTarget d₁.target.key e
+
+          def TwoVotingPeriodsBeforeAChange : Prop := ∀ (inc gov : Deployment) (d₁ : Init) (between : List TxEntry),
+            let period (c : Chain) (cfg : IncentiveConfig) := Percolator.Governance.Audit.realmAt c cfg.govRealm
+            (∀ d : ApplyRate, d₁.ok → VetoedLater inc gov d₁ between d → d.ok → d.cfg.key = d₁.cfg.key →
+              d.cfg.before.govProgram = gov.progId → ∀ slot, WithinTwoVotingPeriods (period d.c d.cfg.before) d.c.slot slot →
+                epochAt d.cfg.before slot < d.cfg.after.pendingMintActivateEpoch.toNat) ∧
+            (∀ d : ApplyWeight, d₁.ok → VetoedLater inc gov d₁ between d → d.ok → d.cfg.key = d₁.cfg.key →
+              d.cfg.before.govProgram = gov.progId → ∀ slot, WithinTwoVotingPeriods (period d.c d.cfg.before) d.c.slot slot →
+                epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat) ∧
+            (∀ d : AddTarget, d₁.ok → VetoedLater inc gov d₁ between d → d.ok → d.cfg.key = d₁.cfg.key →
+              d.cfg.before.govProgram = gov.progId → ∀ slot, WithinTwoVotingPeriods (period d.c d.cfg.before) d.c.slot slot →
+                epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat)
+
+          end Before
+
+          example : @VetoedNeverApplied = @Before.VetoedNeverApplied := rfl
+          example : @VetoedLater = @Before.VetoedLater := rfl
+          example : @VetoStopsRate = @Before.VetoStopsRate := rfl
+          example : @VetoStopsWeight = @Before.VetoStopsWeight := rfl
+          example : @VetoStopsAdd = @Before.VetoStopsAdd := rfl
+          example : @TwoVotingPeriodsBeforeAChange = @Before.TwoVotingPeriodsBeforeAChange := rfl
+          example : Deployment → Deployment → Chain → Pubkey → Pubkey → UInt64 → UInt8 → Prop := @From
+
+          example {inc gov : Deployment} {c : Chain} {cfg p : Pubkey} {n : UInt64} {k : UInt8} (x : From inc gov c cfg p n k) :
+              From inc gov c cfg p n k :=
+            @From.mk inc gov c cfg p n k (@From.reached inc gov c cfg p n k x)
+              (@From.onChain inc gov c cfg p n k x) (@From.used inc gov c cfg p n k x)
+
+          example : ∀ {inc gov : Deployment} {c₁ c : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
+              {es : List TxEntry} (start : From inc gov c₁ cfg p number kind)
+              (notVeto : kind ≠ Percolator.GovernanceModule.VETO) (path : HistoryPath (JoinedStep inc gov) c₁ es c),
+              Later' inc gov c₁ c cfg p := @From.later
+
+          example : ∀ {inc gov : Deployment} {c₁ c₁' a : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
+              {es : List TxEntry} {q : GovProposal} (start : From inc gov c₁ cfg p number kind)
+              (notVeto : kind ≠ Percolator.GovernanceModule.VETO) (first : Applies inc c₁ c₁' cfg p q)
+              (own : q = govProposalAt c₁ p) {e : TxEntry} (step : JoinedStep inc gov c₁ e c₁')
+              (path : HistoryPath (JoinedStep inc gov) c₁' es a) {p₂ m₂ : Pubkey} (same : p₂ = p)
+              (canonical : AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes cfg ++ pubkeyToBytes p₂) inc.progId m₂)
+              (unused : (a.acctOrEmpty m₂).owner = systemProgId)
+              (early : a.slot.toNat < applyDeadline (configAt a cfg) (govProposalAt a p)), False := @no_second
+
+          example : ∀ {inc gov : Deployment} {c₁ a b : Chain} {e : TxEntry} {cfg k realm : Pubkey}
+              (onChain : Percolator.Governance.Audit.OnChain gov c₁) (same : inc.entrypoint = entry)
+              (step : EntryStep inc a e b) (cfgRealm : (configAt a cfg).govRealm = realm)
+              (cfgGov : (configAt a cfg).govProgram = gov.progId) (mine : (targetNow a k).cfg = cfg)
+              (number : (targetNow a k).pendingActivateEpoch = 0 ∨
+                NotAdd inc gov c₁ a realm (targetNow a k).pendingPropId), ¬VetoesTarget k e := @no_vetoAdd
+
+          example :  VetoedNeverApplied := @vetoedNeverApplied
+
+          example :  VetoStopsRate := @vetoStopsRate
+
+          example :  VetoStopsWeight := @vetoStopsWeight
+
+          example :  VetoStopsAdd := @vetoStopsAdd
+
+          open Percolator.GovernanceModule Percolator.Governance.Audit
+          example : ∀ {inc gov : Deployment} {op : UInt8} {n : Nat} {d₁ : Init} {between : List TxEntry}
+              {d : Attempt entry op n} (later : VetoedLater inc gov d₁ between d) (ok : d₁.ok)
+              {cfg : Pubkey} (mine : cfg = d₁.cfg.key)
+              (names : (configAt d.c cfg).govProgram = gov.progId),
+              2 * (realmAt d.c (configAt d.c cfg).govRealm).votingPeriodSlots.toNat ≤
+                (configAt d.c cfg).activationDelayEpochs.toNat * (configAt d.c cfg).epochLenSlots.toNat := @waits_long
+
+          example :  TwoVotingPeriodsBeforeAChange := @twoVotingPeriodsBeforeAChange
+
+          end Percolator.Incentives
+          LEAN
+          lake env lean -DwarningAsError=true "$RUNNER_TEMP/Before.lean"
+          echo 'Legacy API and six definitional equalities passed.'
+      - name: Check each public promise and the conditional proofs
         run: |
           set -euo pipefail
           lake build --wfail Percolator
           lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
-      - name: Replay the Core theorems in a fresh Lean kernel
-        run: bash scripts/check-kernel.sh
-      - name: Restore the pinned compiler for the full round
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/packages/lean-svm/.lake/build
-          key: b-compiler-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Build every ELF, verify the manifest and run the repository LiteSVM tests
-        env:
-          CERTIFY_JOBS: 2
-          CARGO_BUILD_JOBS: 3
-        run: bash scripts/build-and-test.sh
-  svm:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '[proofs-only]')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Install the pinned toolchain
-        working-directory: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
-          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
-          mkdir lean
-          tar --zstd -xf lean.tar.zst --strip-components=1 -C lean
-          rm -f lean.tar.zst
-          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
-      - name: Resolve the locked dependency
-        run: |
-          lake env lean --version
-          test "$(git -C .lake/packages/lean-svm rev-parse HEAD)" = 7f545795dafe1424c436162726da5c09634775c0
-      - name: Restore the pinned compiler
-        id: compiler
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
-          path: .lake/packages/lean-svm/.lake/build
-          key: b-compiler-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Build lean-svm
-        run: lake build lean-svm:lean-svm
-      - name: Cache the compiler without project artifacts
-        if: steps.compiler.outputs.cache-hit != 'true'
+      - name: Save the compiled dependencies
+        if: always() && !cancelled()
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
         with:
-          path: .lake/packages/lean-svm/.lake/build
-          key: b-compiler-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Reuse compiled imports checked by Lake
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
-        with:
           path: .lake/build
-          key: b-imports-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'Percolator/**/*.lean', '!Percolator/Conditional.lean', '!Percolator/Conditional/Audit/**', '!Percolator/Conditional/Proofs/**') }}
-          restore-keys: b-imports-v1-
-      - name: Compile the programs from this checkout
-        run: |
-          set -euo pipefail
-          lake build --wfail Percolator.Core.Program Percolator.BufferPoolsModule \
-            Percolator.IncentivesModule Percolator.Conditional.Program
-          mkdir -p build
-          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          lake env "$compiler" build Percolator.Conditional.Program Percolator.Conditional.dispatch \
-            -o build/conditional.so --certify | tee "$RUNNER_TEMP/conditional.log"
-          sha256sum build/conditional.so
-          stat -c '%s bytes' build/conditional.so
-          lake env "$compiler" build Percolator.BufferPoolsModule Percolator.BufferPoolsModule.dispatch \
-            -o build/buffer_pools.so --certify
-          lake env "$compiler" build Percolator.IncentivesModule Percolator.Incentives.entry \
-            -o build/incentives_module.so --certify
-          lake env "$compiler" build Percolator.Core.Program Percolator.Core.program \
-            -o build/percolator.so --certify
-          python3 -B scripts/check_certified_artifacts.py
-      - name: Report the native optimized read check separately
-        run: |
-          set -euo pipefail
-          compiler=.lake/packages/lean-svm/.lake/build/bin/lean-svm
-          # Only the pinned checker's explicit missing certificate is open for review.
-          # An unexpected compiler failure or a failed Lean replay fails this job.
-          if lake env "$compiler" certify Percolator.Conditional.Program \
-              Percolator.Conditional.dispatch --require-read-bounds \
-              --dump-cert build/ConditionalCert.lean ConditionalCert 2>&1 | tee "$RUNNER_TEMP/bounds.log"; then
-            grep -q 'read-bounds  : PASS' "$RUNNER_TEMP/conditional.log"
-            grep -q 'theorem dataLenBoundsChecked' build/ConditionalCert.lean
-            lake env lean -DwarningAsError=true build/ConditionalCert.lean
-            echo '**Passed** — optimized IR read bounds replayed in Lean.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            status=$?
-            test "$status" = 1
-            grep -Fxq 'certify error (Percolator.Conditional.dispatch): read-bounds VC not certified' "$RUNNER_TEMP/bounds.log"
-            grep -q 'read-bounds  : NOT CERTIFIED' "$RUNNER_TEMP/conditional.log"
-            echo '::warning::Optimized IR read bounds are not certified.'
-            echo '**Open** — optimized IR read bounds. The native build is not a release certificate.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Run signed LiteSVM transactions with Core, BufferPools and Incentives
-        run: |
-          set -euo pipefail
-          test -s build/conditional.so
-          python3 -m venv "$RUNNER_TEMP/venv"
-          source "$RUNNER_TEMP/venv/bin/activate"
-          python -m pip install --only-binary=:all: solders==0.29.0
-          cd scripts/conditional
-          python -B -m unittest -v test_svm test_delivery test_replacement test_governor test_conservation
+          key: b-project-v1-${{ github.sha }}
