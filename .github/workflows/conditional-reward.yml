@@ -13,6 +13,26 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Confirm the original release entries and review counts
+        run: |
+          set -euo pipefail
+          git diff --check 01a93dd3c529a0e342ade84b0f5f1d5e8ed68d4f HEAD
+          git diff --shortstat 01a93dd3c529a0e342ade84b0f5f1d5e8ed68d4f HEAD -- Percolator/Conditional/Impl Percolator/Conditional/Program.lean
+          git diff --shortstat 01a93dd3c529a0e342ade84b0f5f1d5e8ed68d4f HEAD -- Percolator/Conditional/Audit Percolator/Incentives/Audit
+          python3 -B scripts/check_lines.py
+          python3 -B scripts/check_orphans.py
+          python3 -B scripts/check_docs.py
+          python3 -B scripts/ops_table.py
+          python3 -B scripts/ops_table.py --lines
+          git diff --exit-code -- OPS.md AUDIT.md
+          python3 - <<'PY'
+          import json, subprocess
+          base = json.loads(subprocess.check_output(["git", "show", "01a93dd3c529a0e342ade84b0f5f1d5e8ed68d4f:programs.json"]))
+          new = json.load(open("programs.json"))
+          assert len(base) == 9 and new[:-1] == base
+          assert new[-1]["file"] == "conditional.so"
+          print("Nine original entries preserved. Conditional is the sole addition.")
+          PY
       - name: Install the pinned toolchain
         working-directory: ${{ runner.temp }}
         run: |
@@ -129,24 +149,24 @@ jobs:
               (@From.onChain inc gov c cfg p n k x) (@From.used inc gov c cfg p n k x)
 
           example : ∀ {inc gov : Deployment} {c₁ c : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
-              {es : List TxEntry} (start : From inc gov c₁ cfg p number kind)
-              (notVeto : kind ≠ Percolator.GovernanceModule.VETO) (path : HistoryPath (JoinedStep inc gov) c₁ es c),
+              {es : List TxEntry} (_ : From inc gov c₁ cfg p number kind)
+              (_ : kind ≠ Percolator.GovernanceModule.VETO) (_ : HistoryPath (JoinedStep inc gov) c₁ es c),
               Later' inc gov c₁ c cfg p := @From.later
 
           example : ∀ {inc gov : Deployment} {c₁ c₁' a : Chain} {cfg p : Pubkey} {number : UInt64} {kind : UInt8}
-              {es : List TxEntry} {q : GovProposal} (start : From inc gov c₁ cfg p number kind)
-              (notVeto : kind ≠ Percolator.GovernanceModule.VETO) (first : Applies inc c₁ c₁' cfg p q)
-              (own : q = govProposalAt c₁ p) {e : TxEntry} (step : JoinedStep inc gov c₁ e c₁')
-              (path : HistoryPath (JoinedStep inc gov) c₁' es a) {p₂ m₂ : Pubkey} (same : p₂ = p)
-              (canonical : AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes cfg ++ pubkeyToBytes p₂) inc.progId m₂)
-              (unused : (a.acctOrEmpty m₂).owner = systemProgId)
-              (early : a.slot.toNat < applyDeadline (configAt a cfg) (govProposalAt a p)), False := @no_second
+              {es : List TxEntry} {q : GovProposal} (_ : From inc gov c₁ cfg p number kind)
+              (_ : kind ≠ Percolator.GovernanceModule.VETO) (_ : Applies inc c₁ c₁' cfg p q)
+              (_ : q = govProposalAt c₁ p) {e : TxEntry} (_ : JoinedStep inc gov c₁ e c₁')
+              (_ : HistoryPath (JoinedStep inc gov) c₁' es a) {p₂ m₂ : Pubkey} (_ : p₂ = p)
+              (_ : AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes cfg ++ pubkeyToBytes p₂) inc.progId m₂)
+              (_ : (a.acctOrEmpty m₂).owner = systemProgId)
+              (_ : a.slot.toNat < applyDeadline (configAt a cfg) (govProposalAt a p)), False := @no_second
 
           example : ∀ {inc gov : Deployment} {c₁ a b : Chain} {e : TxEntry} {cfg k realm : Pubkey}
-              (onChain : Percolator.Governance.Audit.OnChain gov c₁) (same : inc.entrypoint = entry)
-              (step : EntryStep inc a e b) (cfgRealm : (configAt a cfg).govRealm = realm)
-              (cfgGov : (configAt a cfg).govProgram = gov.progId) (mine : (targetNow a k).cfg = cfg)
-              (number : (targetNow a k).pendingActivateEpoch = 0 ∨
+              (_ : Percolator.Governance.Audit.OnChain gov c₁) (_ : inc.entrypoint = entry)
+              (_ : EntryStep inc a e b) (_ : (configAt a cfg).govRealm = realm)
+              (_ : (configAt a cfg).govProgram = gov.progId) (_ : (targetNow a k).cfg = cfg)
+              (_ : (targetNow a k).pendingActivateEpoch = 0 ∨
                 NotAdd inc gov c₁ a realm (targetNow a k).pendingPropId), ¬VetoesTarget k e := @no_vetoAdd
 
           example :  VetoedNeverApplied := @vetoedNeverApplied
@@ -159,9 +179,9 @@ jobs:
 
           open Percolator.GovernanceModule Percolator.Governance.Audit
           example : ∀ {inc gov : Deployment} {op : UInt8} {n : Nat} {d₁ : Init} {between : List TxEntry}
-              {d : Attempt entry op n} (later : VetoedLater inc gov d₁ between d) (ok : d₁.ok)
-              {cfg : Pubkey} (mine : cfg = d₁.cfg.key)
-              (names : (configAt d.c cfg).govProgram = gov.progId),
+              {d : Attempt entry op n} (_ : VetoedLater inc gov d₁ between d) (_ : d₁.ok)
+              {cfg : Pubkey} (_ : cfg = d₁.cfg.key)
+              (_ : (configAt d.c cfg).govProgram = gov.progId),
               2 * (realmAt d.c (configAt d.c cfg).govRealm).votingPeriodSlots.toNat ≤
                 (configAt d.c cfg).activationDelayEpochs.toNat * (configAt d.c cfg).epochLenSlots.toNat := @waits_long
 

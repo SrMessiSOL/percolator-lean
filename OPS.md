@@ -20,14 +20,14 @@ holds old and new code side by side, so it gets no number.
 | Core | 24 of 24 | 4,196 | 4,344 |
 | BufferPools | 9 of 9 | 998 | 1,199 |
 | Governance | 10 of 10 | 828 | 723 |
-| Incentives | 14 of 14 | 1,752 | 1,392 |
+| Incentives | 14 of 14 | 1,752 | 1,398 |
 | Reward | 6 of 6 | 1,189 | 1,332 |
 | OracleAdapter, EwmaOracle | 5 of 5 | 2,029 | 1,295 |
 | PropAmm, LimitBook | 10 of 10 | 2,042 | 1,229 |
 | Conditional | 31 of 31 | 3,617 | 2,217 |
-| **All finished** | | **12,923** | **13,731** |
+| **All finished** | | **12,923** | **13,737** |
 
-For comparison, their proofs, which nobody has to read: 201,495 lines.
+For comparison, their proofs, which nobody has to read: 201,516 lines.
 <!-- end lines -->
 
 ## The operations
@@ -35,7 +35,8 @@ For comparison, their proofs, which nobody has to read: 201,495 lines.
 Conditional uses the six Reward handlers directly. The [audit guide](docs/conditional-reward.md#verification-scope)
 covers the other 25 instructions and the limits of the compiler checks. The
 [first full round](https://github.com/SrMessiSOL/percolator-lean/actions/runs/52876341164) predates the separate
-Reward claim address and the move to vault-based accounting.
+Reward claim address and the move to vault-based accounting. The
+[vault-based round](https://github.com/SrMessiSOL/percolator-lean/actions/runs/53044330719) includes Collect with that address.
 
 An operation is **done** when all of this holds:
 
@@ -133,7 +134,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Conditional 2 | SubmitBid | yes | - | 748a8aab | same result as Reward |
 | Conditional 3 | SettleEpoch | yes | - | 748a8aab | same result as Reward |
 | Conditional 4 | ClaimQuote | yes | - | 748a8aab | same result as Reward |
-| Conditional 5 | Collect | yes | - | - | same result as Reward |
+| Conditional 5 | Collect | yes | - | 94788d50 | same result as Reward |
 | Conditional 6 | OpenRealm | yes | - | 748a8aab | all |
 | Conditional 7 | Propose | yes | - | 748a8aab | all |
 | Conditional 8 | Configure | yes | - | 748a8aab | all, Works with payable rent and nonexecutable accounts |

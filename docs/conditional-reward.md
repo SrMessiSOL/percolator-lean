@@ -26,6 +26,18 @@ and return rent to the recorded payer.
 
 ## First review
 
+1. Start with the shared [Incentives statements](../Percolator/Incentives/Audit/History.lean).
+   The existing governor keeps the same four veto guarantees and the same
+   two-period rule. The [veto proofs](../Percolator/Incentives/Proofs/VetoInTime.lean)
+   and [delay proof](../Percolator/Incentives/Proofs/TwoPeriods.lean) state what
+   each governor must establish. The original names and signatures remain available.
+2. Review the conditional entry and its promises in the table below.
+   [VetoHistory](../Percolator/Conditional/Proofs/VetoHistory.lean) supplies
+   the required history and period proofs for this governor.
+3. Check the [signed substitution cases](../scripts/conditional/test_governor.py)
+   and [reproduce the checks](#reproduction). The nine original entries in
+   [programs.json](../programs.json) retain their sizes and hashes.
+
 | Question | Start here | What to check |
 | --- | --- | --- |
 | What can run? | [Program](../Percolator/Conditional/Audit/Program.lean) | Only the 31 listed opcodes can succeed. The first six reuse Reward. |
@@ -38,10 +50,10 @@ and return rent to the recorded payer.
 
 The [operations table](../OPS.md#what-a-human-has-to-read) counts the
 complete program including shared code. Relative to upstream `01a93dd3`,
-counting each file once, B adds 1,911 implementation lines and 2,238
-promise lines including comments. Of those promise lines, 21 are in
-the common Incentives page. The same four distributor statements and
-their proofs serve both governors.
+counting each file once, B adds 1,911 implementation lines and 2,244
+promise lines including comments. Of those promise lines, 27 are in
+the common Incentives page. Both governors use the same veto and
+activation statements.
 
 The [instruction contracts](#promises-to-read)
 and the [history assumptions](#what-each-history-assumes) give the full
@@ -340,7 +352,7 @@ lake env "$compiler" certify Percolator.Conditional.Program \
 
 sha256sum build/conditional.so
 lake env "$compiler" certify Percolator.Conditional.Program \
-  Percolator.Conditional.dispatch --so build/conditional.so --kernel-proof --jobs 2
+  Percolator.Conditional.dispatch --so build/conditional.so --kernel-proof --jobs 2 --native
 ```
 
 The first check must produce and replay `dataLenBoundsChecked` for
@@ -349,8 +361,9 @@ For the second, look for a kernel PASS for `certifiedElf_so` and the hash
 of the exact file used in LiteSVM. Carry the applicable public statements
 with `elf_carries`. The two checks answer different questions.
 
-The full audit job runs on a pull request or a branch push tagged
-`[full-audit]`. It builds the root with `lake build --wfail Percolator`
+The workflow runs the full audit on pull requests that match its path
+filters and on pushes to the listed branches with `[full-audit]` in the
+head commit message. It builds the root with `lake build --wfail Percolator`
 and runs `lake env lean -DwarningAsError=true scripts/AxiomAudit.lean`.
 It replays the Core theorems with `bash scripts/check-kernel.sh`.
 The proofs job replays the Conditional module separately.
@@ -358,7 +371,15 @@ The proofs job replays the Conditional module separately.
 It then runs [build-and-test.sh](../scripts/build-and-test.sh) to build the
 twelve binaries, compare the ten release entries with the manifest and
 run the Cargo tests. The repository requires the optimized read certificate
-for TestMatcher. The independent Conditional diagnostic above is still open.
+for TestMatcher. Two checks remain open for Conditional.
+
+* The [native build](https://github.com/SrMessiSOL/percolator-lean/actions/runs/53044330719)
+  passed and Lean replayed the source proofs. The compiler did not
+  certify the optimized IR read bounds.
+* The [kernel check on the exact bytes](https://github.com/SrMessiSOL/percolator-lean/actions/runs/53041901916)
+  used the 189,576-byte ELF with the SHA-256 in the manifest. The checker
+  stops at the combination of stack allocation and calls. The link from
+  the Lean promises to this binary remains unproved.
 
 ### Signed transactions
 
